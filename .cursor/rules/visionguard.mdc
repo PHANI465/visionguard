@@ -1,0 +1,7 @@
+---
+description: VisionGuard project rules
+alwaysApply: true
+---
+Follow `AGENTS.md` at the repo root (ownership, no stubs, contracts, git rules, report).
+Frontend work: your brief is `docs/plan/briefs/C-frontend.md`; the API/WS source of truth is `docs/plan/02-CONTRACTS.md`.
+Edit only files under `frontend/` (plus your report in `docs/plan/reports/` and requests in `docs/plan/CONTRACT_REQUESTS.md`).

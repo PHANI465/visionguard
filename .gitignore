@@ -1,0 +1,27 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.env
+node_modules/
+frontend/dist/
+# model weights & data (downloaded / recorded locally)
+models/*
+!models/.gitkeep
+!models/README.md
+data/snapshots/
+data/uploads/
+data/training/
+data/sample_videos/*
+!data/sample_videos/.gitkeep
+!data/sample_videos/README.md
+*.task
+*.pt
+*.onnx
+*_openvino_model/
+.DS_Store
+.idea/

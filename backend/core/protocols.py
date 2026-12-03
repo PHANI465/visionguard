@@ -1,0 +1,102 @@
+"""Interfaces between streams. OWNED BY THE LEAD.
+
+Stream A implements FrameSource + Perceptor.
+Stream B implements ActivityClassifier + AnomalyScorer and the pipeline runner,
+which consumes FrameSource/Perceptor and emits to an EventSink.
+Stream D (platform) implements EventSink + SnapshotStore and starts runners.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Protocol, runtime_checkable
+
+from backend.core.events import VGEvent
+from backend.core.types import (
+    ActivityPrediction,
+    AnomalyResult,
+    BBox,
+    Frame,
+    FusedFeatures,
+    ImageArray,
+    SourceType,
+)
+
+
+class SourceError(RuntimeError):
+    """Raised by FrameSource when the source cannot be opened or is permanently lost."""
+
+
+@runtime_checkable
+class FrameSource(Protocol):
+    source_type: SourceType
+    source_id: str
+
+    @property
+    def is_live(self) -> bool:
+        """True for webcam/RTSP/browser (real-time pacing), False for files (process every sampled frame)."""
+        ...
+
+    def open(self) -> None:
+        """Open the device/stream. Raises SourceError on failure."""
+        ...
+
+    def read(self, timeout_s: float = 1.0) -> Frame | None:
+        """Return the next sampled frame at the configured target FPS.
+
+        Returns None if no frame arrived within ``timeout_s`` (live) or at end
+        of stream (file; then ``exhausted`` is True). Live sources reconnect
+        transparently with backoff and raise SourceError only after giving up.
+        """
+        ...
+
+    @property
+    def exhausted(self) -> bool: ...
+
+    def close(self) -> None: ...
+
+
+@runtime_checkable
+class Perceptor(Protocol):
+    """Frame → FusedFeatures. Runs pose, face/gaze and object branches (in parallel)
+    and fuses them. Must be safe to call from one worker thread; not re-entrant."""
+
+    def process(self, frame: Frame) -> FusedFeatures: ...
+
+    def close(self) -> None: ...
+
+
+@runtime_checkable
+class ActivityClassifier(Protocol):
+    name: str
+    window_size: int  # frames per window (default 30)
+    stride: int  # classify every N frames (default 5)
+
+    def predict(self, window: Sequence[FusedFeatures]) -> ActivityPrediction:
+        """``window`` is the most recent ``window_size`` frames, oldest first
+        (may be shorter at session start; implementations must handle len>=1)."""
+        ...
+
+
+@runtime_checkable
+class AnomalyScorer(Protocol):
+    def update(self, features: FusedFeatures, activity: ActivityPrediction | None) -> AnomalyResult:
+        """Called once per frame, in order."""
+        ...
+
+    def reset(self) -> None: ...
+
+
+@runtime_checkable
+class EventSink(Protocol):
+    def emit(self, event: VGEvent) -> None:
+        """Thread-safe and non-blocking. May be called from the pipeline worker thread.
+        Under backpressure the sink drops OverlayEvents first, never Anomaly/Activity/Session events."""
+        ...
+
+
+@runtime_checkable
+class SnapshotStore(Protocol):
+    def save(self, session_id: str, event_id: str, image: ImageArray, face_boxes: Sequence[BBox]) -> str:
+        """Blur faces, encode JPEG, persist; return the stored path."""
+        ...

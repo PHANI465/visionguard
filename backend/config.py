@@ -1,0 +1,84 @@
+"""Central settings (env vars / .env). Every module reads config through get_settings().
+
+Owned by the lead (stream D). Streams may *add* fields under their own section
+comment; list additions in the final report.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # --- app
+    env: Literal["dev", "test", "prod"] = "dev"
+    log_level: str = "INFO"
+    log_json: bool = False
+    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+    public_base_url: str = "http://localhost:8000"
+
+    # --- database / redis
+    database_url: str = "postgresql+asyncpg://visionguard:visionguard@localhost:5433/visionguard"
+    redis_url: str = "redis://localhost:6379/0"
+
+    # --- auth
+    jwt_secret: SecretStr = SecretStr("dev-only-change-me-dev-only-change-me")
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 30
+    refresh_token_expire_days: int = 7
+    allow_public_registration: bool = False
+    rate_limit_per_minute: int = 120
+
+    # --- storage
+    data_dir: Path = ROOT_DIR / "data"
+    models_dir: Path = ROOT_DIR / "models"
+    snapshot_dir: Path = ROOT_DIR / "data" / "snapshots"
+    upload_dir: Path = ROOT_DIR / "data" / "uploads"
+    rules_dir: Path = ROOT_DIR / "data" / "rules"
+    max_upload_mb: int = 2048
+
+    # --- pipeline (streams A/B)
+    target_fps: float = 5.0
+    max_concurrent_sessions: int = 4
+    frame_max_side: int = 960  # frames are downscaled so max(H, W) <= this before inference
+    pose_model: Literal["lite", "full", "heavy"] = "full"
+    pose_max_persons: int = 2
+    face_max_faces: int = 2
+    object_model: str = "yolov8n"  # base name in models_dir; *_openvino_model/ preferred if present
+    object_backend: Literal["auto", "openvino", "onnx", "torch"] = "auto"
+    object_confidence: float = 0.35
+    object_imgsz: int = 640
+    activity_window_frames: int = 30
+    activity_stride_frames: int = 5
+    activity_confidence_threshold: float = 0.6
+    activity_model_path: Path | None = None  # None → heuristic only
+    anomaly_threshold_low: float = 0.3
+    anomaly_threshold_medium: float = 0.6
+    anomaly_threshold_high: float = 0.8
+    baseline_window_seconds: float = 60.0
+    source_reconnect_max_attempts: int = 10
+    event_queue_max_depth: int = 1000
+
+    # --- privacy / retention
+    save_flagged_frames: bool = False
+    blur_faces_in_snapshots: bool = True
+    retention_days: int = 30
+
+    # --- webhooks
+    webhook_timeout_seconds: float = 5.0
+    webhook_max_retries: int = 3
+    webhook_allow_private_targets: bool = False
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

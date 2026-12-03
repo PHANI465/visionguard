@@ -1,0 +1,153 @@
+# API + WebSocket contract (v1)
+
+OWNED BY THE LEAD. Stream D implements it, and stream C builds against it (MSW mocks until the backend is live, then types generated from `/openapi.json`). Python-side models: `backend/core/events.py` (WS/webhooks) and `backend/core/rules.py` (profiles).
+
+## Conventions
+
+* Base path `/api/v1`. JSON only (except uploads, snapshots, MJPEG). Timestamps are ISO-8601 UTC (`2026-12-03T10:00:00Z`). IDs are UUID strings.
+* Auth: `Authorization: Bearer <access_token>`. WebSockets use the `?token=<access_token>` query param.
+* Roles: `viewer` (read everything) < `monitor` (+ create/stop sessions, notes, upload) < `admin` (+ delete, rules, webhooks, users, retention).
+* Errors: `{"detail": "<human message>", "code": "<machine_code>"}` with the proper status (400/401/403/404/409/413/422/429). 422 keeps FastAPI's validation array in `detail`.
+* Pagination: `?page=1&page_size=20` (max 100) → `{"items": [...], "total": 137, "page": 1, "page_size": 20}`.
+
+## Auth
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| POST | `/auth/register` | `{username, email, password}` (password ≥ 10 chars) | 201 `User`. Allowed when no users exist (that user becomes **admin**) or when `ALLOW_PUBLIC_REGISTRATION=true` (role viewer); else 403 |
+| POST | `/auth/login` | `{username, password}` (username or email) | `{access_token, refresh_token, token_type:"bearer", expires_in}` |
+| POST | `/auth/refresh` | `{refresh_token}` | same as login (refresh token rotated) |
+| POST | `/auth/logout` | `{refresh_token}` | 204 (refresh token revoked) |
+| GET | `/auth/me` | — | `User` |
+
+`User = {id, username, email, role: "admin"|"monitor"|"viewer", is_active, created_at}`
+
+## Users (admin)
+
+`GET /users` (paginated) · `POST /users {username,email,password,role}` → 201 `User` · `PATCH /users/{id} {role?, is_active?, password?}` · `DELETE /users/{id}` → 204 (an admin can't delete themself)
+
+## Sessions
+
+```jsonc
+// Session
+{
+  "id": "uuid", "user_id": "uuid",
+  "source_type": "webcam" | "rtsp" | "file" | "browser",
+  "source_id": "0",                    // device index, URL, upload id, or "browser"
+  "rules_profile": "exam_strict",
+  "target_fps": 5,
+  "status": "active" | "completed" | "error",
+  "started_at": "...", "ended_at": null,
+  "total_frames": 0,
+  "notes": null,
+  "error_message": null,
+  "metadata": {"exam_name": "CS301 Midterm", "student_id": "stu_12345"},
+  "websocket_url": "ws://host/ws/session/{id}",
+  "ingest_url": "ws://host/ws/ingest/{id}" ,   // only for source_type=browser
+  "summary": SessionSummary | null       // present once completed
+}
+```
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/sessions` | body `{source_type, source_id, rules_profile, target_fps (1–30), metadata}` → 201 `Session`; starts the pipeline. 409 if `max_concurrent_sessions` reached. 422 if the profile doesn't exist |
+| GET | `/sessions` | filters: `status`, `from`, `to`, `q` (searches metadata values), `min_anomalies`, `user_id`, `sort` (`-started_at` default, `started_at`, `-focus_score`, `-anomaly_count`) → paginated `SessionListItem = Session + {duration_s, focus_score, anomaly_count, max_severity}` |
+| GET | `/sessions/{id}` | `Session` |
+| PATCH | `/sessions/{id}` | `{status?: "completed" (= stop), notes?, metadata?}` |
+| DELETE | `/sessions/{id}` | 204; deletes rows + snapshots (admin) |
+| GET | `/sessions/{id}/timeline` | `{session_id, started_at, ended_at, segments:[{start, end, label, confidence}], anomalies:[{id, timestamp, severity, level, flags}]}`. Segments are run-length merged from activity_logs |
+| GET | `/sessions/{id}/report` | `SessionSummary` (404 while active, unless `?live=true`, which computes on the fly) |
+| GET | `/sessions/{id}/preview.mjpg?token=` | MJPEG stream with an overlay drawn server-side (webcam/rtsp/file sources only) |
+
+`SessionSummary = {session_id, total_duration_s, activity_breakdown: {label: fraction}, activity_seconds: {label: seconds}, anomaly_count, anomaly_count_by_level: {low, medium, high}, max_severity, avg_severity, focus_score (0–100), top_flags:[{flag, count}], generated_at}`
+
+focus_score = 100 × seconds(focused_work + reading + writing) / seconds(all labels except absent). It is 0 if the subject was absent the whole time.
+
+## Uploads
+
+`POST /uploads` multipart `file` (video/*, ≤ MAX_UPLOAD_MB) → 201 `{upload_id, filename, size_bytes, duration_s, fps, width, height}`. Use `upload_id` as `source_id` with `source_type:"file"`.
+`GET /uploads/{upload_id}/video?token=` streams the original file with HTTP Range support (Session Detail video scrubber; the overlay is not stored, so snapshots + timeline are what show the ML view for past moments).
+
+## Events
+
+`AnomalyEventOut = {id, session_id, timestamp, severity, level, flags, rule_score, deviation_score, activity_label, frame_number, snapshot_url | null, metadata}`
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/sessions/{id}/events` | filters `level` (repeatable), `flag`, `from`, `to`, `sort` (`timestamp`, `-severity`) → paginated `AnomalyEventOut` |
+| GET | `/events/{event_id}` | `AnomalyEventOut` |
+| GET | `/events/{event_id}/snapshot` | `image/jpeg` (404 if none saved) |
+
+## Analytics (all accept `from`, `to`, `user_id`, `session_ids` (comma-separated), `rules_profile`)
+
+| Path | Response |
+|---|---|
+| `/analytics/summary` | `{sessions, total_duration_s, avg_focus_score, anomaly_count, high_severity_count, most_common_activity}` |
+| `/analytics/activity-breakdown` | `{seconds: {label: s}, fractions: {label: f}}` |
+| `/analytics/anomaly-trend?granularity=day\|hour` | `{buckets: [{bucket_start, low, medium, high}]}` |
+| `/analytics/focus-trend?granularity=day\|week` | `{points: [{bucket_start, avg_focus_score, sessions}]}` |
+| `/analytics/distraction-heatmap` | `{cells: [{weekday: 0-6 (Mon=0), hour: 0-23, count}]}`. Counts transitions *into* phone_use/looking_away/idle/absent plus anomaly events |
+| `/analytics/compare?session_ids=a,b` or `?user_ids=a,b` | `{items: [{id, name, focus_score, activity_breakdown, anomaly_count, max_severity, total_duration_s}]}` |
+
+## Config
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/config/profiles` | `[{name, description, is_builtin, rule_count}]` |
+| POST | `/config/profiles` | body `RuleProfile` → 201 (admin) |
+| GET | `/config/rules?profile=name` | `RuleProfile` (see below) |
+| PUT | `/config/rules?profile=name` | body `RuleProfile` → updated (admin). Built-ins are editable and resettable |
+| POST | `/config/profiles/{name}/reset` | restore a built-in from `data/rules/{name}.json` |
+| DELETE | `/config/profiles/{name}` | custom profiles only |
+| GET/PUT | `/config/retention` | `{retention_days (1–3650), save_flagged_frames, blur_faces}` |
+| GET | `/config/signals` | `{signals: [{name, type: "bool"\|"number"\|"string"}], activity_labels: [...]}`, used by the rule editor |
+
+```jsonc
+// RuleProfile
+{
+  "name": "exam_strict", "description": "...",
+  "rules": [{"id": "phone_detected", "description": "Phone visible", "signal": "phone_visible",
+             "op": "==", "value": true, "min_duration_s": 0.5, "severity": 0.8, "cooldown_s": 10, "enabled": true}],
+  "thresholds": {"low": 0.3, "medium": 0.6, "high": 0.8},
+  "baseline_enabled": true, "baseline_window_s": 60, "ema_alpha": 0.4,
+  "alerts_enabled": true, "severity_enabled": true, "event_cooldown_s": 10
+}
+```
+
+## Webhooks (admin)
+
+`POST /webhooks {url, event_types: ["anomaly"|"activity"|"session"], min_level?: "low"|"medium"|"high"}` → 201 `{id, url, event_types, min_level, is_active, created_at, secret}` (**secret shown only once**) · `GET /webhooks` · `PATCH /webhooks/{id} {is_active?, event_types?, min_level?}` · `DELETE /webhooks/{id}` · `POST /webhooks/{id}/test` → `{delivered: bool, status_code, latency_ms, error}`
+
+Delivery: `POST url` with the JSON body = the event (same as WS) + `{"delivery_id"}`. Headers: `X-VisionGuard-Event: anomaly`, `X-VisionGuard-Signature: sha256=<hex HMAC of raw body with secret>`, `X-VisionGuard-Timestamp`. Retries 3× with exponential backoff on 5xx/timeouts. Private/loopback targets are rejected unless `WEBHOOK_ALLOW_PRIVATE_TARGETS=true`.
+
+## Health
+
+`GET /healthz` → `{status:"ok"}` · `GET /readyz` → `{status, db, redis, models: {pose, face, objects}}` (both outside `/api/v1`)
+
+## WebSocket: live events `WS /ws/session/{id}?token=`
+
+Server → client JSON messages (exact models: `backend/core/events.py`). Every message has `type`, `session_id`, `timestamp`.
+
+```jsonc
+{"type":"activity","label":"focused_work","confidence":0.91,"changed":false,"probabilities":{"focused_work":0.91,"...":0.0},"model":"heuristic-v1","frame_number":125}
+{"type":"anomaly","event_id":"uuid","severity":0.82,"level":"high","flags":["phone_detected"],"new_flags":["phone_detected"],"rule_score":0.8,"deviation_score":0.2,"activity_label":"phone_use","frame_number":130,"snapshot_url":"/api/v1/events/uuid/snapshot"}
+{"type":"overlay","sequence":130,"width":960,"height":540,
+ "persons":[{"track_id":1,"keypoints":[[0.51,0.32,0.99], "... 33 total"],"bbox":[0.3,0.1,0.7,0.95]}],
+ "face":{"bbox":[0.45,0.15,0.58,0.35],"yaw":-12.5,"pitch":3.1,"roll":1.0,"gaze_region":4,"off_screen":false,"eyes_closed":false},
+ "objects":[{"label":"phone","confidence":0.77,"bbox":[0.6,0.5,0.7,0.65],"track_id":3}],
+ "severity":0.41,"level":"low"}
+{"type":"status","state":"calibrating","fps":4.9,"latency_ms_p50":61.0,"latency_ms_p95":118.0,"baseline_progress":0.45,"frames_processed":140,"frames_dropped":0,"message":null}
+{"type":"session","event":"started"|"ended","status":"active"|"completed"|"error","total_frames":0,"message":null}
+```
+
+* On connect the server immediately sends the latest `status` and the latest `activity` (if any).
+* Client → server: `{"type":"ping"}` → `{"type":"pong"}`. Server closes with code 4401 (bad token), 4403 (forbidden), 4404 (no session).
+* Skeleton edges for drawing: `POSE_CONNECTIONS` in `backend/core/types.py` (mirror it in `frontend/src/utils/pose.ts`).
+* Severity colors: none → green `#16a34a`, low → yellow `#eab308`, medium → orange `#f97316`, high → red `#dc2626`.
+
+## WebSocket: browser camera ingest `WS /ws/ingest/{id}?token=` (source_type = browser)
+
+* Client first sends text `{"type":"hello","width":1280,"height":720,"fps":5}`.
+* Then binary messages, each one JPEG frame (quality ~0.7, longest side ≤ 960 px), at most `target_fps` per second. The server drops frames if the pipeline is busy. The newest frame always wins.
+* Server → client text: `{"type":"ack","accepted":true}` after hello, and `{"type":"throttle","fps":3}` if the client must slow down.
+* Closing the ingest socket does **not** end the session. `PATCH status=completed` does, and so do 60 s without frames.

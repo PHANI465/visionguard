@@ -1,0 +1,26 @@
+# Dev infrastructure. The backend runs natively (uv) so it can reach the webcam (00-ANALYSIS D6).
+# Postgres is published on 5433 because a local PostgreSQL 14 service owns 5432.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: visionguard
+      POSTGRES_PASSWORD: visionguard
+      POSTGRES_DB: visionguard
+    ports: ["5433:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U visionguard -d visionguard"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+volumes:
+  pgdata:
