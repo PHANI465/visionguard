@@ -208,6 +208,8 @@ def test_clip_training_holds_out_the_whole_recording(tmp_path: Path, monkeypatch
     import json
 
     from backend.activity.clips import validate_duration
+    from backend.config import get_settings
+    from backend.tracking.cache import perception_fingerprint
     from scripts import train_activity_model
     from scripts.evaluate_activity_model import evaluate_clips
 
@@ -220,6 +222,7 @@ def test_clip_training_holds_out_the_whole_recording(tmp_path: Path, monkeypatch
             labels=[label.value] * len(frames),
             timestamps=[f.timestamp for f in frames],
             schema_version=FEATURE_SCHEMA_VERSION,
+            perception_fingerprint=perception_fingerprint(get_settings()),
         )
         with (directory / f"{name}.jsonl").open("w", encoding="utf-8") as handle:
             for f in frames:

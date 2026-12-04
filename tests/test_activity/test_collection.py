@@ -7,8 +7,10 @@ import cv2
 import pytest
 
 from backend.activity.recordings import LABELS, recordings
+from backend.config import get_settings
 from backend.core.testing import make_frame, make_fused
 from backend.core.types import ActivityLabel, Frame, FusedFeatures
+from backend.tracking.cache import perception_fingerprint
 from scripts.collect_training_data import collect, read_intervals
 
 
@@ -70,7 +72,11 @@ def test_recorded_vectors_and_signals_round_trip(
             labels=intervals if offline else None,
         )
     )
-    (record,) = recordings(tmp_path)
+    settings = get_settings()
+    (record,) = recordings(tmp_path, expected_fingerprint=perception_fingerprint(settings))
+    different = settings.model_copy(update={"people_tracking_enabled": not settings.people_tracking_enabled})
+    with pytest.raises(ValueError, match="stale perception cache"):
+        recordings(tmp_path, expected_fingerprint=perception_fingerprint(different))
     assert record.path == saved
     assert source.closed
     assert perceptor.closed
