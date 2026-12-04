@@ -5,7 +5,7 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { errorMessage } from "../api/client";
 import { sessionsApi, useEvents, useReport, useSession, useTimeline } from "../api/endpoints";
 import { SnapshotImage } from "../components/SnapshotImage";
-import { Badge, Empty, ErrorState, Loading, Stat } from "../components/ui";
+import { Badge, Empty, ErrorState, HiddenVisual, Loading, Stat } from "../components/ui";
 import { useAuthStore } from "../store/auth";
 import { useUiStore } from "../store/ui";
 import type { TimelineSegment } from "../types/api";
@@ -50,7 +50,7 @@ export function ActivityTimeline({
         ref={svgRef}
         viewBox="0 0 1000 64"
         className="mt-2 w-full cursor-crosshair rounded border"
-        role="img"
+        role="group"
         aria-label="Activity timeline. Use the events table below for an accessible list of anomalies."
         onMouseDown={(e) => setBrush({ a: timeAt(e.clientX), b: timeAt(e.clientX) })}
         onMouseMove={(e) => {
@@ -210,7 +210,7 @@ export default function SessionDetail() {
           <h2 className="font-semibold">Activity breakdown</h2>
           {donut.length === 0 ? <Empty title="No activity data yet" /> : (
             <>
-              <div aria-hidden="true">
+              <HiddenVisual>
                 <ResponsiveContainer width="100%" height={260}>
                   <PieChart>
                     <Pie data={donut} dataKey="value" nameKey="name" outerRadius={90} label>
@@ -219,7 +219,7 @@ export default function SessionDetail() {
                     <Tooltip />
                   </PieChart>
                 </ResponsiveContainer>
-              </div>
+              </HiddenVisual>
               <table className="w-full text-left text-sm">
                 <caption className="sr-only">Activity breakdown as a table</caption>
                 <thead><tr><th scope="col">Activity</th><th scope="col">Share</th></tr></thead>

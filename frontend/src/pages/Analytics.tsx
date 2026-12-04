@@ -5,7 +5,7 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { analyticsApi, keys, useProfiles, useSessions, useUserDirectory } from "../api/endpoints";
-import { Empty, ErrorState, Loading, Stat } from "../components/ui";
+import { Empty, ErrorState, HiddenVisual, Loading, Stat } from "../components/ui";
 import { errorMessage } from "../api/client";
 import { fmtDuration, LABEL_COLORS, labelText } from "../utils/format";
 
@@ -148,7 +148,7 @@ export default function Analytics() {
               <h2 className="font-semibold">Activity breakdown</h2>
               {pieData.length === 0 ? <Empty title="No activity in this range" /> : (
                 <>
-                  <div aria-hidden="true">
+                  <HiddenVisual>
                     <ResponsiveContainer width="100%" height={260}>
                       <PieChart>
                         <Pie data={pieData} dataKey="value" nameKey="name" outerRadius={90} label>
@@ -157,7 +157,7 @@ export default function Analytics() {
                         <Tooltip />
                       </PieChart>
                     </ResponsiveContainer>
-                  </div>
+                  </HiddenVisual>
                   <ul className="text-sm">
                     {pieData.map((d) => <li key={d.key}>{d.name}: <span className="tnum">{Math.round(d.value * 100)}%</span></li>)}
                   </ul>
@@ -169,7 +169,7 @@ export default function Analytics() {
               <h2 className="font-semibold">Focus trend</h2>
               {(focusTrend.data?.points.length ?? 0) === 0 ? <Empty title="No focus data in this range" /> : (
                 <>
-                  <div aria-hidden="true">
+                  <HiddenVisual>
                     <ResponsiveContainer width="100%" height={260}>
                       <LineChart data={focusTrend.data!.points}>
                         <CartesianGrid strokeDasharray="3 3" />
@@ -179,7 +179,7 @@ export default function Analytics() {
                         <Line type="monotone" dataKey="avg_focus_score" name="Avg focus" stroke="#16a34a" />
                       </LineChart>
                     </ResponsiveContainer>
-                  </div>
+                  </HiddenVisual>
                   <table className="w-full text-left text-sm">
                     <caption className="sr-only">Focus trend data</caption>
                     <thead><tr><th scope="col">Day</th><th scope="col">Avg focus</th><th scope="col">Sessions</th></tr></thead>
@@ -198,7 +198,7 @@ export default function Analytics() {
             <h2 className="font-semibold">Anomaly frequency by severity</h2>
             {(anomalyTrend.data?.buckets.length ?? 0) === 0 ? <Empty title="No anomalies in this range" /> : (
               <>
-                <div aria-hidden="true">
+                <HiddenVisual>
                   <ResponsiveContainer width="100%" height={260}>
                     <BarChart data={anomalyTrend.data!.buckets}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -211,7 +211,7 @@ export default function Analytics() {
                       <Bar dataKey="high" stackId="a" fill="#dc2626" name="High" />
                     </BarChart>
                   </ResponsiveContainer>
-                </div>
+                </HiddenVisual>
                 <table className="w-full text-left text-sm">
                   <caption className="sr-only">Anomaly frequency data</caption>
                   <thead><tr><th scope="col">Day</th><th scope="col">Low</th><th scope="col">Medium</th><th scope="col">High</th></tr></thead>
@@ -289,7 +289,7 @@ export default function Analytics() {
                     </div>
                   ))}
                 </div>
-                <div aria-hidden="true" className="mt-3">
+                <HiddenVisual className="mt-3">
                   <ResponsiveContainer width="100%" height={220}>
                     <BarChart data={compare.data.items}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -301,7 +301,7 @@ export default function Analytics() {
                       <Bar dataKey="anomaly_count" name="Anomalies" fill="#dc2626" />
                     </BarChart>
                   </ResponsiveContainer>
-                </div>
+                </HiddenVisual>
                 <table className="mt-2 w-full text-left text-sm">
                   <caption className="sr-only">Comparison data</caption>
                   <thead><tr><th scope="col">Name</th><th scope="col">Focus</th><th scope="col">Anomalies</th><th scope="col">Duration</th></tr></thead>
