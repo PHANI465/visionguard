@@ -50,8 +50,10 @@ class YoloObjectDetector:
         overrides: Mapping[str, ObjectClass | None] | None = None,
         *,
         regional: bool = True,
+        tracker: str | Path = "bytetrack.yaml",
     ) -> None:
         self._settings = settings
+        self._tracker = str(tracker)
         self._labels = class_mapping(overrides)
         region_dir = settings.models_dir / "clip"
         self._region = (
@@ -80,7 +82,7 @@ class YoloObjectDetector:
         result = self._model.track(
             image,
             persist=True,
-            tracker="bytetrack.yaml",
+            tracker=self._tracker,
             device="cpu",
             conf=self._settings.object_confidence,
             imgsz=self._settings.object_imgsz,

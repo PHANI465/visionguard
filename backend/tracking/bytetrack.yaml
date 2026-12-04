@@ -1,0 +1,9 @@
+# Ultralytics configures ByteTrack at frame_rate=30 and counts tracker updates.
+# At 5 FPS ten updates bridge short occlusions; longer gaps go through B3 re-ID.
+tracker_type: bytetrack
+track_high_thresh: 0.25
+track_low_thresh: 0.1
+new_track_thresh: 0.25
+track_buffer: 10
+match_thresh: 0.8
+fuse_score: true

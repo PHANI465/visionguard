@@ -67,3 +67,11 @@ Template:
 ## Lead decisions (2026-12-04, E merge)
 - **E · flaky `test_auth_rate_limit`**: accepted as the sliding-window option. `_hit` now anchors the window at the first hit (`SET NX EX`, then `INCR`, in one MULTI), and `Retry-After` comes from the key's TTL. Regression test `test_rate_limit_window_does_not_reset_at_minute_boundary` fails on the old code. CI needs no workaround.
 - **E · lead fix at merge**: `docker-compose.prod.yml` now sets `name: visionguard-prod`. Without it, running the prod stack from a dev checkout joined the dev project (`ycic`), reused its `pgdata` volume, and `down -v` would have deleted the dev database.
+
+
+## 2026-12-04 · stream B3 · Primary ROI and handheld evidence ownership
+
+- **What** — The object detector's region/hold result needs the ROI or source track for each handheld score.
+- **Why** — It currently scores the largest YOLO box and combines class-level scores across frames. The enrolled subject can be smaller than a bystander, and a held score can outlive its original detection.
+- **Proposed change** — Let the perceptor supply the previous primary subject's ROI to the regional stage. Return that ROI and per-class evidence ownership with each result, and scope hold state to that owner.
+- **Workaround in place** — B3 gates regional phone/book scores when the largest box changes owners or belongs to a bystander. Raw YOLO boxes are assigned individually, with hand landmarks to resolve overlaps.

@@ -1,0 +1,235 @@
+from dataclasses import replace
+from threading import Event
+
+import numpy as np
+import pytest
+
+from backend.core.testing import make_frame
+from backend.core.types import BBox, FloatArray, Frame, ImageArray, PresenceState
+from backend.tracking.appearance import AppearanceWorker, HistogramEmbedder, body_crop
+from backend.tracking.association import Observation
+from backend.tracking.people import PeopleTracker, TrackingThresholds
+
+LEFT = BBox(0.05, 0.1, 0.35, 0.95)
+RIGHT = BBox(0.60, 0.1, 0.90, 0.95)
+SHIFT = BBox(0.17, 0.1, 0.47, 0.95)
+A = np.array([1, 0], dtype=np.float32)
+B = np.array([0, 1], dtype=np.float32)
+
+
+def frame(ts: float) -> Frame:
+    return make_frame(sequence=int(ts * 100), timestamp=ts, width=64, height=48)
+
+
+def thresholds(**overrides: float) -> TrackingThresholds:
+    return replace(TrackingThresholds(), **overrides)
+
+
+def test_relink_after_occlusion_and_confirmed_absence() -> None:
+    tracker = PeopleTracker(2)
+    original = Observation(LEFT, 4)
+    assert tracker.update(frame(0), [original], {4: A})[0].person_id == 1
+    assert tracker.events[0].state == PresenceState.AWAY
+    assert tracker.update(frame(0.5), [], {}) == []
+    assert tracker.events == []
+    assert tracker.update(frame(0.55), [original], {})[0].person_id == 1
+    tracker.update(frame(1.2), [], {})
+    assert [(e.event, e.state) for e in tracker.events] == [("left", PresenceState.ABSENT)]
+    shifted = Observation(BBox(0.09, 0.1, 0.39, 0.95), 10)
+    linked = tracker.update(frame(3.1), [shifted], {10: A * 2})
+    assert [p.person_id for p in linked] == [1]
+    (event,) = tracker.events
+    assert event.event == "returned"
+    assert event.absent_s == pytest.approx(1.9)
+    assert event.state == PresenceState.AWAY
+    tracker.update(frame(4), [])
+    wrong = tracker.update(frame(6), [Observation(LEFT, 11)], {11: B})
+    assert [p.person_id for p in wrong] == [2]
+    assert tracker.events[0].event == "appeared"
+    tracker.close()
+    assert not tracker._records
+    assert not tracker.events
+
+
+def test_covisible_identities_stay_distinct_and_limit_is_respected() -> None:
+    tracker = PeopleTracker(2)
+    other = Observation(SHIFT, 6)
+    first = Observation(LEFT, 5)
+    faces = tracker.update(frame(1), [first, other, Observation(RIGHT, 7)], {5: A, 6: A, 7: A})
+    assert [p.person_id for p in faces] == [1, 2]
+    faces = tracker.update(frame(2), [other, first], {5: A, 6: A})
+    assert {p.track_id: p.person_id for p in faces} == {5: 1, 6: 2}
+    assert tracker.events == []
+    with pytest.raises(ValueError, match="nondecreasing"):
+        tracker.update(frame(1), [first])
+
+
+def test_missing_raw_ids_keep_identity_using_iou_until_tracker_acquires() -> None:
+    tracker = PeopleTracker(2)
+    first = tracker.update(frame(0), [Observation(LEFT, None)])
+    key = first[0].person_id
+    assert tracker.update(frame(0.2), [Observation(LEFT, None)])[0].person_id == key
+    assert tracker.update(frame(0.4), [Observation(LEFT, 6)])[0].person_id == key
+
+
+def test_seat_swap_and_visible_presence_hysteresis() -> None:
+    tracker = PeopleTracker(2, thresholds(seat_settle_s=1.0, presence_confirm_s=0.3))
+    originals = [Observation(LEFT, 1), Observation(RIGHT, 2)]
+    tracker.update(frame(0), originals)
+    settled = tracker.update(frame(1), originals)
+    assert [(person.seat, person.state) for person in settled] == [
+        (1, PresenceState.PRESENT),
+        (2, PresenceState.PRESENT),
+    ]
+    assert [(e.event, e.state) for e in tracker.events[:2]] == [
+        ("state_changed", PresenceState.PRESENT),
+        ("seat_changed", PresenceState.PRESENT),
+    ]
+    tracker.update(frame(1.2), [Observation(SHIFT, 1), originals[1]])
+    assert not tracker.events
+    tracker.update(frame(1.4), originals)
+    assert not tracker.events
+    swapped = [Observation(RIGHT, 1), Observation(LEFT, 2)]
+    tracker.update(frame(1.5), swapped)
+    assert not tracker.events
+    tracker.update(frame(2), swapped)
+    assert [(e.event, e.state) for e in tracker.events] == [("state_changed", PresenceState.AWAY)] * 2
+    moved = tracker.update(frame(2.6), swapped)
+    assert [p.seat for p in moved] == [2, 1]
+    assert [(e.person_id, e.previous_seat, e.seat) for e in tracker.events if e.event == "seat_changed"] == [
+        (1, 1, 2),
+        (2, 2, 1),
+    ]
+    assert [p.person_id for p in moved if p.is_primary] == [1]
+    assert not tracker.mismatch
+
+
+def test_passerby_does_not_become_primary_but_seat_occupant_does() -> None:
+    tracker = PeopleTracker(2, thresholds(seat_settle_s=1.0, subject_confirm_s=1.0))
+    subject = Observation(LEFT, 1)
+    tracker.update(frame(0), [subject], {1: A})
+    tracker.update(frame(1), [subject])
+    tracker.update(frame(2), [], {})
+    assert tracker.events[0].event == "left"
+    visitor = Observation(RIGHT, 2)
+    assert not tracker.update(frame(2.2), [visitor], {2: B})[0].is_primary
+    assert not tracker.update(frame(4), [visitor])[0].is_primary
+    assert tracker.primary_id == 1
+    assert not tracker.mismatch
+    visitor = Observation(LEFT, 2)
+    assert not tracker.update(frame(4.2), [visitor])[0].is_primary
+    assert tracker.update(frame(5.3), [visitor])[0].is_primary
+    assert tracker.mismatch
+    assert tracker.events[-1].event == "subject_mismatch"
+    assert tracker.events[-1].is_primary
+    assert tracker.events[-1].state == PresenceState.PRESENT
+    tracker.update(frame(5.6), [Observation(SHIFT, 3), visitor], {3: A})
+    assert tracker.primary_id == 1
+    assert not tracker.mismatch
+    assert tracker.events[0].event == "returned"
+
+
+def test_background_appearance_job_is_bounded_and_crops_exclude_head() -> None:
+    ran, release = Event(), Event()
+
+    class Embedder:
+        def embed(self, crop: ImageArray) -> FloatArray:
+            assert crop.shape[0] < source.height
+            ran.set()
+            assert release.wait(4)
+            return A
+
+    source = frame(0)
+    source.image[:10] = 255
+    crop = body_crop(source, LEFT)
+    assert crop.size > 0
+    assert not crop.any()
+    assert np.linalg.norm(HistogramEmbedder().embed(crop)) == pytest.approx(1)
+    worker = AppearanceWorker(Embedder())
+    try:
+        assert worker.submit(source, {17: LEFT, 18: BBox(0, 0, 0, 0)})
+        assert ran.wait(4)
+        assert not worker.submit(source, {19: RIGHT})
+        assert worker.poll() == {}
+        release.set()
+        assert worker._pending is not None
+        worker._pending.result(timeout=4)
+        assert list(worker.poll()) == [17]
+        assert worker.poll() == {}
+        assert not worker.submit(source, {})
+    finally:
+        release.set()
+        worker.close()
+    assert worker._pending is None
+
+
+def test_tracker_waits_for_background_reidentification() -> None:
+    class Worker(AppearanceWorker):
+        def __init__(self) -> None:
+            self.vectors: dict[int, FloatArray] = {}
+            self.submitted: list[int] = []
+            self.closed = False
+
+        def poll(self) -> dict[int, FloatArray]:
+            return self.vectors
+
+        def submit(self, frame: Frame, boxes: dict[int, BBox]) -> bool:
+            self.submitted.extend(boxes)
+            return bool(boxes)
+
+        def close(self) -> None:
+            self.vectors.clear()
+            self.closed = True
+
+    worker = Worker()
+    tracker = PeopleTracker(2, worker=worker)
+    original = Observation(LEFT, 1)
+    tracker.update(frame(0), [original])
+    worker.vectors = {1: A}
+    tracker.update(frame(0.2), [original])
+    worker.vectors = {}
+    tracker.update(frame(1), [])
+    new = Observation(LEFT, 2)
+    assert not tracker.update(frame(2), [new])
+    assert worker.submitted == [1, 2]
+    worker.vectors = {2: A}
+    assert tracker.update(frame(2.2), [new])[0].person_id == 1
+    assert tracker.events[0].event == "returned"
+    tracker.close()
+    assert worker.closed
+    assert not tracker._records
+
+
+def test_pose_and_face_association_respects_cap_and_rejects_standing_seat() -> None:
+    from backend.core.types import ObjectClass, ObjectDetection, PersonPose
+    from backend.core.types import PoseLandmark as L
+    from backend.tracking.association import observations
+
+    objects = [
+        ObjectDetection(ObjectClass.PERSON, "person", 0.99, RIGHT, 1),
+        ObjectDetection(ObjectClass.PERSON, "person", 0.80, LEFT, 2),
+    ]
+    points = np.zeros((33, 4), dtype=np.float32)
+    for hip, knee, ankle in (
+        (L.LEFT_HIP, L.LEFT_KNEE, L.LEFT_ANKLE),
+        (L.RIGHT_HIP, L.RIGHT_KNEE, L.RIGHT_ANKLE),
+    ):
+        points[[hip, knee, ankle]] = [(0.2, 0.45, 0, 1), (0.2, 0.7, 0, 1), (0.2, 0.92, 0, 1)]
+    pose = PersonPose(points, LEFT, 1)
+    faces = [BBox(0.7, 0.2, 0.8, 0.3), BBox(0.15, 0.15, 0.25, 0.25)]
+    seen = observations(objects, [pose], faces, 1, preferred_track_id=2)
+    (only,) = seen
+    assert (only.track_id, only.pose_index, only.face_index, only.standing) == (2, 0, 1, True)
+    tracker = PeopleTracker(1)
+    tracker.update(frame(0), seen)
+    standing = tracker.update(frame(2), seen)[0]
+    assert standing.seat is None
+    assert standing.state == PresenceState.AWAY
+    stationary = [replace(only, standing=False)]
+    tracker.update(frame(2.2), stationary)
+    seating = tracker.update(frame(4), stationary)[0]
+    assert seating.seat == 1
+    assert seating.state == PresenceState.PRESENT
+    tracker.update(frame(4.2), seen)
+    tracker.update(frame(4.8), seen)
+    assert [(e.event, e.state) for e in tracker.events] == [("state_changed", PresenceState.AWAY)]

@@ -1,17 +1,30 @@
 from threading import Barrier
 from unittest.mock import Mock
+from uuid import uuid4
 
+import numpy as np
 import pytest
 
 from backend.config import Settings
 from backend.core.testing import make_frame
-from backend.core.types import Frame, ObjectsResult
+from backend.core.types import (
+    BBox,
+    Frame,
+    ObjectClass,
+    ObjectDetection,
+    ObjectsResult,
+    PersonPose,
+    SeverityLevel,
+)
 from backend.gaze.face import Faces
+from backend.objects.region import RegionObjects
 from backend.perception import perceptor
+from backend.perception.overlay import to_overlay_event
 from backend.perception.perceptor import DefaultPerceptor
 
 
-def test_parallelism_and_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("tracking_enabled", [False, True])
+def test_parallelism_and_recovery(monkeypatch: pytest.MonkeyPatch, tracking_enabled: bool) -> None:
     barrier = Barrier(3, timeout=5)
     first = True
 
@@ -42,11 +55,12 @@ def test_parallelism_and_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(perceptor, "MediaPipePoseBackend", lambda _: pose_backend)
     monkeypatch.setattr(perceptor, "MediaPipeFaceBackend", lambda _: face_backend)
     monkeypatch.setattr(perceptor, "YoloObjectDetector", factory)
-    p = DefaultPerceptor(Settings())
+    p = DefaultPerceptor(Settings(people_tracking_enabled=tracking_enabled))
     try:
         result = p.process(make_frame())
         assert result.signals.person_count == 2
-        assert set(result.latency_ms) == {"pose", "face", "objects", "fusion", "total"}
+        stages = {"pose", "face", "objects", "fusion", "total"}
+        assert set(result.latency_ms) == (stages | {"tracking"} if tracking_enabled else stages)
         assert all(0 <= t <= result.latency_ms["total"] for t in result.latency_ms.values())
         first = False
         broken.detect.side_effect = ValueError("tracker lost")
@@ -72,7 +86,7 @@ def test_pose_and_face_failure_isolation(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(perceptor, "MediaPipePoseBackend", pose)
     monkeypatch.setattr(perceptor, "MediaPipeFaceBackend", lambda _: face)
     monkeypatch.setattr(perceptor, "YoloObjectDetector", lambda _: objects)
-    p = perceptor.build_perceptor(Settings())
+    p = perceptor.build_perceptor(Settings(people_tracking_enabled=False))
     try:
         result = p.process(make_frame())
         assert not result.signals.face_present
@@ -82,3 +96,72 @@ def test_pose_and_face_failure_isolation(monkeypatch: pytest.MonkeyPatch) -> Non
         assert result.sequence == 0
     finally:
         p.close()
+
+
+def test_primary_pose_and_phone_evidence_follow_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    subject, visitor = BBox(0.10, 0.20, 0.36, 0.95), BBox(0.42, 0.05, 0.84, 0.95)
+    first_pose = PersonPose(np.zeros((33, 4), dtype=np.float32), subject, 1)
+    visitor_pose = PersonPose(np.zeros((33, 4), dtype=np.float32), visitor, 1)
+    enrolled = ObjectDetection(ObjectClass.PERSON, "person", 0.8, subject, 1)
+    other = ObjectDetection(ObjectClass.PERSON, "person", 0.9, visitor, 2)
+    phone = ObjectDetection(ObjectClass.PHONE, "cell phone", 0.9, BBox(0.55, 0.12, 0.6, 0.22))
+
+    def detect_objects(frame: Frame) -> ObjectsResult:
+        if frame.sequence < 10:
+            return RegionObjects(frame.sequence, [], [enrolled], 1, {ObjectClass.PHONE: 0.9})
+        if frame.sequence in (10, 11):
+            return RegionObjects(frame.sequence, [phone], [other, enrolled], 2, {ObjectClass.PHONE: 0.9})
+        return RegionObjects(frame.sequence, [phone], [other], 1, {ObjectClass.PHONE: 0.9})
+
+    objects = Mock()
+    objects.detect.side_effect = detect_objects
+    pose = Mock()
+    pose.detect.side_effect = lambda frame: (
+        [first_pose]
+        if frame.sequence < 10
+        else [visitor_pose, first_pose]
+        if frame.sequence == 10
+        else [first_pose]
+        if frame.sequence == 11
+        else [visitor_pose]
+    )
+    faces = Mock()
+    faces.detect.side_effect = lambda frame: Faces(frame.timestamp, frame.width, frame.height, [])
+    monkeypatch.setattr(perceptor, "MediaPipePoseBackend", lambda _: pose)
+    monkeypatch.setattr(perceptor, "MediaPipeFaceBackend", lambda _: faces)
+    detector = DefaultPerceptor(Settings(), object_factory=lambda: objects)
+    session = uuid4()
+    detector.bind_tracking(session)
+
+    def run(sequence: int):
+        return detector.process(make_frame(sequence, sequence / 5, 32, 32))
+
+    try:
+        events = []
+        for i in range(10):
+            fused = run(i)
+            events.extend(detector.take_tracking_events())
+        assert fused.signals.phone_visible
+        assert fused.signals.phone_interaction == "holding"
+        assert any(event.type == "phone_episode" for event in events)
+        fused = run(10)
+        assert fused.pose.persons[0] is first_pose
+        primary = next(person for person in fused.people if person.is_primary)
+        assert primary.person_id == 1
+        assert not fused.signals.phone_visible
+        assert fused.signals.phone_interaction == "none"
+        overlay = to_overlay_event(session, run(11), 0, SeverityLevel.NONE)
+        box_only = next(person for person in overlay.persons if person.track_id == 2)
+        assert box_only.person_id == 2
+        assert box_only.keypoints == []
+        assert box_only.phone == "calling"
+        assert next(person for person in overlay.persons if person.track_id == 1).seat == 1
+        for i in range(12, 16):
+            fused = run(i)
+        assert not fused.signals.pose_present
+        assert fused.signals.person_count == 1
+        assert not fused.signals.subject_mismatch
+        assert not fused.vector.any()
+        assert not any(person.is_primary for person in fused.people)
+    finally:
+        detector.close()

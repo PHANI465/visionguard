@@ -12,6 +12,8 @@ from backend.core.events import (
     ActivityEvent,
     AnomalyEvent,
     OverlayEvent,
+    PersonEvent,
+    PhoneEpisodeEvent,
     SessionLifecycleEvent,
     StatusEvent,
     VGEvent,
@@ -20,10 +22,21 @@ from backend.core.events import (
 from backend.core.protocols import EventSink, SnapshotStore, SourceError
 from backend.core.rules import RuleProfile
 from backend.core.testing import make_frame, make_fused
-from backend.core.types import BBox, Frame, FusedFeatures, ImageArray, SeverityLevel, SourceType
+from backend.core.types import (
+    BBox,
+    Frame,
+    FusedFeatures,
+    ImageArray,
+    PhoneInteraction,
+    SeverityLevel,
+    SourceType,
+)
 from backend.pipeline import worker
 from backend.pipeline.manager import CapacityError, PipelineManager
 from backend.pipeline.runner import SessionRunner
+from backend.tracking.association import Observation
+from backend.tracking.people import PeopleTracker
+from backend.tracking.phone import PhoneEpisodes
 
 START = 1_700_000_000.0
 
@@ -318,3 +331,66 @@ def test_snapshot_failure_still_emits_anomaly(monkeypatch: pytest.MonkeyPatch) -
     assert anomaly.flags == ["phone_in_hand"]
     assert anomaly.snapshot_url is None
     assert runner.error is None
+
+
+def test_tracking_episodes_flush_before_lifecycle_without_synthetic_departure() -> None:
+    class TrackingPerception(Perception):
+        def __init__(self) -> None:
+            self.people = PeopleTracker(1)
+            self.episodes = PhoneEpisodes()
+            self.events: list[PersonEvent | PhoneEpisodeEvent] = []
+            self.last: Frame | None = None
+
+        def bind_tracking(self, session_id: UUID) -> None:
+            self.people.session_id = self.episodes.session_id = session_id
+
+        def process(self, frame: Frame) -> FusedFeatures:
+            self.last = frame
+            fused = super().process(frame)
+            fused.people = self.people.update(frame, [Observation(BBox(0.2, 0.1, 0.8, 0.9), 7)])
+            self.events = [
+                *self.people.events,
+                *self.episodes.update(frame, {1: PhoneInteraction.CALLING}),
+            ]
+            return fused
+
+        def take_tracking_events(self) -> list[PersonEvent | PhoneEpisodeEvent]:
+            events, self.events = self.events, []
+            return events
+
+        def finish_tracking(self) -> list[PersonEvent | PhoneEpisodeEvent]:
+            assert not self.closed
+            return list(self.episodes.finish(self.last))
+
+        def close(self) -> None:
+            self.people.close()
+            super().close()
+
+    settings = Settings()
+    profile = load_builtin_profiles(settings.rules_dir)["self_track"]
+    sink, perception = Recorded(), TrackingPerception()
+    session_id = uuid4()
+    runner = SessionRunner(
+        session_id,
+        Source(frame(i) for i in range(15)),
+        perception,
+        build_classifier(settings),
+        build_scorer(profile, settings),
+        sink,
+        None,
+        settings,
+        False,
+    )
+    runner.run()
+    assert runner.error is None
+    assert perception.closed
+    person_events = [event for event in sink.events if isinstance(event, PersonEvent)]
+    assert [e.event for e in person_events] == ["appeared", "state_changed", "seat_changed"]
+    badges = [event for event in sink.events if isinstance(event, PhoneEpisodeEvent)]
+    assert [e.event for e in badges] == ["started", "ended"]
+    assert all(e.session_id == session_id for e in [*person_events, *badges])
+    assert badges[0].episode_id == badges[1].episode_id
+    terminal = sink.events[-1]
+    assert isinstance(terminal, SessionLifecycleEvent)
+    assert terminal.event == "ended"
+    assert badges[-1].timestamp == terminal.timestamp == ts_to_dt(frame(14).timestamp)
