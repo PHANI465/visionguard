@@ -1,10 +1,10 @@
 # A3 phone detector
 
-**Status: Version 1 reviewed. Version 2 on hold for lead decision.** Version 1 failed the official Open Images and COCO gates. The paired clip run found 4/17 phones and 0/11 books. The local COCO8 smoke, model suite and coverage gate remain pending.
+**Status: closed as a documented negative result.** Version 1 failed items 1–3. It found one more phone than the paired PyTorch baseline, tied the deployed detector's 4/17 phone result, and missed every labeled phone on `idle.mp4`. The lead closed the experiment without a Version 2 run. Deployment uses `yolov8s_480_int8` and the A2 CLIP region stage.
 
-## Kaggle handoff
+## Run evidence and future notebook
 
-The [generated Version 2 notebook](../../../notebooks/finetune_detector.ipynb) implements the earlier split expansion. The training changes proposed below await the lead's decision. Version 1's T4 run is available locally as `models/finetunes/visionguard-phone-run.zip`.
+Version 1's T4 run is retained in the git-ignored `models/finetunes/visionguard-phone-run.zip`. The [generated notebook](../../../notebooks/finetune_detector.ipynb) embeds the revised defaults for a future approved experiment. Those defaults have synthetic coverage. Version 1 supplies the measured detector results.
 
 The ZIP contains the selected run's best and last PyTorch weights, its curve, both trials' epoch curves, the validation selection results, per-class PyTorch comparison, attribution manifest, and the original-label Open Images val/test photos. Each bundled split is capped at 500 images. Fine-tuned Ultralytics weights are AGPL-3.0 derivatives. The lead owns hosting and default-model decisions. [Ultralytics license](https://www.ultralytics.com/license)
 
@@ -17,6 +17,7 @@ The ZIP contains the selected run's best and last PyTorch weights, its curve, bo
 | Open Images V7 train hold-outs | Same as train | CC BY 4.0, Google LLC | 110 reserved for validation and 65 for test | Same as train, with upstream `source_split=train` and a distinct run split |
 | COCO train2017 | Allowlisted individual Flickr licenses. The COCO 2017 annotation catalog identifies CC BY 2.0 entries. | CC BY 4.0, COCO Consortium | 2,200 prepared, 1,800 or 2,200 used | COCO image ID, original Flickr photo page, download URL and per-image license |
 | COCO val2017 subset | Same filtering as train2017 | CC BY 4.0, COCO Consortium | up to 500 | Same as train2017 |
+| Future COCO retention validation | Same filtering as train2017 | CC BY 4.0, COCO Consortium | 300 reserved before replay selection | Same as train2017, with a separate `coco_val` run split |
 
 The script checks each image's license field against its CC BY 2.0, CC BY 4.0 and CC0 URL allowlist before downloading it. COCO's unknown, NC, ND and share-alike licenses are excluded under the brief's allowlist. The selected image counts and the human and pseudo box counts by class and source split will be in the returned `run.json` and `attribution.jsonl`. These are targets until the Kaggle run. Attribution uses the attribution record in the supplied metadata. Flickr pages provide the original COCO creator credits. Open Images recommends checking the original license when reusing an individual photo. [Open Images V7 licenses](https://storage.googleapis.com/openimages/web/factsfigures_v7.html#licenses) · [Open Images V7 downloads and metadata](https://storage.googleapis.com/openimages/web/download_v7.html) · [COCO terms](https://cocodataset.org/dataset/termsofuse.htm)
 
@@ -40,9 +41,9 @@ The preparation and fitting paths assert pairwise disjointness by image ID, Flic
 | Laptop | laptop | 63 |
 | Television, Computer monitor | tv | 62 |
 
-An OI image qualifies when a human phone box overlaps a human person box. The conversion omits group and depiction boxes and collapses nearly identical same-class boxes. COCO replay round-robins the five target classes and keeps the original annotations for all COCO classes, excluding crowd boxes because the YOLO text format has no crowd flag. Base YOLOv8s adds boxes at confidence ≥ 0.50 only for COCO classes without a human box in that training image. Phone boxes always come from humans. Validation, test and COCO use original labels. Reflecting incomplete Open Images annotation, the report shows absent-class recall/AP as n/a, and some apparent false positives may be unlabeled objects. The overlap test selects a proxy for handheld phones and can select incidental overlaps.
+An OI image qualifies when a human phone box overlaps a human person box. The conversion omits group and depiction boxes and collapses nearly identical same-class boxes. COCO replay round-robins the five target classes and keeps the original annotations for all COCO classes, excluding crowd boxes because the YOLO text format has no crowd flag. Version 1 used a class-wide pseudo-label gate at confidence ≥ 0.50. The revised defaults drop fitting images with person group boxes and merge teacher predictions per instance, keeping human boxes and excluding phone pseudo-labels. Validation, test and COCO use original labels. Incomplete Open Images annotations can make apparent false positives out of unlabeled objects. The overlap test can also select incidental overlaps.
 
-## Training and export
+## Version 1 training
 
 | Trial | COCO replay images | Epochs | Layers frozen |
 |---|---:|---:|---:|
@@ -51,7 +52,7 @@ An OI image qualifies when a human phone box overlaps a human person box. The co
 
 Both configurations use the full COCO-80 `yolov8s.pt` head at 480 px, AdamW, batch 16, seed 42, mosaic and translation. This is a joint validation comparison of two presets. Each trial's best epoch comes from Ultralytics validation fitness on OI val. The winner uses phone F1 at confidence 0.25 on that same external validation split. The best validation F1 over 0.25/0.35/0.45 is recorded separately as a confidence candidate. The acceptance comparison uses confidence 0.25 with IoU 0.5 and the operational checks use the existing configured confidence. Per-epoch wall times come from `results.csv` and `run.json`. The under-three-hour target is an estimate pending the Kaggle run.
 
-The laptop command uses the bundled OI validation images for CPU OpenVINO INT8 calibration with NNCF and zero workers. The bundled OI test split is used for the IR check and compared with the saved PyTorch results on those same images. The command can install `models/yolov8s_phone_480_int8_openvino_model/` and `models/yolov8s_phone.pt`. The existing model selector accepts `OBJECT_MODEL=yolov8s_phone_480_int8`.
+Version 1 was evaluated as PyTorch weights. The separate COCO8 smoke exercises the bundle reader and OpenVINO INT8 exporter with zero workers in a temporary output directory.
 
 ## Acceptance
 
@@ -62,11 +63,11 @@ The deployed base values come from [A2 detector matrix](A2-detector-matrix.md), 
 | 1. Official OI held-out phone | Recall 98.65%, precision 89.02% | **Fail.** Version 1 recall 95.95% (−2.70 pp) and precision 68.93% (−20.09 pp) miss the restated −2 pp and −5 pp bounds. INT8 check pending. |
 | 2. COCO forgetting | Person 77.74, book 20.35, laptop 62.26, TV 70.79 AP50 | **Fail.** Version 1 loses 8.82 / 3.96 / 9.57 / 9.05 pp respectively. |
 | 3. Raw YOLO, clips at 0.5 FPS | A2 deployed INT8 phone 4/17, book 2/11. Paired PyTorch base phone 3/17, book 0/11. | **Fail against A2 target.** Version 1 PyTorch phone 4/17, book 0/11. |
-| 4. End-to-end, CLIP on | Idle phone 64%, phone clip 90%, focused phone FP 1.5%, activity 90.6% | Idle ≥75%, phone ≥90%, FP ≤1.5%, activity ≥90.6%. All other A2 signals and B2 alert checks must pass. Pending. |
-| 5. End-to-end, CLIP off | No comparable base in the reports | Repeat item 4 through the lead's activity and alert evaluator with CLIP disabled. Pending. |
-| 6. OEP at 0.5 FPS | Code 5 phone 73.02%, outside 14.49%, wearcam frequently boxed | Code 5 ≥73%, outside ≤14.5%. Inspect raw phone boxes on sampled outside-interval frames for wearcam errors. Pending. |
-| 7. CPU pipeline latency | A2 benchmark 128 ms p95 and 10.5 FPS capacity | p95 ≤150 ms, ≥4.8 FPS. Pending. |
-| 8. Verification | — | Ruff lint/format, mypy and 28 synthetic tests passed, including notebook sync and split leakage by each identity. COCO8 CPU ZIP/export/install smoke, full pytest, model pytest, and owned-package coverage ≥90% are pending. |
+| 4. End-to-end, CLIP on | Idle phone 64%, phone clip 90%, focused phone FP 1.5%, activity 90.6% | Not run: no candidate passed items 1–3. |
+| 5. End-to-end, CLIP off | No comparable base in the reports | Not run: no candidate passed items 1–3. |
+| 6. OEP at 0.5 FPS | Code 5 phone 73.02%, outside 14.49%, wearcam frequently boxed | Not run: no candidate passed items 1–3. |
+| 7. CPU pipeline latency | A2 benchmark 128 ms p95 and 10.5 FPS capacity | Not run: no candidate passed items 1–3. |
+| 8. Verification | — | See merge gate results below. |
 
 ## Version 1 diagnosis
 
@@ -115,12 +116,24 @@ The selected trial's official validation curve and final learning rates per epoc
 | 7 | 19.9 | 74.28 | 49.13 | 0.002575 | 0.002575 |
 | 8 | 19.8 | 74.83 | 50.84 | 0.001338 | 0.001338 |
 
-### Proposed Version 2 recipe
+### Future data and implemented training defaults
 
 1. **Collect the deployment view.** The 98.65% base recall on official Open Images and 3/17 on the raw clip frames show that Open Images overlap is a poor primary proxy. Build an independent, consented CC BY 4.0 set with laptop-webcam framing, the phone back held at chest height, and partial crops at the bottom and sides. Vary subjects, phone backs, lighting and hand occlusion. Include phone-free desk frames containing books, laptops, remotes and logos. Label all visible people and phones and the other deployment classes when present. Split by participant or session before cropping or augmentation. The 250-image `personandphone` project lists CC BY 4.0 and has both phone and person labels. One inspected preview matches the chest-height rear view. The three previews have similar framing and backgrounds, so use a licensed and provenance-checked subset as a supplement and establish independent validation with new participants. Keep the existing evaluation clips and OEP held out. [Creative Commons CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [personandphone dataset](https://universe.roboflow.com/person-phone/personandphone) · [Matching preview](https://source.roboflow.com/o3gsla9AwIyceebo5RYj/06t9yyG4TEkl03vL3gO4/thumb.jpg)
-2. **Fix incomplete labels before fitting.** If any Open Images training examples are retained, drop person-group images at the first pass. For partially annotated non-phone classes, compare high-confidence base predictions with human boxes by instance and audit unmatched candidates. Preserve human boxes and add only reviewed missing instances. Keep phone supervision human-labeled. Record the group exclusions and per-class additions in the manifest.
-3. **Constrain the fine-tune.** Start again from `yolov8s.pt`, retain the full COCO head and 480 px input, freeze the first ten layers, and use six epochs with batch 16. Set AdamW `lr0=0.0005`, `lrf=0.1`, `warmup_epochs=1` and `warmup_bias_lr=0.0`. For up to 600 targeted train images use about 2,400 licensed COCO replay images, about **4:1** at 600. Include dedicated replay coverage for person, phone, book, laptop and TV. Use a disjoint slice of licensed COCO train for retention checks during checkpoint selection. Select using the independent webcam validation data within that retention constraint. Evaluate the chosen checkpoint on official Open Images and COCO val2017 before the one-time clip and end-to-end checks.
+2. **Training labels.** The preparation script drops Open Images fitting images with a person `IsGroupOf` box. It leaves the frozen evaluation membership intact. A teacher box at confidence ≥0.50 is eligible even if the class is already present. An IoU ≥0.50 with any human box vetoes the teacher box, and every phone prediction is excluded from pseudo-labels.
+3. **Training and retention.** The defaults start from `yolov8s.pt`, retain the full COCO head and 480 px input, freeze the first ten layers, and run six epochs with batch 16. AdamW uses `lr0=0.0005`, `lrf=0.1`, `warmup_epochs=1` and `warmup_bias_lr=0.0`. The preparation script reserves 300 licensed COCO train2017 images for retention, then selects four replay images per accepted Open Images training image. File hash, image ID and Flickr ID checks include the retention split. Each epoch checkpoint must satisfy COCO retention limits relative to the base before its Open Images phone F1 enters checkpoint selection. A run with zero eligible checkpoints stops before scoring the test sets and writes the rejection metrics. A future domain-matched run also needs independent webcam validation.
 4. **Budget.** The observed 20–32 s per epoch for roughly 2,600–3,000 images puts a six-epoch T4 fit at about **2–4 minutes**. Allow **10–25 minutes** for a single Kaggle run with dataset preparation and comparisons once licensed and labeled assets are staged. Collection and annotation time are outside that estimate.
+
+## Merge gate results
+
+| Gate | Result |
+|---|---|
+| Ruff lint, Ruff format and `mypy backend scripts` | Pass after the Windows export fix. |
+| Synthetic detector tests | 37 passed, including notebook sync, group exclusion, per-instance pseudo-labels, recipe defaults and retention/leakage checks. |
+| Full `pytest` | 213 passed, 4 failed, 1 deselected. Three activity failures came from the existing clip replay tests. The COCO8 smoke trained one CPU epoch, wrote and read its ZIP, exported INT8 and produced the comparison, then failed publishing the IR on Windows. |
+| Standalone COCO8 CPU smoke after the fix | Blocked at preflight. Free RAM was 2.666 GiB against the 3 GiB minimum. |
+| `pytest -m models` and owned-package coverage ≥90% | Pending after the smoke preflight stopped the sequence. |
+
+The activity failures were medium alerts during the focused spans of `absent.mp4` and `phone.mp4`, and a missing `absent` event in the required window. Their assertions are in `tests/test_activity/test_clip_quality.py`. All ten deployed-perception tests passed in the same run. The export fix publishes the complete IR directory before loading the OpenVINO model so Windows can keep the `.bin` memory-mapped at its final path. The real-model verification of that fix remains pending. The heavy-job lock was released after full pytest.
 
 ## Reproduce
 
@@ -137,37 +150,19 @@ python -m scripts.prepare_detector_data --root /kaggle/working --weights weights
 python -m scripts.finetune_detector --data /kaggle/working/handheld_phone/data.yaml --weights weights/yolov8s.pt --device 0 --work /kaggle/working/phone-training --out /kaggle/working/visionguard-phone-v2-run.zip
 ```
 
-On the laptop, before each heavy job check `docker ps`, active Docker builds and available RAM. Require at least 5 GiB and no Docker build or production stack. Acquire `..\yCiC-wt\HEAVY.lock` atomically with `New-Item -ItemType File -ErrorAction Stop`, identifying A3, the command and the timestamp. Run one heavy command at a time and release the lock in `finally`.
-
-```powershell
-docker ps
-Get-CimInstance Win32_OperatingSystem | Select-Object FreePhysicalMemory,TotalVisibleMemorySize
-New-Item -ItemType Directory -Force models/finetunes | Out-Null
-uv run python scripts/finetune_detector.py --from-run models/finetunes/visionguard-phone-v2-run.zip --out models/finetunes/a3-int8 --install
-$env:OBJECT_MODEL = 'yolov8s_phone_480_int8'
-uv run python scripts/benchmark_pipeline.py --detector-matrix models/finetunes/a3-int8/clip-detector.md --matrix-fps 0.5 --matrix-candidate $env:OBJECT_MODEL
-uv run python scripts/evaluate_pipeline.py --profile exam_strict --out models/finetunes/a3-int8/clip-pipeline.md --json models/finetunes/a3-int8/clip-pipeline.json
-uv run python scripts/evaluate_perception.py --no-region --profile exam_strict --out models/finetunes/a3-int8/clip-ablation.md
-uv run python scripts/evaluate_perception.py --oep --oep-fps 0.5 --oep-root 'data/external/oep/OEP database' --oep-phone-examples data/external/oep/a3-phone-examples --out models/finetunes/a3-int8/oep.md
-uv run python scripts/benchmark_pipeline.py --source data/sample_videos/focused.mp4 --out models/finetunes/a3-int8/benchmark.md
-```
-
-The OEP command expects the held-out dataset under `data/external/oep/` in this worktree. It saves up to four examples per subject, at least 60 seconds apart, outside labeled intervals. Use the rendered boxes for the wearcam check.
+Before each heavy local job, check Docker builds, the production stack, and available RAM. The lead permitted 3 GiB for these merge gates only. Acquire `..\yCiC-wt\HEAVY.lock` atomically with `New-Item -ItemType File -ErrorAction Stop`, identifying A3, the command and the timestamp. Run each command separately and release the lock in `finally`.
 
 ```powershell
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy backend scripts
-uv run mypy tests/test_scripts
-uv run pytest tests/test_scripts -m 'not models' --basetemp=models/finetunes/pytest-unit
-uv run pytest tests/test_scripts/test_finetune_detector.py -m models --basetemp=models/finetunes/pytest-smoke
-$env:OBJECT_MODEL = 'yolov8s_phone_480_int8'
-uv run pytest --cov=backend --cov-report=term-missing --basetemp=models/finetunes/pytest
-uv run pytest -m models --basetemp=models/finetunes/pytest-models
-Remove-Item Env:OBJECT_MODEL
+uv run pytest --basetemp=models/finetunes/pytest-merge-full
+uv run pytest tests/test_scripts/test_finetune_detector.py -m models --basetemp=models/finetunes/pytest-merge-smoke
+uv run pytest -m models --basetemp=models/finetunes/pytest-merge-models
+uv run pytest --cov=backend --cov-report=json:models/finetunes/a3-merge-gates/coverage.json --cov-report=term-missing --basetemp=models/finetunes/pytest-merge-coverage
 ```
 
-The isolated COCO8 smoke uses one CPU epoch at 160 px. It partitions COCO8's four validation photos into two calibration and two comparison photos. It exercises the same archive and INT8 CLI in a temporary model directory. The tiny fixture provides a toolchain check, and its weights are for local testing only.
+The isolated COCO8 smoke uses one CPU epoch at 160 px. It partitions COCO8's four validation photos into two calibration and two comparison photos. It checks the archive and INT8 files in its temporary output directory. The tiny fixture provides a toolchain check, and its weights are for local testing only.
 
 ## Files, decisions and limits
 
@@ -175,4 +170,4 @@ The isolated COCO8 smoke uses one CPU epoch at 160 px. It partitions COCO8's fou
 - `scripts/evaluate_perception.py` exposes the end-to-end ablation and local OEP box evidence. `scripts/benchmark_pipeline.py` can score a single candidate and streams the clip frames. `tests/test_scripts/` contains the regressions and model smoke, replacing the prior FP16 test.
 - Dependencies added to the project: none. The data tools use the standard library and the existing PyYAML/Ultralytics stack. No contract requests.
 - The Windows preparation CLI directs full dataset preparation to Kaggle. The COCO8 smoke is the local training path. No candidate weights, images or labels are included in the commits.
-- The two presets and the OI overlap sampling rule need an honest external run before any performance conclusion. If OI performance stalls, obtain a Roboflow key and verify a CC BY 4.0 project labels both the phone and person before adding that optional source. If the clip target misses, use the external curves and clip error report to guide a new external-data experiment.
+- The revised defaults address the observed training issues. Their performance on the webcam failure mode remains unmeasured.
