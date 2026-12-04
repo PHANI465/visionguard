@@ -10,10 +10,32 @@ import structlog
 
 from backend.config import Settings
 from backend.core.events import (
-    ActivityEvent, AnomalyEvent, OverlayEvent, PipelineState, SessionLifecycleEvent, StatusEvent, ts_to_dt, utcnow,
+    ActivityEvent,
+    AnomalyEvent,
+    OverlayEvent,
+    PipelineState,
+    SessionLifecycleEvent,
+    StatusEvent,
+    ts_to_dt,
+    utcnow,
 )
-from backend.core.protocols import ActivityClassifier, AnomalyScorer, EventSink, FrameSource, Perceptor, SnapshotStore
-from backend.core.types import ActivityPrediction, AnomalyResult, Frame, FusedFeatures, ImageArray, SeverityLevel, SourceType
+from backend.core.protocols import (
+    ActivityClassifier,
+    AnomalyScorer,
+    EventSink,
+    FrameSource,
+    Perceptor,
+    SnapshotStore,
+)
+from backend.core.types import (
+    ActivityPrediction,
+    AnomalyResult,
+    Frame,
+    FusedFeatures,
+    ImageArray,
+    SeverityLevel,
+    SourceType,
+)
 
 OverlayBuilder = Callable[[UUID, FusedFeatures, float, SeverityLevel], OverlayEvent]
 log = structlog.get_logger()
@@ -43,9 +65,18 @@ class RunnerStats:
 
 class SessionRunner(Thread):
     def __init__(
-        self, session_id: UUID | str, source: FrameSource, perceptor: Perceptor,
-        classifier: ActivityClassifier, scorer: AnomalyScorer, sink: EventSink, snapshots: SnapshotStore | None,
-        settings: Settings, save_flagged_frames: bool, *, overlay_builder: OverlayBuilder | None = None,
+        self,
+        session_id: UUID | str,
+        source: FrameSource,
+        perceptor: Perceptor,
+        classifier: ActivityClassifier,
+        scorer: AnomalyScorer,
+        sink: EventSink,
+        snapshots: SnapshotStore | None,
+        settings: Settings,
+        save_flagged_frames: bool,
+        *,
+        overlay_builder: OverlayBuilder | None = None,
         source_opened: bool = False,
     ) -> None:
         super().__init__(name=f"visionguard-{session_id}", daemon=True)
@@ -86,48 +117,92 @@ class SessionRunner(Thread):
     def _status(self, state: PipelineState, message: str | None = None) -> None:
         anomaly = self.stats.last_anomaly
         p50, p95 = np.percentile(self._latencies, [50, 95]) if self._latencies else (0.0, 0.0)
-        self.sink.emit(StatusEvent(
-            session_id=self.session_id, timestamp=self._timestamp(), state=state, message=message,
-            fps=self.stats.fps, frames_processed=self.stats.frames,
-            frames_dropped=getattr(self.source, "frames_dropped", 0),
-            baseline_progress=anomaly.baseline_progress if anomaly else 0, latency_ms_p50=p50, latency_ms_p95=p95,
-        ))
+        self.sink.emit(
+            StatusEvent(
+                session_id=self.session_id,
+                timestamp=self._timestamp(),
+                state=state,
+                message=message,
+                fps=self.stats.fps,
+                frames_processed=self.stats.frames,
+                frames_dropped=getattr(self.source, "frames_dropped", 0),
+                baseline_progress=anomaly.baseline_progress if anomaly else 0,
+                latency_ms_p50=p50,
+                latency_ms_p95=p95,
+            )
+        )
         self._state = state
         self._status_ts = self._times[-1] if self._times else None
 
-    def _emit_anomaly(self, frame: Frame, fused: FusedFeatures, result: AnomalyResult,
-                      prediction: ActivityPrediction | None) -> None:
+    def _emit_anomaly(
+        self, frame: Frame, fused: FusedFeatures, result: AnomalyResult, prediction: ActivityPrediction | None
+    ) -> None:
         event_id = uuid4()
         path = None
-        boxes = [fused.gaze.face_bbox] if fused.gaze.face_bbox is not None else []
+        primary = [fused.gaze.face_bbox] if fused.gaze.face_bbox is not None else []
+        boxes = getattr(fused.gaze, "face_boxes", primary)
         # The v1 gaze contract exposes only the primary face. Avoid saving an unblurred bystander.
-        if self.save_flagged_frames and self.snapshots is not None and len(boxes) >= fused.signals.face_count:
-            path = self.snapshots.save(str(self.session_id), str(event_id), frame.image, boxes)
-        self.sink.emit(AnomalyEvent(
-            session_id=self.session_id, event_id=event_id, timestamp=ts_to_dt(fused.timestamp),
-            severity=result.score, level=result.level, flags=result.flags, new_flags=result.new_flags,
-            rule_score=result.rule_score, deviation_score=result.deviation_score,
-            activity_label=prediction.label if prediction else None, frame_number=fused.sequence,
-            snapshot_path=path, snapshot_url=f"/api/v1/events/{event_id}/snapshot" if path else None,
-        ))
+        can_blur = len(boxes) >= max(fused.gaze.face_count, fused.signals.face_count)
+        if (
+            self.save_flagged_frames
+            and self.snapshots is not None
+            and (can_blur or not self.settings.blur_faces_in_snapshots)
+        ):
+            try:
+                path = self.snapshots.save(str(self.session_id), str(event_id), frame.image, boxes)
+            except Exception:
+                log.exception(
+                    "anomaly_snapshot_failed", session_id=str(self.session_id), event_id=str(event_id)
+                )
+        self.sink.emit(
+            AnomalyEvent(
+                session_id=self.session_id,
+                event_id=event_id,
+                timestamp=ts_to_dt(fused.timestamp),
+                severity=result.score,
+                level=result.level,
+                flags=result.flags,
+                new_flags=result.new_flags,
+                rule_score=result.rule_score,
+                deviation_score=result.deviation_score,
+                activity_label=prediction.label if prediction else None,
+                frame_number=fused.sequence,
+                snapshot_path=path,
+                snapshot_url=f"/api/v1/events/{event_id}/snapshot" if path else None,
+            )
+        )
 
     def _process(self, frame: Frame) -> None:
         fused = self.perceptor.process(frame)
         self._window.append(fused)
         self._latest = (frame.image, fused)
         previous = self.stats.last_anomaly
-        self.sink.emit(self._overlay(self.session_id, fused, previous.score if previous else 0.0,
-                                     previous.level if previous else SeverityLevel.NONE))
+        self.sink.emit(
+            self._overlay(
+                self.session_id,
+                fused,
+                previous.score if previous else 0.0,
+                previous.level if previous else SeverityLevel.NONE,
+            )
+        )
         count = self.stats.frames + 1
         activity = self.stats.last_activity
         if count % self.classifier.stride == 0:
             activity = self.classifier.predict(list(self._window))
             mean = np.mean([f.vector for f in self._window], axis=0, dtype=np.float64)
-            self.sink.emit(ActivityEvent(
-                session_id=self.session_id, timestamp=ts_to_dt(fused.timestamp), label=activity.label,
-                confidence=activity.confidence, changed=activity.changed, probabilities=activity.probabilities,
-                model=activity.model, frame_number=fused.sequence, feature_vector=mean.round(4).tolist(),
-            ))
+            self.sink.emit(
+                ActivityEvent(
+                    session_id=self.session_id,
+                    timestamp=ts_to_dt(fused.timestamp),
+                    label=activity.label,
+                    confidence=activity.confidence,
+                    changed=activity.changed,
+                    probabilities=activity.probabilities,
+                    model=activity.model,
+                    frame_number=fused.sequence,
+                    feature_vector=mean.round(4).tolist(),
+                )
+            )
         anomaly = self.scorer.update(fused, activity)
         self._times.append(fused.timestamp)
         self._latencies.append(fused.latency_ms.get("total", 0.0))
@@ -138,7 +213,11 @@ class SessionRunner(Thread):
             self._emit_anomaly(frame, fused, anomaly, activity)
         failure = getattr(self.scorer, "calibration_failure", None)
         state: PipelineState = "running" if anomaly.baseline_ready or failure else "calibrating"
-        if state != self._state or self._status_ts is None or fused.timestamp - self._status_ts >= RunnerLimits.status_period_s:
+        if (
+            state != self._state
+            or self._status_ts is None
+            or fused.timestamp - self._status_ts >= RunnerLimits.status_period_s
+        ):
             self._status(state, failure)
 
     def run(self) -> None:
@@ -147,7 +226,9 @@ class SessionRunner(Thread):
             if not self._opened:
                 self.source.open()
             self._status("starting")
-            self.sink.emit(SessionLifecycleEvent(session_id=self.session_id, event="started", status="active"))
+            self.sink.emit(
+                SessionLifecycleEvent(session_id=self.session_id, event="started", status="active")
+            )
             while not self._stopping.is_set():
                 frame = self.source.read()
                 if frame is not None:
@@ -172,9 +253,20 @@ class SessionRunner(Thread):
                     log.exception("session_close_failed", session_id=str(self.session_id))
             try:
                 self._status("error" if self.error else "stopped", self.error or message)
-            finally:
-                self.sink.emit(SessionLifecycleEvent(
-                    session_id=self.session_id, timestamp=self._timestamp(), event="ended",
-                    status="error" if self.error else "completed", total_frames=self.stats.frames,
-                    message=self.error or message,
-                ))
+            except Exception as exc:
+                self.error = self.error or str(exc) or type(exc).__name__
+                log.exception("terminal_status_failed", session_id=str(self.session_id))
+            try:
+                self.sink.emit(
+                    SessionLifecycleEvent(
+                        session_id=self.session_id,
+                        timestamp=self._timestamp(),
+                        event="ended",
+                        status="error" if self.error else "completed",
+                        total_frames=self.stats.frames,
+                        message=self.error or message,
+                    )
+                )
+            except Exception as exc:
+                self.error = self.error or str(exc) or type(exc).__name__
+                log.exception("terminal_lifecycle_failed", session_id=str(self.session_id))

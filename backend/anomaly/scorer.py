@@ -29,7 +29,9 @@ class HybridAnomalyScorer:
 
     def reset(self) -> None:
         self.engine = RuleEngine(self.profile)
-        self.baseline = GaussianBaseline(self.profile.baseline_window_s) if self.profile.baseline_enabled else None
+        self.baseline = (
+            GaussianBaseline(self.profile.baseline_window_s) if self.profile.baseline_enabled else None
+        )
         self._last_ts: float | None = None
         self._score = 0.0
         self._rank = 0
@@ -63,9 +65,17 @@ class HybridAnomalyScorer:
         if event:
             self._fired[self._rank] = ts
         return AnomalyResult(
-            ts, self._score, raw, evaluated.score, deviation, _LEVELS[self._rank],
-            evaluated.active, evaluated.newly_active, event,
-            self.baseline is None or self.baseline.ready, self.baseline.progress if self.baseline else 1.0,
+            ts,
+            self._score,
+            raw,
+            evaluated.score,
+            deviation,
+            _LEVELS[self._rank],
+            evaluated.active,
+            evaluated.newly_active,
+            event,
+            self.baseline is None or self.baseline.ready,
+            self.baseline.progress if self.baseline else 1.0,
         )
 
 

@@ -19,8 +19,10 @@ from backend.core.types import ActivityLabel, SourceType
 
 def read_intervals(path: Path) -> list[tuple[float, float, str]]:
     with path.open(encoding="utf-8-sig", newline="") as handle:
-        rows = sorted((float(r["start_s"]), float(r["end_s"]), ActivityLabel(r["label"]).value)
-                      for r in csv.DictReader(handle))
+        rows = sorted(
+            (float(r["start_s"]), float(r["end_s"]), ActivityLabel(r["label"]).value)
+            for r in csv.DictReader(handle)
+        )
     last = 0.0
     for start, end, _ in rows:
         if not (last <= start < end and np.isfinite(end)):
@@ -49,10 +51,14 @@ def collect(args: argparse.Namespace) -> Path:
     first_ts = None
     args.out.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
-    path = args.out / f"{args.subject}_{stamp}.npz"
+    path = Path(args.out) / f"{args.subject}_{stamp}.npz"
     with ExitStack() as stack:
-        source = open_source(SourceType.FILE if offline else SourceType.WEBCAM,
-                             str(args.from_video if offline else args.source), settings.target_fps, settings)
+        source = open_source(
+            SourceType.FILE if offline else SourceType.WEBCAM,
+            str(args.from_video if offline else args.source),
+            settings.target_fps,
+            settings,
+        )
         stack.callback(source.close)
         source.open()
         perceptor = build_perceptor(settings)
@@ -92,13 +98,20 @@ def collect(args: argparse.Namespace) -> Path:
                 vectors.append(fused.vector.copy())
                 labels.append(label)
                 timestamps.append(fused.timestamp)
-                signals.write(json.dumps({"timestamp": fused.timestamp, "signals": fused.signals.to_dict()}) + "\n")
+                signals.write(
+                    json.dumps({"timestamp": fused.timestamp, "signals": fused.signals.to_dict()}) + "\n"
+                )
         if not vectors:
             raise ValueError("Recording contains no frames")
         staged = temporary.with_suffix(".npz")
         stack.callback(staged.unlink, missing_ok=True)
-        np.savez_compressed(staged, vectors=np.stack(vectors), labels=labels, timestamps=timestamps,
-                            schema_version=FEATURE_SCHEMA_VERSION)
+        np.savez_compressed(
+            staged,
+            vectors=np.stack(vectors),
+            labels=labels,
+            timestamps=timestamps,
+            schema_version=FEATURE_SCHEMA_VERSION,
+        )
         temporary.replace(path.with_suffix(".jsonl"))
         staged.replace(path)
     return path

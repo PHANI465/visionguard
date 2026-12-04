@@ -29,17 +29,24 @@ class TemporalModelClassifier:
 
         checkpoint = torch.load(path, map_location="cpu", weights_only=True)
         if checkpoint.get("schema_version") != FEATURE_SCHEMA_VERSION:
-            raise ValueError(f"Feature schema_version mismatch: expected {FEATURE_SCHEMA_VERSION}, "
-                             f"found {checkpoint.get('schema_version')!r}")
+            raise ValueError(
+                f"Feature schema_version mismatch: expected {FEATURE_SCHEMA_VERSION}, "
+                f"found {checkpoint.get('schema_version')!r}"
+            )
         self.labels = [ActivityLabel(label) for label in checkpoint["labels"]]
         if len(self.labels) != len(ActivityLabel) or set(self.labels) != set(ActivityLabel):
             raise ValueError("Checkpoint must describe each activity exactly once")
         self.window_size, self.stride = int(checkpoint["window"]), int(checkpoint["stride"])
         self.mean = torch.as_tensor(checkpoint["mean"], dtype=torch.float32)
         self.std = torch.as_tensor(checkpoint["std"], dtype=torch.float32)
-        if (min(self.window_size, self.stride) < 1 or self.mean.shape != (FEATURE_DIM,)
-            or self.std.shape != (FEATURE_DIM,) or not torch.isfinite(self.mean).all()
-            or not torch.isfinite(self.std).all() or not (self.std > 0).all()):
+        if (
+            min(self.window_size, self.stride) < 1
+            or self.mean.shape != (FEATURE_DIM,)
+            or self.std.shape != (FEATURE_DIM,)
+            or not torch.isfinite(self.mean).all()
+            or not torch.isfinite(self.std).all()
+            or not (self.std > 0).all()
+        ):
             raise ValueError("Invalid checkpoint window, stride or feature normalization")
         self.network = ActivityGRU()
         self.network.load_state_dict(checkpoint["state_dict"])
@@ -49,7 +56,7 @@ class TemporalModelClassifier:
     def predict(self, window: Sequence[FusedFeatures]) -> ActivityPrediction:
         import torch
 
-        frames = window[-self.window_size:]
+        frames = window[-self.window_size :]
         if not frames:
             raise ValueError("Activity prediction requires at least one frame")
         batch = torch.from_numpy(np.stack([f.vector for f in frames])).unsqueeze(0)
@@ -59,5 +66,12 @@ class TemporalModelClassifier:
         label = max(self.labels, key=probabilities.__getitem__)
         changed = self._previous is not None and label != self._previous
         self._previous = label
-        return ActivityPrediction(label, probabilities[label], probabilities,
-                                  frames[0].timestamp, frames[-1].timestamp, self.name, changed)
+        return ActivityPrediction(
+            label,
+            probabilities[label],
+            probabilities,
+            frames[0].timestamp,
+            frames[-1].timestamp,
+            self.name,
+            changed,
+        )

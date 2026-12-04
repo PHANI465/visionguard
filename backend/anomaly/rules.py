@@ -61,7 +61,9 @@ class RuleEngine:
                 continue
             result.active.append(rule.id)
             result.score = max(result.score, rule.severity)
-            if not state.active and (state.last_fired_ts is None or ts - state.last_fired_ts >= rule.cooldown_s):
+            if not state.active and (
+                state.last_fired_ts is None or ts - state.last_fired_ts >= rule.cooldown_s
+            ):
                 result.newly_active.append(rule.id)
                 state.last_fired_ts = ts
             state.active = True

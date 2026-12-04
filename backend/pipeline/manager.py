@@ -26,7 +26,9 @@ SourceFactory = Callable[[SourceType, str, float, Settings], FrameSource]
 PerceptorFactory = Callable[[Settings], Perceptor]
 
 
-def build_source(source_type: SourceType, source_id: str, target_fps: float, settings: Settings) -> FrameSource:
+def build_source(
+    source_type: SourceType, source_id: str, target_fps: float, settings: Settings
+) -> FrameSource:
     from backend.capture.sources import open_source
 
     source: FrameSource = open_source(source_type, source_id, target_fps, settings)
@@ -41,9 +43,16 @@ def build_perceptor(settings: Settings) -> Perceptor:
 
 
 class PipelineManager:
-    def __init__(self, settings: Settings, sink: EventSink, snapshots: SnapshotStore | None = None,
-                 perceptor_factory: PerceptorFactory = build_perceptor, source_factory: SourceFactory = build_source,
-                 *, overlay_builder: OverlayBuilder | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        sink: EventSink,
+        snapshots: SnapshotStore | None = None,
+        perceptor_factory: PerceptorFactory = build_perceptor,
+        source_factory: SourceFactory = build_source,
+        *,
+        overlay_builder: OverlayBuilder | None = None,
+    ) -> None:
         self.settings = settings
         self.sink = sink
         self.snapshots = snapshots
@@ -54,12 +63,22 @@ class PipelineManager:
         self._lock = RLock()
         self._closed = False
 
-    def start(self, session_id: UUID | str, source_type: SourceType, source_id: str, target_fps: float,
-              profile: RuleProfile) -> SessionRunner:
+    def start(
+        self,
+        session_id: UUID | str,
+        source_type: SourceType,
+        source_id: str,
+        target_fps: float,
+        profile: RuleProfile,
+    ) -> SessionRunner:
         key = UUID(str(session_id))
         with self._lock, ExitStack() as resources:
             self._sessions = {k: v for k, v in self._sessions.items() if v.is_alive()}
-            if self._closed or key in self._sessions or len(self._sessions) >= self.settings.max_concurrent_sessions:
+            if (
+                self._closed
+                or key in self._sessions
+                or len(self._sessions) >= self.settings.max_concurrent_sessions
+            ):
                 raise CapacityError("Manager is closed, session already active, or session capacity reached")
             settings = self.settings.model_copy(update={"target_fps": target_fps})
             try:
@@ -71,9 +90,17 @@ class PipelineManager:
             perceptor = self.perceptor_factory(settings)
             resources.callback(perceptor.close)
             runner = SessionRunner(
-                key, source, perceptor, build_classifier(settings), build_scorer(profile, settings),
-                self.sink, self.snapshots, settings, settings.save_flagged_frames,
-                overlay_builder=self.overlay_builder, source_opened=True,
+                key,
+                source,
+                perceptor,
+                build_classifier(settings),
+                build_scorer(profile, settings),
+                self.sink,
+                self.snapshots,
+                settings,
+                settings.save_flagged_frames,
+                overlay_builder=self.overlay_builder,
+                source_opened=True,
             )
             runner.start()
             resources.pop_all()
@@ -92,9 +119,13 @@ class PipelineManager:
 
     def browser_source(self, session_id: UUID | str) -> BrowserIngest | None:
         runner = self.get(session_id)
-        if runner and runner.is_alive() and runner.source.source_type == SourceType.BROWSER:
-            if isinstance(runner.source, BrowserIngest):
-                return runner.source
+        if (
+            runner
+            and runner.is_alive()
+            and runner.source.source_type == SourceType.BROWSER
+            and isinstance(runner.source, BrowserIngest)
+        ):
+            return runner.source
         return None
 
     def active_ids(self) -> list[UUID]:

@@ -65,7 +65,8 @@ class GaussianBaseline:
             return 0.0
         if not present:
             return 0.0
-        assert self._mean is not None and self.precision is not None
+        assert self._mean is not None
+        assert self.precision is not None
         centered = sample - self._mean
         squared = max(0.0, float(centered @ self.precision @ centered))
         tail = gammaincc(len(sample) / 2, squared / 2)
