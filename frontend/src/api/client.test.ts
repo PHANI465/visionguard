@@ -1,6 +1,13 @@
+import { AxiosError } from "axios";
 import { describe, expect, it } from "vitest";
 import { useAuthStore } from "../store/auth";
-import { errorMessage, refreshAccessToken } from "./client";
+import { errorCode, errorMessage, refreshAccessToken } from "./client";
+
+function envelope(status: number, detail: string, code: string, headers: Record<string, string> = {}) {
+  const err = new AxiosError("request failed");
+  err.response = { status, data: { detail, code }, headers, statusText: "", config: {} as never };
+  return err;
+}
 import { authApi } from "./endpoints";
 
 describe("auth API + refresh", () => {
@@ -30,6 +37,14 @@ describe("auth API + refresh", () => {
     // The axios client retries a 401 once with the refreshed token.
     const me = await authApi.me();
     expect(me.username).toBe("admin");
+  });
+  it("branches on the error envelope code", () => {
+    expect(errorCode(envelope(409, "Maximum number of concurrent sessions reached", "capacity"))).toBe("capacity");
+    expect(errorMessage(envelope(409, "Maximum number of concurrent sessions reached", "capacity"))).toContain("Wait for another session");
+    expect(errorMessage(envelope(422, "Profile 'x' does not exist", "unknown_profile"))).toContain("Pick a different rules profile");
+    expect(errorMessage(envelope(422, "Camera busy", "source_error"))).toBe("Camera busy");
+    expect(errorMessage(envelope(429, "Too many requests", "rate_limited", { "retry-after": "7" }))).toContain("retry after 7 seconds");
+    expect(errorMessage(envelope(413, "Too large", "payload_too_large"))).toContain("File is too large");
   });
   it("refresh fails cleanly without a refresh token", async () => {
     useAuthStore.setState({ accessToken: null, refreshToken: null, user: null });

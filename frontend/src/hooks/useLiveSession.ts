@@ -12,12 +12,13 @@ export function backoffDelay(attempt: number, random = Math.random): number {
   return base + random() * 250;
 }
 
-export function wsUrlFor(sessionId: string, token: string | null): string {
-  const configured = import.meta.env.VITE_WS_BASE as string | undefined;
-  const base = configured
-    ? configured.replace(/\/$/, "")
-    : `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}`;
-  return `${base}/ws/session/${sessionId}?token=${encodeURIComponent(token ?? "")}`;
+export function wsUrlFor(sessionId: string, token: string | null, providedUrl?: string | null): string {
+  // Prefer the API-returned websocket_url; otherwise derive from the page
+  // origin so the Vite proxy / nginx deployment works without config.
+  const fallback = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/ws/session/${sessionId}`;
+  const base = providedUrl ?? fallback;
+  const sep = base.includes("?") ? "&" : "?";
+  return `${base}${sep}token=${encodeURIComponent(token ?? "")}`;
 }
 
 /** Parse + dispatch one raw WS frame. Exported for unit tests. Returns true if accepted. */
@@ -36,7 +37,7 @@ export function dispatchRaw(store: ReturnType<typeof liveStoreFor>, raw: string)
   return true;
 }
 
-export function useLiveSession(sessionId: string | null, enabled = true) {
+export function useLiveSession(sessionId: string | null, enabled = true, providedUrl?: string | null) {
   const store = liveStoreFor(sessionId ?? "__none__");
   const token = useAuthStore((s) => s.accessToken);
   const [connection, setConnection] = useState<LiveConnection>("closed");
@@ -51,7 +52,7 @@ export function useLiveSession(sessionId: string | null, enabled = true) {
 
     const connect = () => {
       setConnection("connecting");
-      const ws = new WebSocket(wsUrlFor(sessionId, useAuthStore.getState().accessToken));
+      const ws = new WebSocket(wsUrlFor(sessionId, useAuthStore.getState().accessToken, providedUrl));
       socketRef.current = ws;
       ws.onopen = () => {
         attempt = 0;
@@ -85,7 +86,7 @@ export function useLiveSession(sessionId: string | null, enabled = true) {
       if (ping) clearInterval(ping);
       socketRef.current?.close();
     };
-  }, [sessionId, enabled, store, token]);
+  }, [sessionId, enabled, store, token, providedUrl]);
 
   return { store, connection, tokenPresent: Boolean(token) };
 }

@@ -2,7 +2,9 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { http, HttpResponse } from "msw";
 import { db } from "../mocks/data";
+import { server } from "../mocks/server";
 import { useAuthStore } from "../store/auth";
 import { FakeWebSocket, renderApp, setTestUser } from "../test/render";
 import Analytics from "./Analytics";
@@ -32,14 +34,23 @@ describe("Login", () => {
     await waitFor(() => expect(useAuthStore.getState().user?.username).toBe("admin"));
     expect(useAuthStore.getState().accessToken).toContain("admin");
   });
-  it("surfaces bad credentials and offers first-run registration", async () => {
+  it("surfaces bad credentials and hides create-admin when an admin already exists", async () => {
     const user = userEvent.setup();
     renderApp(<Login />, "/login");
     await user.type(screen.getByLabelText("Username"), "admin");
     await user.type(screen.getByLabelText("Password"), "wrong-password-1");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Invalid credentials");
-    await user.click(screen.getByRole("button", { name: /Create admin account/i }));
+    // /auth/config says needs_admin=false (mock DB already has users).
+    expect(screen.queryByRole("button", { name: /Create admin account/i })).not.toBeInTheDocument();
+  });
+  it("offers first-run create-admin only when /auth/config says needs_admin", async () => {
+    server.use(
+      http.get("*/api/v1/auth/config", () => HttpResponse.json({ allow_registration: true, needs_admin: true })),
+    );
+    const user = userEvent.setup();
+    renderApp(<Login />, "/login");
+    await user.click(await screen.findByRole("button", { name: /Create admin account/i }));
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
   });
 });
