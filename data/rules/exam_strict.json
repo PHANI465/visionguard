@@ -9,7 +9,7 @@
       "op": "==",
       "value": true,
       "min_duration_s": 0.5,
-      "severity": 0.8,
+      "severity": 0.85,
       "cooldown_s": 10,
       "enabled": true
     },
