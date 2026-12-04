@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { errorMessage } from "../api/client";
-import { sessionsApi, uploadsApi, useActiveSessions, useProfiles, useStopSession } from "../api/endpoints";
+import { GRID_PREVIEW_FPS, previewUrl, sessionsApi, uploadsApi, useActiveSessions, useProfiles, useStopSession } from "../api/endpoints";
 import { OverlayCanvas, type OverlayLayers, DEFAULT_LAYERS } from "../components/OverlayCanvas";
 import { SnapshotImage } from "../components/SnapshotImage";
 import { ActivityBadge, Badge, Empty, ErrorState, Loading, SeverityGauge } from "../components/ui";
@@ -44,8 +44,20 @@ function EventDrawer({ event, onClose }: { event: AnomalyMessage | null; onClose
   );
 }
 
-export function LiveTile({ session, enableCamera, onSelect }: { session: SessionListItem; enableCamera: boolean; onSelect?: () => void }) {
-  const { connection } = useLiveSession(session.id, true, session.websocket_url);
+export function LiveTile({
+  session,
+  enableCamera,
+  wsEnabled,
+  previewFps,
+  onSelect,
+}: {
+  session: SessionListItem;
+  enableCamera: boolean;
+  wsEnabled: boolean;
+  previewFps: number;
+  onSelect?: () => void;
+}) {
+  const { connection } = useLiveSession(session.id, wsEnabled, session.websocket_url);
   const [previewFailed, setPreviewFailed] = useState(false);
   const store = liveStoreFor(session.id);
   const activity = store((s) => s.activity);
@@ -63,6 +75,7 @@ export function LiveTile({ session, enableCamera, onSelect }: { session: Session
   const getOverlay = useCallback(() => liveStoreFor(session.id).getState().overlay, [session.id]);
   const severity = overlay?.severity ?? (anomalies[0]?.severity ?? 0);
   const latestHigh = anomalies.find((a) => a.level === "high");
+  const token = useAuthStore((s) => s.accessToken);
 
   useEffect(() => {
     if (latestHigh) setAnnounce(`High severity alert: ${latestHigh.flags.join(", ")} at ${fmtTime(latestHigh.timestamp)}`);
@@ -88,7 +101,7 @@ export function LiveTile({ session, enableCamera, onSelect }: { session: Session
           </>
         ) : (
           <img
-            src={`/api/v1/sessions/${session.id}/preview.mjpg?token=${encodeURIComponent(useAuthStore.getState().accessToken ?? "")}`}
+            src={previewUrl(session.id, token, previewFps)}
             alt="Server camera preview with overlay drawn by the server"
             className="h-full w-full object-contain"
             onError={() => setPreviewFailed(true)}
@@ -419,7 +432,14 @@ export default function Monitor() {
       )}
       <div className={`grid gap-4 ${cols}`}>
         {visible.map((s, i) => (
-          <LiveTile key={s.id} session={s} enableCamera={i === 0} onSelect={() => setFocused(s.id)} />
+          <LiveTile
+            key={s.id}
+            session={s}
+            enableCamera={i === 0}
+            wsEnabled
+            previewFps={focused === s.id ? s.target_fps : Math.min(GRID_PREVIEW_FPS, s.target_fps)}
+            onSelect={() => setFocused(s.id)}
+          />
         ))}
       </div>
     </div>

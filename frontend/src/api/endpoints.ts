@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "./client";
+import { api, API_BASE } from "./client";
 import type {
   ActivityLabel,
   AnomalyEventOut,
@@ -90,6 +90,15 @@ export const sessionsApi = {
   report: (id: string, live = false) => get<SessionSummary>(`/sessions/${id}/report`, live ? { live: true } : undefined),
   events: (id: string, p: Record<string, unknown>) => get<Paginated<AnomalyEventOut>>(`/sessions/${id}/events`, p),
 };
+/** Grid tiles use a low preview rate; the focused tile uses the session target_fps. */
+export const GRID_PREVIEW_FPS = 2;
+
+export function previewUrl(sessionId: string, token: string | null, fps?: number): string {
+  const params = new URLSearchParams({ token: token ?? "" });
+  if (fps != null) params.set("fps", String(fps));
+  return `${API_BASE}/sessions/${sessionId}/preview.mjpg?${params.toString()}`;
+}
+
 export const eventsApi = { get: (id: string) => get<AnomalyEventOut>(`/events/${id}`) };
 export const uploadsApi = {
   upload: async (file: File, onProgress?: (pct: number) => void): Promise<UploadResult> => {
