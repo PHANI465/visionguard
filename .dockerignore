@@ -1,0 +1,51 @@
+# Keep build contexts small: the backend image is dominated by the ml extra, and
+# nothing below is needed to build or run either image.
+.git
+.github
+.gitattributes
+.gitignore
+.cursor
+
+# Virtualenvs, caches, build output
+.venv
+**/__pycache__
+**/*.py[cod]
+.mypy_cache
+.pytest_cache
+.ruff_cache
+htmlcov
+.coverage
+coverage.xml
+site
+dist
+frontend/dist
+frontend/node_modules
+frontend/playwright-report
+frontend/test-results
+**/node_modules
+
+# Local secrets and state. Configuration reaches the containers as environment
+# variables (docker-compose.prod.yml), never as a baked-in .env.
+.env
+.env.*
+!.env.example
+
+# Weights are mounted or downloaded into the models volume, never baked in
+# (they are large and Ultralytics' weights are AGPL-3.0).
+models
+
+# Mutable runtime state lives in the data volume. The built-in rule profiles are
+# the exception: they ship in the image as read-only defaults.
+data/**
+!data/rules/
+!data/rules/**
+
+# Docs, plans and tests: not needed at runtime. deploy/ stays: Dockerfile.frontend
+# copies deploy/nginx.conf into the nginx image.
+docs
+tests
+mkdocs.yml
+Dockerfile.*
+docker-compose*.yml
+*.md
+!README.md
