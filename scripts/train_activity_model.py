@@ -71,7 +71,7 @@ def augment(frames: FloatArray, rng: np.random.Generator) -> FloatArray:
         out[:, [FEATURE_INDEX[k] for k in ("head_yaw", "head_roll", "iris_dx")]] *= -1
     out += np.asarray(rng.normal(0, OPTIONS.noise_std, out.shape), dtype=np.float32)
     out[:, rng.random(out.shape[1]) < OPTIONS.feature_dropout] = 0
-    return out
+    return np.asarray(out, dtype=np.float32)
 
 
 class Windows(Dataset[tuple[Tensor, int]]):

@@ -37,7 +37,7 @@ class _Source:
         self.source_id = source_id
         self.period = 1.0 / target_fps
         self.settings = settings
-        self.dropped_frames = 0
+        self.frames_dropped = 0
         self._sequence = 0
 
     def _frame(self, bgr: ImageArray, ts: float) -> Frame:
@@ -90,7 +90,7 @@ class FileSource(_Source):
         target = round(self._sample * max(1.0, self.period * self._native_fps))
         while self._index < target and cap.grab():
             self._index += 1
-            self.dropped_frames += 1
+            self.frames_dropped += 1
         ok, image = cap.read()
         if not ok:
             self.exhausted = True
@@ -136,7 +136,7 @@ class _LatestSource(_Source):
             if self._closed or ts < self._last_ts:
                 return False
             if self._latest is not None:
-                self.dropped_frames += 1
+                self.frames_dropped += 1
             self._last_ts = ts
             self._latest = image, ts
             self._arrival = time.monotonic()

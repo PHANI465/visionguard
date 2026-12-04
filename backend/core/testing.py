@@ -46,7 +46,7 @@ def make_fused(
     timestamp: float = 1_700_000_000.0,
     *,
     signals: Signals | None = None,
-    vector: np.ndarray | None = None,
+    vector: np.ndarray[Any, Any] | None = None,
     slots: dict[str, float] | None = None,
     rng: np.random.Generator | None = None,
     noise: float = 0.0,

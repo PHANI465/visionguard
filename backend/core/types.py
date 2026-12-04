@@ -197,6 +197,8 @@ class GazeResult:
     mar: float | None = None  # mouth aspect ratio
     eyes_closed: bool = False
     landmarks: FloatArray | None = field(default=None, repr=False)  # (478, 3) — never serialized
+    # every detected face, for snapshot blurring (face_bbox stays the primary face)
+    face_boxes: list[BBox] = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- objects

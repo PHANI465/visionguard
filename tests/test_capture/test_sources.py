@@ -96,7 +96,7 @@ def test_browser() -> None:
     assert not src.push_jpeg(encoded.tobytes(), t)
     assert not src.push_jpeg(b"", t)
     assert not src.push_jpeg(b"bad", t)
-    assert src.dropped_frames == 1
+    assert src.frames_dropped == 1
     frame = src.read(0)
     assert frame
     assert frame.timestamp == t + 1

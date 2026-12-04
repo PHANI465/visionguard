@@ -34,7 +34,7 @@ def measure(source_id: str, duration: float, fps: float, settings: Settings) -> 
         cold = perceptor.process(first)
         if any(perceptor.failures.values()):
             raise RuntimeError(f"Warm-up failed: {perceptor.failures}")
-        dropped_start = int(getattr(source, "dropped_frames", 0))
+        dropped_start = int(getattr(source, "frames_dropped", 0))
         process.cpu_percent()
         start = perf_counter()
         while (remaining := duration - (perf_counter() - start)) > 0:
@@ -50,7 +50,7 @@ def measure(source_id: str, duration: float, fps: float, settings: Settings) -> 
         elapsed = perf_counter() - start
         cpu = process.cpu_percent()
         failures = perceptor.failures
-        dropped = int(getattr(source, "dropped_frames", 0)) - dropped_start
+        dropped = int(getattr(source, "frames_dropped", 0)) - dropped_start
     count = len(timings["total"])
     if not count or any(failures.values()):
         raise RuntimeError(f"Invalid run with {count} measured frames and branch failures {failures}")

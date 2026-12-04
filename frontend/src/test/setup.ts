@@ -1,5 +1,9 @@
 import "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
+
+// Routes are lazy-loaded; a cold transform of a route chunk can exceed the 1 s default under load.
+configure({ asyncUtilTimeout: 5000 });
 import { server } from "../mocks/server";
 import { resetDb } from "../mocks/data";
 

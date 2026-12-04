@@ -53,7 +53,26 @@ class FrameSource(Protocol):
     @property
     def exhausted(self) -> bool: ...
 
+    @property
+    def frames_dropped(self) -> int:
+        """Cumulative frames discarded since open (latest-frame overwrite, decode failures)."""
+        ...
+
     def close(self) -> None: ...
+
+
+@runtime_checkable
+class BrowserFrameSource(FrameSource, Protocol):
+    """A FrameSource fed by /ws/ingest: the API layer pushes JPEG bytes into it."""
+
+    def push_jpeg(self, data: bytes, received_ts: float) -> bool:
+        """Decode and publish one frame. Returns False (and drops it) if undecodable."""
+        ...
+
+    @property
+    def last_frame_age_s(self) -> float:
+        """Seconds since the last pushed frame, or since open() if none has arrived yet."""
+        ...
 
 
 @runtime_checkable

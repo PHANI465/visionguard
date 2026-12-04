@@ -143,4 +143,5 @@ class GazeEstimator:
             mar,
             ear < t.closed_ear or face.blink > t.blink,
             face.landmarks,
+            [f.bbox for f in face_result.faces],
         )

@@ -125,7 +125,7 @@ class SessionRunner(Thread):
                 message=message,
                 fps=self.stats.fps,
                 frames_processed=self.stats.frames,
-                frames_dropped=getattr(self.source, "frames_dropped", 0),
+                frames_dropped=self.source.frames_dropped,
                 baseline_progress=anomaly.baseline_progress if anomaly else 0,
                 latency_ms_p50=p50,
                 latency_ms_p95=p95,
@@ -140,8 +140,8 @@ class SessionRunner(Thread):
         event_id = uuid4()
         path = None
         primary = [fused.gaze.face_bbox] if fused.gaze.face_bbox is not None else []
-        boxes = getattr(fused.gaze, "face_boxes", primary)
-        # The v1 gaze contract exposes only the primary face. Avoid saving an unblurred bystander.
+        boxes = fused.gaze.face_boxes or primary
+        # Never save a snapshot with an unblurred bystander: require a box for every detected face.
         can_blur = len(boxes) >= max(fused.gaze.face_count, fused.signals.face_count)
         if (
             self.save_flagged_frames
