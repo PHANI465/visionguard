@@ -1,10 +1,10 @@
 # A3 phone detector
 
-**Status: waiting for the Kaggle run artifacts.** The lead started Version 1 on a T4. Its data step returned 23 official Open Images validation images, 68 official test images and 500 COCO val2017 images. The Version 2 notebook implements the held-out expansion within the limits of the official annotations. Model metrics and the local COCO8 smoke, model suite and coverage gate are still pending. The Version 2 preflight found 3.09 GiB of free RAM, below the 5 GiB minimum.
+**Status: Version 1 reviewed. Version 2 on hold for lead decision.** Version 1 failed the official Open Images and COCO gates. The paired clip run found 4/17 phones and 0/11 books. The local COCO8 smoke, model suite and coverage gate remain pending.
 
 ## Kaggle handoff
 
-Import [the generated Version 2 notebook](../../../notebooks/finetune_detector.ipynb) into Kaggle, enable GPU and Internet, and select **Run All**. Download `/kaggle/working/visionguard-phone-v2-run.zip` into `models/finetunes/` in this worktree. The first code cell checks the GPU and the public data and package endpoints. It installs the same Ultralytics version pinned in the repo. The notebook embeds its source and frozen ID lists.
+The [generated Version 2 notebook](../../../notebooks/finetune_detector.ipynb) implements the earlier split expansion. The training changes proposed below await the lead's decision. Version 1's T4 run is available locally as `models/finetunes/visionguard-phone-run.zip`.
 
 The ZIP contains the selected run's best and last PyTorch weights, its curve, both trials' epoch curves, the validation selection results, per-class PyTorch comparison, attribution manifest, and the original-label Open Images val/test photos. Each bundled split is capped at 500 images. Fine-tuned Ultralytics weights are AGPL-3.0 derivatives. The lead owns hosting and default-model decisions. [Ultralytics license](https://www.ultralytics.com/license)
 
@@ -30,7 +30,7 @@ The official train annotation index contains 4,312 images with any phone box, 78
 
 The mirror returned object metadata for all 266 held-out images, with distinct ETag and byte-length pairs. The notebook verifies file SHA-256 after retrieving the images.
 
-The preparation and fitting paths assert pairwise disjointness by image ID, Flickr ID and file SHA-256. They reject missing frozen IDs and validate the official subset sizes. Version 1's Open Images scores use its bundled official sets only. Version 2 reports official, expanded and reserved test metrics, with the official subset retained for the Version 1 comparison. Expanded recall is the main +15-point gate. Precision is judged on the official test subset and COCO. Precision and AP50 for the reserved and expanded sets are indicative because OI train boxes are incomplete. Expanded validation serves checkpoint selection and the INT8 calibration set.
+The preparation and fitting paths assert pairwise disjointness by image ID, Flickr ID and file SHA-256. They reject missing frozen IDs and validate the official subset sizes. Version 1's Open Images scores use its bundled official subsets. Version 2 separates official, expanded and reserved test metrics. Precision and AP50 for the reserved and expanded sets are indicative because OI train boxes are incomplete. Open Images item 1 now uses the official test subset as a do-no-harm check. Items 3 and 4 measure improvement on the target clips.
 
 | Open Images labels | COCO class | Zero-based ID |
 |---|---|---:|
@@ -55,18 +55,72 @@ The laptop command uses the bundled OI validation images for CPU OpenVINO INT8 c
 
 ## Acceptance
 
-The base values come from [A2 detector matrix](A2-detector-matrix.md), [A2 perception quality](A2-perception-quality.md), [A2 OEP evaluation](A2-oep-eval.md) and [B2 intelligence quality](B2-intelligence-quality.md). Zero finished candidates have been scored on the clips or OEP.
+The deployed base values come from [A2 detector matrix](A2-detector-matrix.md), [A2 perception quality](A2-perception-quality.md), [A2 OEP evaluation](A2-oep-eval.md) and [B2 intelligence quality](B2-intelligence-quality.md). Version 1 is the sole fine-tuned candidate scored on the clips.
 
 | Item | A2/B2 base | A3 target and status |
 |---|---|---|
-| 1. OI held-out phone | Pending Kaggle comparison | Recall gain ≥15 points and precision loss ≤5 points. INT8 phone recall loss ≤2 points versus selected PyTorch weights. Pending. |
-| 2. COCO forgetting | Pending Kaggle comparison | Person AP50 within 1 point, book/laptop/tv each within 2 points. Both models' precision, recall and AP50 are reported for all five classes. Pending. |
-| 3. Raw YOLO, clips at 0.5 FPS | Phone 4/17, book 2/11 | Phone above 4/17, book ≥2/11. Pending. |
+| 1. Official OI held-out phone | Recall 98.65%, precision 89.02% | **Fail.** Version 1 recall 95.95% (−2.70 pp) and precision 68.93% (−20.09 pp) miss the restated −2 pp and −5 pp bounds. INT8 check pending. |
+| 2. COCO forgetting | Person 77.74, book 20.35, laptop 62.26, TV 70.79 AP50 | **Fail.** Version 1 loses 8.82 / 3.96 / 9.57 / 9.05 pp respectively. |
+| 3. Raw YOLO, clips at 0.5 FPS | A2 deployed INT8 phone 4/17, book 2/11. Paired PyTorch base phone 3/17, book 0/11. | **Fail against A2 target.** Version 1 PyTorch phone 4/17, book 0/11. |
 | 4. End-to-end, CLIP on | Idle phone 64%, phone clip 90%, focused phone FP 1.5%, activity 90.6% | Idle ≥75%, phone ≥90%, FP ≤1.5%, activity ≥90.6%. All other A2 signals and B2 alert checks must pass. Pending. |
 | 5. End-to-end, CLIP off | No comparable base in the reports | Repeat item 4 through the lead's activity and alert evaluator with CLIP disabled. Pending. |
 | 6. OEP at 0.5 FPS | Code 5 phone 73.02%, outside 14.49%, wearcam frequently boxed | Code 5 ≥73%, outside ≤14.5%. Inspect raw phone boxes on sampled outside-interval frames for wearcam errors. Pending. |
 | 7. CPU pipeline latency | A2 benchmark 128 ms p95 and 10.5 FPS capacity | p95 ≤150 ms, ≥4.8 FPS. Pending. |
 | 8. Verification | — | Ruff lint/format, mypy and 28 synthetic tests passed, including notebook sync and split leakage by each identity. COCO8 CPU ZIP/export/install smoke, full pytest, model pytest, and owned-package coverage ≥90% are pending. |
+
+## Version 1 diagnosis
+
+The single paired Item 3 run compared the ZIP's `best.pt` with the exact pretrained weights identified in `run.json`. Both models processed the same 248 frames across eight clips at 0.5 FPS using the A2 YOLO/ByteTrack path, 480 px input and 0.35 confidence. The run used raw detector outputs with the region stage and fusion bypassed. Version 1 added one hit near 38 s in `phone.mp4`. Both models missed every labeled phone frame in `idle.mp4`. The run started with 3.198 GiB free under the lead's exception, and the lock was released. Frame results and the ZIP audit are in `models/finetunes/a3-v1-clip-matrix.json` and `models/finetunes/a3-v1-training-audit.json`.
+
+| COCO class | Base AP50 | V1 AP50 | Change (pp) |
+|---|---:|---:|---:|
+| Person | 77.74 | 68.92 | −8.82 |
+| Cell phone | 45.28 | 27.32 | −17.96 |
+| Book | 20.35 | 16.39 | −3.96 |
+| Laptop | 62.26 | 52.69 | −9.57 |
+| TV | 70.79 | 61.73 | −9.05 |
+
+- **Group labels.** Membership in an Open Images person group does not produce individual boxes. The training conversion drops the group rectangle without an ignore region. Ten selected Open Images images contained ten non-depiction person group boxes. All ten images kept an individual human person box elsewhere or inside the group. The class-wide pseudo-label rule then added zero person boxes to them. Any unboxed people in those images can be treated as background. Ten affected images explain a concrete label error. The artifacts cannot isolate its effect on the COCO drop. [Open Images box format](https://storage.googleapis.com/openimages/web/download_v7.html#format)
+- **Partial labels.** Any instance label suppresses every pseudo-label of that class in the image. This happened for person in **783/783** Open Images training images, laptop in **14/783**, and TV in **1/783**. The independent phone exclusion applied in **783/783** images. Open Images had zero human book boxes in the selected training images, so book remained eligible everywhere. The manifest records accepted boxes, so it cannot quantify how many real instances this rule suppressed. No person or phone pseudo-boxes were added.
+- **Optimizer.** The selected checkpoint records explicit AdamW with `lr0=0.01`, `lrf=0.01`, three warm-up epochs, and `warmup_bias_lr=0.1`. The bias group ended epoch 1 at **0.07019** and epoch 2 at **0.03936**. The weight groups reached **0.00751** at the end of epoch 3. This schedule could substantially move the unfrozen detector even with the first ten layers frozen. The ZIP does not establish how much each contributor caused the observed forgetting.
+- **Replay.** Trial 1 used **1,800 COCO + 783 Open Images** images, or **69.7% COCO** and **2.30:1** replay by image. The selected replay still supplied 4,253 person, 2,254 book, 671 phone, 553 laptop and 600 TV boxes. Trial 2 used 2,200 COCO + 783 Open Images images, but also unfroze the backbone and ran for 12 epochs. Its lower validation F1 cannot isolate the effect of extra replay.
+
+The manifest records **460 pseudo-boxes across 260 of 783 Open Images training images**. The table lists all positive counts and includes person and cell phone for reference. All remaining classes had zero pseudo-boxes. COCO replay used original annotations.
+
+| Class | Boxes | Class | Boxes | Class | Boxes | Class | Boxes |
+|---|---:|---|---:|---|---:|---|---:|
+| airplane | 1 | car | 29 | fork | 1 | sports ball | 1 |
+| backpack | 2 | cat | 1 | frisbee | 2 | surfboard | 1 |
+| banana | 1 | chair | 99 | handbag | 11 | teddy bear | 3 |
+| bed | 1 | clock | 4 | horse | 1 | tie | 27 |
+| bench | 1 | couch | 6 | keyboard | 1 | toilet | 2 |
+| bicycle | 1 | cup | 51 | laptop | 37 | toothbrush | 1 |
+| bird | 5 | dining table | 25 | microwave | 1 | train | 1 |
+| book | 8 | dog | 3 | motorcycle | 1 | truck | 1 |
+| bottle | 30 | donut | 6 | oven | 6 | TV | 33 |
+| bowl | 8 | person | 0 | potted plant | 4 | vase | 1 |
+| cake | 3 | cell phone | 0 | refrigerator | 1 | wine glass | 14 |
+| remote | 23 | spoon | 1 | | | | |
+
+The selected trial's official validation curve and final learning rates per epoch, from the ZIP's `results.csv`, are below. Trial 1 took 163 s, and trial 2 took 388 s on the T4.
+
+| Epoch | Wall seconds | Val AP50 | Val AP50:95 | Bias LR | Other groups LR |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 23.4 | 58.83 | 32.03 | 0.070185 | 0.003313 |
+| 2 | 20.8 | 59.37 | 35.30 | 0.039363 | 0.005824 |
+| 3 | 19.9 | 65.09 | 41.91 | 0.007715 | 0.007510 |
+| 4 | 19.9 | 66.60 | 43.18 | 0.006288 | 0.006288 |
+| 5 | 19.9 | 63.15 | 42.73 | 0.005050 | 0.005050 |
+| 6 | 19.8 | 74.99 | 44.24 | 0.003813 | 0.003813 |
+| 7 | 19.9 | 74.28 | 49.13 | 0.002575 | 0.002575 |
+| 8 | 19.8 | 74.83 | 50.84 | 0.001338 | 0.001338 |
+
+### Proposed Version 2 recipe
+
+1. **Collect the deployment view.** The 98.65% base recall on official Open Images and 3/17 on the raw clip frames show that Open Images overlap is a poor primary proxy. Build an independent, consented CC BY 4.0 set with laptop-webcam framing, the phone back held at chest height, and partial crops at the bottom and sides. Vary subjects, phone backs, lighting and hand occlusion. Include phone-free desk frames containing books, laptops, remotes and logos. Label all visible people and phones and the other deployment classes when present. Split by participant or session before cropping or augmentation. The 250-image `personandphone` project lists CC BY 4.0 and has both phone and person labels. One inspected preview matches the chest-height rear view. The three previews have similar framing and backgrounds, so use a licensed and provenance-checked subset as a supplement and establish independent validation with new participants. Keep the existing evaluation clips and OEP held out. [Creative Commons CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [personandphone dataset](https://universe.roboflow.com/person-phone/personandphone) · [Matching preview](https://source.roboflow.com/o3gsla9AwIyceebo5RYj/06t9yyG4TEkl03vL3gO4/thumb.jpg)
+2. **Fix incomplete labels before fitting.** If any Open Images training examples are retained, drop person-group images at the first pass. For partially annotated non-phone classes, compare high-confidence base predictions with human boxes by instance and audit unmatched candidates. Preserve human boxes and add only reviewed missing instances. Keep phone supervision human-labeled. Record the group exclusions and per-class additions in the manifest.
+3. **Constrain the fine-tune.** Start again from `yolov8s.pt`, retain the full COCO head and 480 px input, freeze the first ten layers, and use six epochs with batch 16. Set AdamW `lr0=0.0005`, `lrf=0.1`, `warmup_epochs=1` and `warmup_bias_lr=0.0`. For up to 600 targeted train images use about 2,400 licensed COCO replay images, about **4:1** at 600. Include dedicated replay coverage for person, phone, book, laptop and TV. Use a disjoint slice of licensed COCO train for retention checks during checkpoint selection. Select using the independent webcam validation data within that retention constraint. Evaluate the chosen checkpoint on official Open Images and COCO val2017 before the one-time clip and end-to-end checks.
+4. **Budget.** The observed 20–32 s per epoch for roughly 2,600–3,000 images puts a six-epoch T4 fit at about **2–4 minutes**. Allow **10–25 minutes** for a single Kaggle run with dataset preparation and comparisons once licensed and labeled assets are staged. Collection and annotation time are outside that estimate.
 
 ## Reproduce
 
