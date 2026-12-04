@@ -86,9 +86,12 @@ class DefaultPerceptor:
         persons = self._pose.infer(frame)
         return PoseResult(frame.sequence, persons, compute_pose_features(persons[0]) if persons else None)
 
-    def _detect_face(self, frame: Frame, pose_job: Future[tuple[PoseResult, float]]) -> tuple[GazeResult, float]:
+    def _detect_face(
+        self, frame: Frame, pose_job: Future[tuple[PoseResult, float]]
+    ) -> tuple[GazeResult, float]:
         # Only the association step needs the pose. Exclude time waiting for it from face latency.
         wait_ms = 0.0
+
         def estimate() -> GazeResult:
             nonlocal wait_ms
             faces = self._face.infer(frame)
@@ -96,24 +99,35 @@ class DefaultPerceptor:
             persons = pose_job.result()[0].persons
             wait_ms = (perf_counter() - start) * 1000
             return self._gaze.update(faces, frame.sequence, persons[0] if persons else None)
+
+        failures = self._face.failures
         gaze, elapsed = self._face.run(estimate, GazeResult(frame.sequence, False))
-        if self._face.consecutive or not gaze.face_detected:
-            self._gaze.update(Faces(frame.timestamp, frame.width, frame.height, []), frame.sequence)
+        if self._face.failures != failures:
+            self._gaze.mark_absent()
         return gaze, elapsed - wait_ms
 
     def process(self, frame: Frame) -> FusedFeatures:
         start = perf_counter()
-        pose_job = self._pool.submit(self._pose.run, lambda: self._detect_pose(frame), PoseResult(frame.sequence, [], None))
+        pose_job = self._pool.submit(
+            self._pose.run, lambda: self._detect_pose(frame), PoseResult(frame.sequence, [], None)
+        )
         face_job = self._pool.submit(self._detect_face, frame, pose_job)
-        object_job = self._pool.submit(self._objects.run, lambda: self._objects.infer(frame), ObjectsResult(frame.sequence, [], [], 0))
+        object_job = self._pool.submit(
+            self._objects.run, lambda: self._objects.infer(frame), ObjectsResult(frame.sequence, [], [], 0)
+        )
         pose, pose_ms = pose_job.result()
         gaze, face_ms = face_job.result()
         objects, obj_ms = object_job.result()
         before_fusion = perf_counter()
         result = fuse(pose, gaze, objects, frame, confidence=self._confidence)
         end = perf_counter()
-        result.latency_ms = {"pose": pose_ms, "face": face_ms, "objects": obj_ms,
-                             "fusion": (end - before_fusion) * 1000, "total": (end - start) * 1000}
+        result.latency_ms = {
+            "pose": pose_ms,
+            "face": face_ms,
+            "objects": obj_ms,
+            "fusion": (end - before_fusion) * 1000,
+            "total": (end - start) * 1000,
+        }
         return result
 
     def close(self) -> None:

@@ -42,6 +42,7 @@ def head_angles(matrix: FloatArray) -> tuple[float, float, float]:
 
 def eye_mouth_ratios(xy: FloatArray) -> tuple[float, float]:
     """Use pixel-space distances to preserve aspect ratio on rectangular frames."""
+
     def dist(a: int, b: int) -> float:
         return float(np.linalg.norm(xy[a] - xy[b]))
 
@@ -57,12 +58,13 @@ def eye_mouth_ratios(xy: FloatArray) -> tuple[float, float]:
 
 def iris_offset(xy: FloatArray) -> tuple[float, float]:
     """Average iris centers and rim centroids; positive y denotes looking up."""
+
     def axis(value: float, a: float, b: float) -> float:
         return float(np.clip((2 * value - a - b) / abs(a - b), -1, 1)) if a != b else 0.0
 
     dx = dy = 0.0
     for first, a, b, top, bottom in ((468, 33, 133, 159, 145), (473, 362, 263, 386, 374)):
-        x, y = (xy[first] + xy[first + 1:first + 5].mean(axis=0)) / 2
+        x, y = (xy[first] + xy[first + 1 : first + 5].mean(axis=0)) / 2
         dx += axis(x, xy[a, 0], xy[b, 0])
         dy -= axis(y, xy[top, 1], xy[bottom, 1])
     return dx / 2, dy / 2
@@ -96,10 +98,13 @@ class GazeEstimator:
         self._previous_ts: float | None = None
         self._recent: deque[tuple[float, float]] = deque(maxlen=thresholds.stability_window)
 
+    def mark_absent(self) -> None:
+        self._previous_ts = None
+        self._recent.clear()
+
     def update(self, face_result: Faces, sequence: int, person: PersonPose | None = None) -> GazeResult:
         if not face_result.faces:
-            self._previous_ts = None
-            self._recent.clear()
+            self.mark_absent()
             return GazeResult(sequence, False)
         face = primary_face(face_result.faces, person)
         xy = face.landmarks[:, :2] * np.array([face_result.width, face_result.height], dtype=np.float32)
@@ -122,6 +127,20 @@ class GazeEstimator:
         self._recent.append(angles)
         deviation = np.std(self._recent, axis=0).mean()
         stability = 1 - float(np.clip(deviation / t.stability_degrees, 0, 1))
-        return GazeResult(sequence, True, len(face_result.faces), face.bbox, yaw, pitch, roll,
-                          (dx, dy), row * 3 + col, off_screen, stability, ear, mar,
-                          ear < t.closed_ear or face.blink > t.blink, face.landmarks)
+        return GazeResult(
+            sequence,
+            True,
+            len(face_result.faces),
+            face.bbox,
+            yaw,
+            pitch,
+            roll,
+            (dx, dy),
+            row * 3 + col,
+            off_screen,
+            stability,
+            ear,
+            mar,
+            ear < t.closed_ear or face.blink > t.blink,
+            face.landmarks,
+        )

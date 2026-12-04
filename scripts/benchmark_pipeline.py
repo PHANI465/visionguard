@@ -24,7 +24,10 @@ def measure(source_id: str, duration: float, fps: float, settings: Settings) -> 
     process = psutil.Process()
     timings: dict[str, list[float]] = defaultdict(list)
     peak_rss = 0
-    with closing(open_source(kind, source_id, fps, settings)) as source, closing(DefaultPerceptor(settings)) as perceptor:
+    with (
+        closing(open_source(kind, source_id, fps, settings)) as source,
+        closing(DefaultPerceptor(settings)) as perceptor,
+    ):
         first = source.read(timeout_s=5)
         if first is None:
             raise SourceError("No warm-up frame received within five seconds")
@@ -51,11 +54,15 @@ def measure(source_id: str, duration: float, fps: float, settings: Settings) -> 
     count = len(timings["total"])
     if not count or any(failures.values()):
         raise RuntimeError(f"Invalid run with {count} measured frames and branch failures {failures}")
-    rows = [f"Model `{model_path(settings).name}`. Input {first.width} × {first.height}.",
-            f"Warm-up frame took {cold.latency_ms['total']:.1f} ms, measured separately.",
-            f"Processed {count} frames in {elapsed:.2f} s ({count / elapsed:.2f} FPS). Dropped {dropped} source frames.",
-            f"Process CPU averaged {cpu:.1f}% (one logical CPU = 100%). Peak sampled RSS was {peak_rss / 2**20:.1f} MiB.",
-            "| Stage | p50 ms | p95 ms | Max ms |\n| --- | ---: | ---: | ---: |"]
+    rows = [
+        f"Model `{model_path(settings).name}`. Input {first.width} × {first.height}.",
+        f"Warm-up frame took {cold.latency_ms['total']:.1f} ms, measured separately.",
+        f"Processed {count} frames in {elapsed:.2f} s ({count / elapsed:.2f} FPS). "
+        f"Dropped {dropped} source frames.",
+        f"Process CPU averaged {cpu:.1f}% (one logical CPU = 100%). "
+        f"Peak sampled RSS was {peak_rss / 2**20:.1f} MiB.",
+        "| Stage | p50 ms | p95 ms | Max ms |\n| --- | ---: | ---: | ---: |",
+    ]
     for stage, values in timings.items():
         p50, p95 = np.percentile(values, [50, 95])
         rows[-1] += f"\n| {stage} | {p50:.2f} | {p95:.2f} | {max(values):.2f} |"
@@ -74,14 +81,22 @@ def main() -> None:
     settings = Settings()
     backends = ("torch", "openvino") if args.compare_backends else (settings.object_backend,)
     now = datetime.now(ZoneInfo("America/Phoenix"))
-    report = [f"# Perception benchmark, {now:%Y-%m-%d %H:%M %Z}",
-              f"Source `{args.source}`, {args.duration:g} s per backend, target {args.fps:g} FPS."]
+    report = [
+        f"# Perception benchmark, {now:%Y-%m-%d %H:%M %Z}",
+        f"Source `{args.source}`, {args.duration:g} s per backend, target {args.fps:g} FPS.",
+    ]
     failed = False
     for backend in backends:
         report.append(f"## {backend}")
         try:
-            report.append(measure(args.source, args.duration, args.fps,
-                                  settings.model_copy(update={"object_backend": backend})))
+            report.append(
+                measure(
+                    args.source,
+                    args.duration,
+                    args.fps,
+                    settings.model_copy(update={"object_backend": backend}),
+                )
+            )
         except (SourceError, RuntimeError, FileNotFoundError) as exc:
             failed = True
             report.append(f"Measurement unavailable. {exc}")

@@ -45,7 +45,7 @@ class _Source:
         scale = self.settings.frame_max_side / max(h, w)
         if scale < 1:
             size = (max(1, round(w * scale)), max(1, round(h * scale)))
-            bgr = cv2.resize(bgr, size, interpolation=cv2.INTER_AREA)
+            bgr = np.asarray(cv2.resize(bgr, size, interpolation=cv2.INTER_AREA), dtype=np.uint8)
         rgb = np.ascontiguousarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), dtype=np.uint8)
         frame = Frame(rgb, ts, self.source_id, self._sequence)
         self._sequence += 1
@@ -80,6 +80,7 @@ class FileSource(_Source):
         self._native_fps = fps
         self._opened_ts = time.time()
         self._index = self._sample = 0
+        self._last_position = -math.inf
         self.exhausted = False
 
     def read(self, timeout_s: float = 1.0) -> Frame | None:
@@ -94,10 +95,15 @@ class FileSource(_Source):
         if not ok:
             self.exhausted = True
             return None
-        ts = self._opened_ts + self._index / self._native_fps
+        # Prefer presentation time for variable-rate video. Some codecs report zero throughout.
+        position = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
+        if not math.isfinite(position) or position < 0 or position <= self._last_position:
+            position = max(self._index / self._native_fps, self._last_position + 1 / self._native_fps)
+        self._last_position = position
+        ts = self._opened_ts + position
         self._index += 1
         self._sample += 1
-        return self._frame(image, ts)
+        return self._frame(np.asarray(image, dtype=np.uint8), ts)
 
     def close(self) -> None:
         if self._capture is not None:
@@ -147,9 +153,8 @@ class _LatestSource(_Source):
                 if self._latest is not None and now >= self._next_read:
                     image, ts = self._latest
                     self._latest = None
-                    self._next_read = max(now, self._next_read + self.period)
-                    if self._next_read == now:
-                        self._next_read = now + self.period
+                    next_tick = self._next_read + self.period
+                    self._next_read = next_tick if next_tick > now else now + self.period
                     break
                 remaining = deadline - now
                 if remaining <= 0:
@@ -176,7 +181,7 @@ class BrowserSource(_LatestSource):
             image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
         except cv2.error:
             return False
-        return image is not None and self._publish(image, received_ts)
+        return image is not None and self._publish(np.asarray(image, dtype=np.uint8), received_ts)
 
     @property
     def last_frame_age_s(self) -> float:
@@ -189,8 +194,12 @@ class _CaptureSource(_LatestSource):
 
     def _connect(self) -> cv2.VideoCapture:
         if self.source_type == SourceType.RTSP:
-            params = [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, LIMITS.network_timeout_ms,
-                      cv2.CAP_PROP_READ_TIMEOUT_MSEC, LIMITS.network_timeout_ms]
+            params = [
+                cv2.CAP_PROP_OPEN_TIMEOUT_MSEC,
+                LIMITS.network_timeout_ms,
+                cv2.CAP_PROP_READ_TIMEOUT_MSEC,
+                LIMITS.network_timeout_ms,
+            ]
             cap = cv2.VideoCapture(self.source_id, cv2.CAP_FFMPEG, params)
             if cap.isOpened():
                 return cap
@@ -205,6 +214,8 @@ class _CaptureSource(_LatestSource):
                 cap = cv2.VideoCapture(index, api)
                 if cap.isOpened():
                     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
                     return cap
                 cap.release()
         raise SourceError(f"Cannot open {self.source_type} source")
@@ -215,7 +226,9 @@ class _CaptureSource(_LatestSource):
         cap = self._connect()
         super().open()
         self._stop = Event()
-        self._thread = Thread(target=self._reader, args=(cap,), daemon=True, name=f"capture-{self.source_type}")
+        self._thread = Thread(
+            target=self._reader, args=(cap,), daemon=True, name=f"capture-{self.source_type}"
+        )
         self._thread.start()
 
     def _reader(self, cap: cv2.VideoCapture | None) -> None:
@@ -229,7 +242,7 @@ class _CaptureSource(_LatestSource):
                         ok = False
                     if ok:
                         failures = 0
-                        self._publish(image, time.time())
+                        self._publish(np.asarray(image, dtype=np.uint8), time.time())
                         continue
                     cap.release()
                     cap = None
@@ -266,10 +279,14 @@ class RtspSource(_CaptureSource):
     source_type = SourceType.RTSP
 
 
-def open_source(source_type: SourceType | str, source_id: str, target_fps: float, settings: Settings) -> FrameSource:
+def open_source(
+    source_type: SourceType | str, source_id: str, target_fps: float, settings: Settings
+) -> FrameSource:
     factories: dict[SourceType, type[FileSource] | type[_LatestSource]] = {
-        SourceType.FILE: FileSource, SourceType.BROWSER: BrowserSource,
-        SourceType.WEBCAM: WebcamSource, SourceType.RTSP: RtspSource,
+        SourceType.FILE: FileSource,
+        SourceType.BROWSER: BrowserSource,
+        SourceType.WEBCAM: WebcamSource,
+        SourceType.RTSP: RtspSource,
     }
     source = factories[SourceType(source_type)](source_id, target_fps, settings)
     source.open()

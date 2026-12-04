@@ -73,8 +73,19 @@ def compute_pose_features(person: PersonPose, thresholds: PoseThresholds = THRES
         wrist_x = xy[wrist, 0]
         outside = max(min(xy[left, 0], xy[right, 0]) - wrist_x, wrist_x - max(xy[left, 0], xy[right, 0]))
         reaching |= extension > thresholds.extended and outside / width > thresholds.outside_span
-    return PoseFeatures(angle, lean, yaw, *wrist_distances, *extensions, posture,
-                        bool(near_face), bool(near_ear), bool(reaching))
+    return PoseFeatures(
+        angle,
+        lean,
+        yaw,
+        wrist_distances[0],
+        wrist_distances[1],
+        extensions[0],
+        extensions[1],
+        posture,
+        bool(near_face),
+        bool(near_ear),
+        bool(reaching),
+    )
 
 
 def primary_score(person: PersonPose) -> float:

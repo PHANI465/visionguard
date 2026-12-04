@@ -30,8 +30,11 @@ class MediaPipePoseBackend:
     def __init__(self, settings: Settings) -> None:
         path = settings.models_dir / f"pose_landmarker_{settings.pose_model}.task"
         options = vision.PoseLandmarkerOptions(
-            base_options=python.BaseOptions(model_asset_path=str(path), delegate=python.BaseOptions.Delegate.CPU),
-            running_mode=vision.RunningMode.VIDEO, num_poses=settings.pose_max_persons,
+            base_options=python.BaseOptions(
+                model_asset_path=str(path), delegate=python.BaseOptions.Delegate.CPU
+            ),
+            running_mode=vision.RunningMode.VIDEO,
+            num_poses=settings.pose_max_persons,
         )
         self._task = vision.PoseLandmarker.create_from_options(options)
         self._clock = VideoClock()

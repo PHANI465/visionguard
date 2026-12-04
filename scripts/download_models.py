@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from typing import Literal
 from urllib.request import urlopen
 
-from ultralytics import YOLO
+from ultralytics.models.yolo.model import YOLO
 
 from backend.config import ROOT_DIR, Settings
 from backend.core.testing import make_frame
@@ -20,13 +20,19 @@ GOOGLE = "https://storage.googleapis.com/mediapipe-models"
 YOLO_URL = "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8n.pt"
 README = """# Perception model weights
 
-Run `uv run python scripts/download_models.py` from the worktree. Add `--only pose`, `--only face`, or `--only objects` to prepare one family. Existing models are loaded and checked. CPU exports use the configured object image size.
+Prepare and verify the weights with `uv run python scripts/download_models.py`.
+Use `--only pose`, `--only face`, or `--only objects` for one model family.
 
-| Files | Publisher and source | License information |
-| --- | --- | --- |
-| `pose_landmarker_{lite,full,heavy}.task` | Google MediaPipe [Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker#models), float16 revision 1 | [MediaPipe Apache-2.0 license](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE), see model cards on the publisher page for asset terms |
-| `face_landmarker.task` | Google MediaPipe [Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker#models), float16 revision 1 | [MediaPipe Apache-2.0 license](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE), see component model cards on the publisher page |
-| `yolov8n.pt`, `yolov8n.onnx`, `yolov8n_openvino_model/` | Ultralytics [v8.3.0 assets](https://github.com/ultralytics/assets/releases/tag/v8.3.0), COCO pretrained, ONNX and OpenVINO exports built locally | [Ultralytics AGPL-3.0 or enterprise license](https://www.ultralytics.com/license) |
+* Google MediaPipe Pose Landmarker lite, full and heavy, float16 revision 1.
+  [Source and model cards](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker#models)
+* Google MediaPipe Face Landmarker, float16 revision 1.
+  [Source and model cards](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker#models)
+* MediaPipe software uses Apache-2.0.
+  [License](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE).
+  See the upstream model cards for the individual components.
+* Ultralytics YOLOv8n, COCO pretrained. The script derives ONNX and OpenVINO files from the same weights.
+  [Original weights](https://github.com/ultralytics/assets/releases/tag/v8.3.0).
+  [Ultralytics AGPL-3.0 and enterprise licenses](https://www.ultralytics.com/license).
 """
 
 
@@ -50,8 +56,9 @@ def prepare_objects(settings: Settings) -> None:
             with TemporaryDirectory(dir=weights.parent) as temp:
                 staged = Path(temp) / weights.name
                 shutil.copyfile(weights, staged)
-                exported = YOLO(str(staged)).export(format=fmt, imgsz=settings.object_imgsz,
-                                                     device="cpu", simplify=False)
+                exported = YOLO(str(staged)).export(
+                    format=fmt, imgsz=settings.object_imgsz, device="cpu", simplify=False
+                )
                 Path(exported).replace(destination)
     for backend in ("torch", "openvino", "onnx"):
         config = settings.model_copy(update={"object_backend": backend, "object_model": "yolov8n"})
@@ -71,13 +78,17 @@ def main() -> None:
         variants: tuple[Literal["lite", "full", "heavy"], ...] = ("lite", "full", "heavy")
         for variant in variants:
             name = f"pose_landmarker_{variant}"
-            download(settings.models_dir / f"{name}.task", f"{GOOGLE}/pose_landmarker/{name}/float16/1/{name}.task")
+            download(
+                settings.models_dir / f"{name}.task", f"{GOOGLE}/pose_landmarker/{name}/float16/1/{name}.task"
+            )
             with closing(MediaPipePoseBackend(settings.model_copy(update={"pose_model": variant}))) as pose:
                 pose.detect(make_frame())
             print(f"Verified {name}", flush=True)
     if only in (None, "face"):
-        download(settings.models_dir / "face_landmarker.task",
-                 f"{GOOGLE}/face_landmarker/face_landmarker/float16/1/face_landmarker.task")
+        download(
+            settings.models_dir / "face_landmarker.task",
+            f"{GOOGLE}/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+        )
         with closing(MediaPipeFaceBackend(settings)) as face:
             face.detect(make_frame())
         print("Verified face_landmarker", flush=True)
