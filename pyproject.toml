@@ -31,11 +31,28 @@ dependencies = [
 [project.optional-dependencies]
 # Perception + learned models (streams A/B). Stream A finalizes exact pins.
 ml = [
-  "mediapipe>=0.10.14",
-  "ultralytics>=8.3",
-  "openvino>=2024.4",
-  "torch>=2.4",
+  "mediapipe==0.10.21",
+  "ultralytics==8.3.217",
+  "openvino==2025.3.0",
+  "torch==2.8.0",
+  "torchvision==0.23.0",
+  "onnx>=1.16,<1.18",
+  "onnxruntime>=1.20,<2",
+  "lap>=0.5.12",
+  "psutil>=6",
 ]
+
+[tool.uv]
+override-dependencies = ["opencv-python; sys_platform == 'never'"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [dependency-groups]
 dev = [

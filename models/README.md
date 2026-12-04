@@ -1,0 +1,15 @@
+# Perception model weights
+
+Prepare and verify the weights with `uv run python scripts/download_models.py`.
+Use `--only pose`, `--only face`, or `--only objects` for one model family.
+
+* Google MediaPipe Pose Landmarker lite, full and heavy, float16 revision 1.
+  [Source and model cards](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker#models)
+* Google MediaPipe Face Landmarker, float16 revision 1.
+  [Source and model cards](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker#models)
+* MediaPipe software uses Apache-2.0.
+  [License](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE).
+  See the upstream model cards for the individual components.
+* Ultralytics YOLOv8n, COCO pretrained. The script derives ONNX and OpenVINO files from the same weights.
+  [Original weights](https://github.com/ultralytics/assets/releases/tag/v8.3.0).
+  [Ultralytics AGPL-3.0 and enterprise licenses](https://www.ultralytics.com/license).
