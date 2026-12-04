@@ -48,6 +48,13 @@ Template:
 - **Proposed change:** either allow `GET /users` (id + username only) for any authenticated role, or add `GET /analytics/users → [{id, name}]`.
 - **Workaround in place:** the picker is populated from `/users` and degrades to an empty list for non-admins; session compare works for every role.
 
+## 2026-12-04 · stream E · `test_auth_rate_limit` is flaky, so CI will be flaky
+
+- **What:** `tests/test_api/test_auth_users.py::test_auth_rate_limit`, and the fixed window in `backend/api/deps.py::_hit` (`bucket = int(time.time() // window)`).
+- **Why:** The test makes 12 auth requests and asserts `codes[-1] == 429` and `codes.count(401) == 8`. The limiter's counter key includes a bucket derived from wall-clock time, so when those 12 requests straddle a minute boundary the counter resets mid-test and the last login returns 401. bcrypt makes the sequence take several seconds, so the window boundary falls inside it often: the suite failed on 1 of 3 full runs here and passes every time with `-p no:randomly` or when the file is run alone. It is a timing race, not an ordering bug — randomised ordering just changes when in the minute the test starts.
+- **Proposed change:** either pin the bucket in the test (monkeypatch `time.time`, or freeze it for the duration of the request burst), or make `_hit` use a sliding window anchored at the first hit (`SET key 1 EX window NX` then `INCR`), which also removes the user-visible artefact that a client can get 2× the limit across a boundary.
+- **Workaround in place:** none available to me — `tests/**` and `backend/**` are outside my paths, and pinning a seed or adding `-p no:randomly` in CI would hide the race rather than fix it. `.github/workflows/ci.yml` therefore runs the suite as the brief specifies and will fail intermittently until this is fixed.
+
 ---
 ## Lead decisions (2026-12-03, W1 merge)
 - **A · make_fused typing**: accepted.
