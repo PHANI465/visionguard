@@ -38,8 +38,11 @@ W2  [Claude]  merge A+B+D → live end-to-end on webcam; fix integration
      [Cursor C2] switch FE to generated OpenAPI types + live WS + browser-camera ingest
      [Codex A2] OpenVINO export, benchmark to p95 ≤150 ms; YOLO fine-tune script + notebook
      [Codex B2] labeled-data collector UX + GRU training/eval report on recorded data
-W3  M2 briefs (written by lead after W2 merges): re-ID/multi-person (Codex), E2E + grid views (Cursor), profiles/retention/docs (Claude)
-     [Codex A3] fine-tune the phone detector on external data (briefs/A3-phone-detector.md), first
+W3  [Codex A3] fine-tune the phone detector on external data (briefs/A3-phone-detector.md), first
+     [Claude D3] contract commit first (blocks B3/C3), then profiles/retention/docs (briefs/D3-profiles-retention-docs.md)
+     [Codex B3] multi-person tracking, re-ID, seats, phone episodes (briefs/B3-multi-person.md), intelligence worktree
+     [Cursor C3] proctor grid at scale, multi-person UI, E2E + Lighthouse (briefs/C3-grid-proctor-e2e.md)
+     Merge order A3 → B3 → C3. Heavy jobs are serialized by ..\yCiC-wt\HEAVY.lock (see the briefs).
      (security_strict + call_center profiles and the fine-tune script already landed in B2/A2)
 W4  M3 briefs: audio (Codex), VLM via Claude API (Claude), fusion + fatigue UI (Cursor)
 ```

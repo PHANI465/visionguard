@@ -81,3 +81,39 @@ idle.mp4,30,40,focused_work
 ## Later (wave 2): training data for the activity GRU
 
 ≥ 2 hours of labeled sessions recorded with `scripts/collect_training_data.py`: you plus 1–2 consenting volunteers, varied clothing, lighting and seating, and all 10 labels represented (≥ 5 min each). The collector shows the live overlay and lets you set the current label with keys 1–0.
+
+## Wave 3: people and phone-episode ground truth
+
+The lead labels these from 1-second contact sheets, in the same way as `labels.csv`. Gaps are transitions and are not scored. Persons are letters (`A` is the enrolled subject), so the predicted `person_id` numbers can be matched to them.
+
+`data/sample_videos/people.csv`: who is where, and when.
+
+```csv
+file,start_s,end_s,person,seat,state
+absent.mp4,0,13,A,1,present
+absent.mp4,16,33.5,A,,absent
+absent.mp4,37,52.2,A,1,present
+```
+
+`state` is `present` (in own seat), `away` (visible, outside the seat) or `absent` (not visible). `seat` is empty when absent.
+
+`data/sample_videos/phone_episodes.csv`: one row per interaction segment. Consecutive rows for the same person with no gap form one episode.
+
+```csv
+file,start_s,end_s,person,interaction
+phone.mp4,27,35,A,texting
+phone.mp4,35,45,A,calling
+```
+
+(The rows above show the format. The real values come from the contact sheets.)
+
+### New clips for B3 (record when a volunteer is available)
+
+Same setup as above, except that **both seats must fit in the frame**: move the laptop back, or use a wider angle. 720p, 30 fps, one take, no editing.
+
+| File | Length | Script (seconds) | Exercises |
+|---|---|---|---|
+| `two_seats.mp4` | ~100 s | 0–20 A (left) and B (right) both focused · 20–35 B leaves the frame completely · 35–40 B comes back to the right seat · 40–55 focused · 55–65 A texts on a phone held at chest height · 65–73 A takes a call (phone at ear) · 73–80 both focused · 80–90 A and B swap seats · 90–100 both focused | re-entry relink, presence, phone episodes for a non-centred person, `seat_changed` |
+| `swap_subject.mp4` | ~70 s | 0–20 A focused · 20–30 A leaves · 30–35 B sits down in A's seat · 35–70 B works as if they were the subject | `subject_mismatch`; B must never be linked to A |
+
+Consent: both people agree to the recording and know it stays local (`data/sample_videos/` is git-ignored).
