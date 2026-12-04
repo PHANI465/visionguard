@@ -10,6 +10,7 @@ from backend.core.types import PoseLandmark as L
 @dataclass(frozen=True)
 class PoseThresholds:
     visibility: float = 0.5
+    duplicate_head_widths: float = 0.5
     bbox_padding: float = 0.1
     near_face: float = 0.8
     near_ear: float = 0.6
