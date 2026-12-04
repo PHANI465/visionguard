@@ -1,0 +1,76 @@
+import type { SessionListItem } from "../types/api";
+import { labelText } from "../utils/format";
+import { levelOf } from "../utils/ranking";
+import { Badge } from "./ui";
+
+export function sessionTitle(session: SessionListItem): string {
+  const exam = session.metadata?.exam_name;
+  const student = session.metadata?.student_id;
+  if (exam && student) return `${exam} · ${student}`;
+  return String(exam ?? student ?? `${session.source_type} session`);
+}
+
+function connectionText(session: SessionListItem): string {
+  if (!session.live) return "No live link";
+  return labelText(session.live.state);
+}
+
+export function Roster({
+  sessions,
+  visibleIds,
+  focusedId,
+  onFocus,
+}: {
+  sessions: SessionListItem[];
+  visibleIds: readonly string[];
+  focusedId: string | null;
+  onFocus: (id: string) => void;
+}) {
+  const visible = new Set(visibleIds);
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+        <caption className="sr-only">Active sessions ranked worst first</caption>
+        <thead>
+          <tr className="border-b">
+            <th scope="col" className="p-2">Session</th>
+            <th scope="col" className="p-2">Level</th>
+            <th scope="col" className="p-2">Activity</th>
+            <th scope="col" className="p-2">People</th>
+            <th scope="col" className="p-2">Anomalies</th>
+            <th scope="col" className="p-2">State</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sessions.map((session, i) => {
+            const level = levelOf(session);
+            const people = session.live?.people ?? session.summary?.people_count ?? 0;
+            return (
+              <tr
+                key={session.id}
+                className={`border-b ${focusedId === session.id ? "bg-emerald-50 dark:bg-emerald-950" : ""}`}
+              >
+                <td className="p-2">
+                  <button type="button" className="text-left underline" onClick={() => onFocus(session.id)}>
+                    <span className="tnum text-slate-600 dark:text-slate-300">{i + 1}.</span> {sessionTitle(session)}
+                  </button>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    {session.source_type} · {session.rules_profile}
+                    {visible.has(session.id) ? " · on the grid" : ""}
+                  </p>
+                </td>
+                <td className="p-2">
+                  <Badge level={level}>{level}</Badge>
+                </td>
+                <td className="p-2">{session.live?.activity ? labelText(session.live.activity) : "—"}</td>
+                <td className="tnum p-2">{people}</td>
+                <td className="tnum p-2">{session.anomaly_count}</td>
+                <td className="p-2">{connectionText(session)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

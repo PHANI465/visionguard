@@ -25,6 +25,7 @@ import type { components } from "../types/openapi";
 
 export const keys = {
   sessions: (p: Record<string, unknown> = {}) => ["sessions", p] as const,
+  activeRoster: ["sessions", "active-roster"] as const,
   session: (id: string) => ["session", id] as const,
   timeline: (id: string) => ["timeline", id] as const,
   report: (id: string, live = false) => ["report", id, live] as const,
@@ -153,6 +154,29 @@ export function useUserDirectory(enabled = true) {
 }
 export function useSessions(params: Record<string, unknown>) {
   return useQuery({ queryKey: keys.sessions(params), queryFn: () => sessionsApi.list(params) });
+}
+
+export const ROSTER_PAGE_SIZE = 100;
+export const ROSTER_POLL_MS = 2500;
+const ROSTER_MAX_PAGES = 20;
+
+export async function fetchActiveSessions(): Promise<SessionListItem[]> {
+  const out: SessionListItem[] = [];
+  for (let page = 1; page <= ROSTER_MAX_PAGES; page += 1) {
+    const res = await sessionsApi.list({ status: "active", page, page_size: ROSTER_PAGE_SIZE });
+    out.push(...res.items);
+    if (res.items.length === 0 || out.length >= res.total) break;
+  }
+  return out;
+}
+
+export function useActiveSessions(enabled = true) {
+  return useQuery({
+    queryKey: keys.activeRoster,
+    queryFn: fetchActiveSessions,
+    enabled,
+    refetchInterval: ROSTER_POLL_MS,
+  });
 }
 export function useSession(id: string) {
   return useQuery({ queryKey: keys.session(id), queryFn: () => sessionsApi.get(id), enabled: Boolean(id) });

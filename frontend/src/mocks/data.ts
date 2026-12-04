@@ -75,6 +75,9 @@ function summaryFor(seed: number, sessionId: string, durationS: number, started:
     avg_severity: 0.32,
     focus_score: Math.min(100, focus),
     top_flags: FLAGS.slice(0, 3).map((flag, i) => ({ flag, count: Math.max(0, 6 - i * 2) })),
+    people_count: 1,
+    phone_seconds: 0,
+    phone_episode_count: 0,
     generated_at: iso(started),
   };
 }
@@ -124,6 +127,16 @@ function buildDb(): MockDb {
       focus_score: summary?.focus_score ?? 72,
       anomaly_count: summary?.anomaly_count ?? 3,
       max_severity: summary?.max_severity ?? 0.4,
+      live: active
+        ? {
+            state: "running",
+            level: i === 0 ? "medium" : "low",
+            severity: i === 0 ? 0.55 : 0.2,
+            activity: "focused_work",
+            people: 1,
+            fps: 4.9,
+          }
+        : null,
     };
     sessions.push(session);
 

@@ -142,6 +142,14 @@ export const handlers = [
       websocket_url: `ws://localhost:5173/ws/session/${id}`,
       ingest_url: body.source_type === "browser" ? `ws://localhost:5173/ws/ingest/${id}` : null,
       summary: null, duration_s: 0, focus_score: 0, anomaly_count: 0, max_severity: 0,
+      live: {
+        state: "starting",
+        level: "none",
+        severity: 0,
+        activity: null,
+        people: 0,
+        fps: 0,
+      },
     };
     db.sessions.unshift(session as never);
     db.eventsBySession.set(id, []);

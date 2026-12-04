@@ -37,6 +37,7 @@ export type SessionSummary = Schemas["SessionSummaryOut"];
 export type Session = Schemas["SessionOut"];
 /** Session list items are the same Session shape (lead decision 2026-12-03). */
 export type SessionListItem = Schemas["SessionOut"];
+export type SessionLive = Schemas["SessionLive"];
 export type UploadResult = Schemas["UploadOut"];
 export type AnalyticsSummary = Schemas["AnalyticsSummaryOut"];
 export type CompareItem = Schemas["CompareItem"];

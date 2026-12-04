@@ -3,7 +3,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { errorMessage } from "../api/client";
-import { sessionsApi, uploadsApi, useProfiles, useSessions, useStopSession } from "../api/endpoints";
+import { sessionsApi, uploadsApi, useActiveSessions, useProfiles, useStopSession } from "../api/endpoints";
+import { Roster } from "../components/Roster";
 import { OverlayCanvas, type OverlayLayers, DEFAULT_LAYERS } from "../components/OverlayCanvas";
 import { SnapshotImage } from "../components/SnapshotImage";
 import { ActivityBadge, Badge, Empty, ErrorState, Loading, SeverityGauge } from "../components/ui";
@@ -11,6 +12,7 @@ import { useBrowserCamera } from "../hooks/useBrowserCamera";
 import { useLiveSession } from "../hooks/useLiveSession";
 import { useAuthStore } from "../store/auth";
 import { liveStoreFor } from "../store/live";
+import { rankedSessions } from "../utils/ranking";
 import { useCameraDefaults, useUiStore } from "../store/ui";
 import type { AnomalyMessage, SessionListItem } from "../types/api";
 import { fmtTime, labelText, levelFromSeverity } from "../utils/format";
@@ -302,25 +304,23 @@ export function NewSessionDialog({ onCreated }: { onCreated: (id: string) => voi
 
 export default function Monitor() {
   const canCreate = useAuthStore((s) => s.hasRole("monitor"));
-  const { data, isLoading, isError, error, refetch } = useSessions({ status: "active", page: 1, page_size: 20 });
+  const { data, isLoading, isError, error, refetch } = useActiveSessions();
   const [grid, setGrid] = useState<1 | 4 | 9>(4);
-  const [proctor, setProctor] = useState(false);
+  const [proctor, setProctor] = useState(true);
   const [focused, setFocused] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
 
   const sessions = useMemo(() => {
-    const items = [...(data?.items ?? [])];
-    if (proctor) {
-      items.sort((a, b) => {
-        const storeA = liveStoreFor(a.id).getState();
-        const storeB = liveStoreFor(b.id).getState();
-        const sevB = (storeB.overlay?.severity ?? 0) - (storeA.overlay?.severity ?? 0);
-        return sevB !== 0 ? sevB : storeB.anomalies.length - storeA.anomalies.length;
-      });
-    }
-    return items;
+    const items = data ?? [];
+    return proctor ? rankedSessions(items) : [...items].sort((a, b) => b.started_at.localeCompare(a.started_at));
   }, [data, proctor]);
 
-  const visible = focused ? sessions.filter((s) => s.id === focused) : sessions.slice(0, grid);
+  const pages = Math.max(1, Math.ceil(sessions.length / grid));
+  const currentPage = Math.min(page, pages - 1);
+  const visible = focused
+    ? sessions.filter((s) => s.id === focused)
+    : sessions.slice(currentPage * grid, currentPage * grid + grid);
+  const visibleIds = visible.map((s) => s.id);
   const cols = focused || grid === 1 ? "md:grid-cols-1" : grid === 4 ? "md:grid-cols-2" : "md:grid-cols-3";
 
   return (
@@ -329,13 +329,13 @@ export default function Monitor() {
         <h1 className="text-2xl font-bold">Live Monitoring</h1>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <label className="text-sm" htmlFor="grid-size">Grid</label>
-          <select id="grid-size" className="input w-auto" value={grid} onChange={(e) => { setGrid(Number(e.target.value) as 1 | 4 | 9); setFocused(null); }}>
+          <select id="grid-size" className="input w-auto" value={grid} onChange={(e) => { setGrid(Number(e.target.value) as 1 | 4 | 9); setPage(0); setFocused(null); }}>
             <option value={1}>1×1</option>
             <option value={4}>2×2</option>
             <option value={9}>3×3</option>
           </select>
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={proctor} onChange={(e) => setProctor(e.target.checked)} /> Proctor view (sort by severity)
+            <input type="checkbox" checked={proctor} onChange={(e) => setProctor(e.target.checked)} /> Proctor view (worst first)
           </label>
           {focused && <button type="button" className="btn-secondary" onClick={() => setFocused(null)}>Show grid</button>}
           {canCreate && <NewSessionDialog onCreated={(id) => setFocused(id)} />}
@@ -347,6 +347,38 @@ export default function Monitor() {
         <Empty title="No active sessions">
           <p className="mt-1 text-sm">Start a new session to see the live skeleton, activity and alerts here.</p>
         </Empty>
+      )}
+      {sessions.length > 0 && (
+        <section className="card p-4" aria-label="Session roster">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-lg font-semibold">Roster</h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              <span className="tnum">{sessions.length}</span> active · grid page{" "}
+              <span className="tnum">{currentPage + 1}</span> of <span className="tnum">{pages}</span>
+            </p>
+            <div className="ml-auto flex gap-2">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={currentPage === 0 || Boolean(focused)}
+                onClick={() => setPage(currentPage - 1)}
+              >
+                Previous page
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={currentPage >= pages - 1 || Boolean(focused)}
+                onClick={() => setPage(currentPage + 1)}
+              >
+                Next page
+              </button>
+            </div>
+          </div>
+          <div className="mt-2">
+            <Roster sessions={sessions} visibleIds={visibleIds} focusedId={focused} onFocus={setFocused} />
+          </div>
+        </section>
       )}
       <div className={`grid gap-4 ${cols}`}>
         {visible.map((s, i) => (
