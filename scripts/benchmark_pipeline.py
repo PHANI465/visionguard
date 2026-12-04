@@ -17,7 +17,7 @@ import psutil
 from backend.capture.sources import FileSource, open_source
 from backend.config import ROOT_DIR, Settings
 from backend.core.protocols import SourceError
-from backend.core.types import Frame, ObjectClass, SourceType
+from backend.core.types import ObjectClass, SourceType
 from backend.objects.detector import YoloObjectDetector, model_path
 from backend.perception.perceptor import DefaultPerceptor
 
@@ -74,8 +74,8 @@ def measure(source_id: str, duration: float, fps: float, settings: Settings) -> 
 
 def detector_matrix(settings: Settings, sample_fps: float, out: Path, candidate: str | None = None) -> None:
     """Uniformly sample all eight clips once, then replay identical RGB inputs for each static IR."""
-    from download_models import CANDIDATES
-    from evaluate_pipeline import load_labels, truth_at
+    from scripts.download_models import CANDIDATES
+    from scripts.evaluate_pipeline import load_labels, truth_at
 
     directory = ROOT_DIR / "data/sample_videos"
     if candidate is None:
@@ -108,12 +108,45 @@ def detector_matrix(settings: Settings, sample_fps: float, out: Path, candidate:
                         out.parent.mkdir(parents=True, exist_ok=True)
                         out.write_text("\n".join(reports) + "\n", encoding="utf-8")
         return
-    batches: list[list[tuple[Frame, list[str]]]] = []
+    model, size_text, precision = candidate.rsplit("_", 2)
+    size = int(size_text)
+    config = settings.model_copy(
+        update={"object_model": candidate, "object_imgsz": size, "object_backend": "openvino"}
+    )
+    model_path(config)
+    phone: list[bool] = []
+    book: list[bool] = []
+    total: list[float] = []
+    objects: list[float] = []
     for name, segments in sorted(load_labels(directory / "labels.csv").items()):
-        with closing(FileSource(str(directory / name), sample_fps, settings)) as source:
+        with (
+            closing(FileSource(str(directory / name), sample_fps, config)) as source,
+            closing(
+                DefaultPerceptor(
+                    config,
+                    object_factory=partial(YoloObjectDetector, config, regional=False),
+                )
+            ) as perceptor,
+        ):
             source.open()
             t0 = float(source._opened_ts)
-            batches.append([(f, truth_at(segments, f.timestamp - t0)) for f in iter(source.read, None)])
+            for frame in iter(source.read, None):
+                truth = truth_at(segments, frame.timestamp - t0)
+                fused = perceptor.process(frame)
+                if any(perceptor.failures.values()):
+                    raise RuntimeError(f"{candidate}: {perceptor.failures}")
+                labels = {d.label for d in fused.objects.detections}
+                if "phone_use" in truth:
+                    phone.append(ObjectClass.PHONE in labels)
+                if "reading" in truth:
+                    book.append(ObjectClass.BOOK in labels)
+                if frame.sequence:
+                    total.append(fused.latency_ms["total"])
+                    objects.append(fused.latency_ms["objects"])
+    row = (
+        f"| {model} | {size} | {precision} | {sum(phone)}/{len(phone)} | "
+        f"{sum(book)}/{len(book)} | {np.percentile(total, 95):.2f} | {np.percentile(objects, 95):.2f} |"
+    )
     lines = [
         "# CPU detector comparison",
         "",
@@ -123,49 +156,11 @@ def detector_matrix(settings: Settings, sample_fps: float, out: Path, candidate:
         "",
         "| Model | Input | Precision | Phone recall | Book recall | Total p95 ms | Object p95 ms |",
         "|---|---:|---|---:|---:|---:|---:|",
+        row,
     ]
-    for model in CANDIDATES:
-        for size in (480, 640):
-            for precision in ("fp16", "int8"):
-                stem = f"{model}_{size}_{precision}"
-                if stem != candidate:
-                    continue
-                config = settings.model_copy(
-                    update={"object_model": stem, "object_imgsz": size, "object_backend": "openvino"}
-                )
-                model_path(config)
-                phone: list[bool] = []
-                book: list[bool] = []
-                total: list[float] = []
-                objects: list[float] = []
-                for batch in batches:
-                    with closing(
-                        DefaultPerceptor(
-                            config,
-                            object_factory=partial(YoloObjectDetector, config, regional=False),
-                        )
-                    ) as perceptor:
-                        for frame, truth in batch:
-                            fused = perceptor.process(frame)
-                            if any(perceptor.failures.values()):
-                                raise RuntimeError(f"{stem}: {perceptor.failures}")
-                            labels = {d.label for d in fused.objects.detections}
-                            if "phone_use" in truth:
-                                phone.append(ObjectClass.PHONE in labels)
-                            if "reading" in truth:
-                                book.append(ObjectClass.BOOK in labels)
-                            if frame.sequence:
-                                total.append(fused.latency_ms["total"])
-                                objects.append(fused.latency_ms["objects"])
-                row = (
-                    f"| {model} | {size} | {precision} | {sum(phone)}/{len(phone)} | "
-                    f"{sum(book)}/{len(book)} | "
-                    f"{np.percentile(total, 95):.2f} | {np.percentile(objects, 95):.2f} |"
-                )
-                lines.append(row)
-                print(row, flush=True)
-                out.parent.mkdir(exist_ok=True, parents=True)
-                out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(row, flush=True)
+    out.parent.mkdir(exist_ok=True, parents=True)
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main() -> None:
@@ -176,7 +171,8 @@ def main() -> None:
     parser.add_argument("--compare-backends", action="store_true")
     parser.add_argument("--detector-matrix", type=Path, metavar="REPORT")
     parser.add_argument("--matrix-fps", type=float, default=0.5)
-    parser.add_argument("--matrix-candidate", help=argparse.SUPPRESS)
+    parser.add_argument("--matrix-candidate", help="score one <model>_<size>_<precision> OpenVINO stem")
+    parser.add_argument("--out", type=Path, help="write the latency report to this path")
     args = parser.parse_args()
     if args.detector_matrix:
         detector_matrix(Settings(), args.matrix_fps, args.detector_matrix, args.matrix_candidate)
@@ -206,7 +202,7 @@ def main() -> None:
             failed = True
             report.append(f"Measurement unavailable. {exc}")
     output = "\n\n".join(report) + "\n"
-    path: Path = ROOT_DIR / "docs" / "plan" / "reports" / f"benchmark-{now:%Y%m%d-%H%M}.md"
+    path: Path = args.out or ROOT_DIR / "docs" / "plan" / "reports" / f"benchmark-{now:%Y%m%d-%H%M}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(output, encoding="utf-8")
     print(output)
