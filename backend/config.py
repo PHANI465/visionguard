@@ -53,6 +53,11 @@ class Settings(BaseSettings):
     pose_model: Literal["lite", "full", "heavy"] = "full"
     pose_max_persons: int = 2
     face_max_faces: int = 2
+    # W3 people tracking (stream B3): persistent person IDs, re-ID, seats, phone episodes.
+    # False = the B2 single-subject pipeline, unchanged. Extra people beyond the pose/face
+    # limits above are tracked as boxes only.
+    people_tracking_enabled: bool = True
+    max_tracked_people: int = Field(default=6, ge=1, le=20)
     # Base name in models_dir; *_openvino_model/ preferred if present. The default is the
     # INT8 YOLOv8s IR exported at 480 px by scripts/download_models.py (A2 detector matrix).
     object_model: str = "yolov8s_480_int8"

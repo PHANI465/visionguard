@@ -17,8 +17,15 @@ from typing import Any, Literal
 from sqlalchemy import Select, and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.core.types import PRODUCTIVE_LABELS, ActivityLabel, SeverityLevel
-from backend.db.models import ActivityLog, AnomalyEventRow, Session, SessionSummary
+from backend.core.types import PRODUCTIVE_LABELS, ActivityLabel, PresenceState, SeverityLevel
+from backend.db.models import (
+    ActivityLog,
+    AnomalyEventRow,
+    PersonEventRow,
+    PhoneEpisodeRow,
+    Session,
+    SessionSummary,
+)
 
 DISTRACTION_LABELS: tuple[str, ...] = (
     ActivityLabel.PHONE_USE.value,
@@ -152,8 +159,12 @@ async def compute_summary(
         .order_by(func.count().desc(), flags_sub.c.flag)
         .limit(limits.top_flags)
     )
+    people = await people_report(db, session)
     return {
         "session_id": session.id,
+        "people_count": len(people.people),
+        "phone_seconds": round(sum(p["phone_s"] for p in people.people), 3),
+        "phone_episode_count": sum(p["phone_episodes"] for p in people.people),
         "total_duration_s": round(session_duration_s(session), 3),
         "activity_breakdown": fractions(seconds),
         "activity_seconds": seconds,
@@ -226,6 +237,89 @@ async def timeline_segments(
         }
         for s in segments
     ]
+
+
+# --------------------------------------------------------------------------- people (W3)
+
+
+@dataclass(frozen=True)
+class PeopleReport:
+    people: list[dict[str, Any]]
+    intervals: list[dict[str, Any]]
+
+
+def _episode_seconds(row: PhoneEpisodeRow, end: datetime) -> float:
+    """Ended episodes use their reported duration; open ones run to ``end`` (now, or the session end)."""
+    if row.ended_at is not None:
+        return row.duration_s
+    return max(row.duration_s, (end - row.started_at).total_seconds())
+
+
+async def people_report(db: AsyncSession, session: Session, now: datetime | None = None) -> PeopleReport:
+    """Per-person presence intervals and totals, derived from person_events + phone_episodes.
+
+    Each event carries the person's state *after* it, so intervals are the run-length of
+    ``state`` per person. A person's last interval closes at the session end (or ``now``
+    while active). Time before a person's first event is not attributed to them.
+    """
+    end = session.ended_at or now or datetime.now(UTC)
+    rows = (
+        await db.execute(
+            select(PersonEventRow)
+            .where(PersonEventRow.session_id == session.id)
+            .order_by(PersonEventRow.person_id, PersonEventRow.timestamp, PersonEventRow.frame_number)
+        )
+    ).scalars()
+    episodes = (
+        await db.execute(select(PhoneEpisodeRow).where(PhoneEpisodeRow.session_id == session.id))
+    ).scalars()
+    phone_s: dict[int, float] = collections.defaultdict(float)
+    phone_n: dict[int, int] = collections.defaultdict(int)
+    for episode in episodes:
+        phone_s[episode.person_id] += _episode_seconds(episode, end)
+        phone_n[episode.person_id] += 1
+
+    by_person: dict[int, list[PersonEventRow]] = collections.defaultdict(list)
+    for row in rows:
+        by_person[row.person_id].append(row)
+    people: list[dict[str, Any]] = []
+    intervals: list[dict[str, Any]] = []
+    for person_id in sorted(by_person.keys() | phone_s.keys()):
+        events = by_person.get(person_id, [])
+        totals = dict.fromkeys((s.value for s in PresenceState), 0.0)
+        seat: int | None = None
+        own: list[dict[str, Any]] = []
+        for event in events:
+            seat = event.seat if event.seat is not None else seat
+            if own and own[-1]["state"] == event.state:
+                continue
+            if own:
+                own[-1]["end"] = event.timestamp
+            own.append({"person_id": person_id, "state": event.state, "start": event.timestamp, "end": end})
+        for interval in own:
+            interval["end"] = max(interval["end"], interval["start"])
+            totals[interval["state"]] += (interval["end"] - interval["start"]).total_seconds()
+        intervals.extend(own)
+        last = events[-1] if events else None
+        visible_at_end = last is not None and last.state != PresenceState.ABSENT.value
+        people.append(
+            {
+                "person_id": person_id,
+                "label": f"P{person_id}",
+                "seat": seat,
+                "is_primary": bool(last and last.is_primary),
+                "first_seen": events[0].timestamp if events else None,
+                "last_seen": end if visible_at_end else (last.timestamp if last else None),
+                "present_s": round(totals[PresenceState.PRESENT.value], 3),
+                "away_s": round(totals[PresenceState.AWAY.value], 3),
+                "absent_s": round(totals[PresenceState.ABSENT.value], 3),
+                "departures": sum(1 for e in events if e.event == "left"),
+                "phone_s": round(phone_s[person_id], 3),
+                "phone_episodes": phone_n[person_id],
+            }
+        )
+    intervals.sort(key=lambda i: (i["start"], i["person_id"]))
+    return PeopleReport(people, intervals)
 
 
 # --------------------------------------------------------------------------- analytics

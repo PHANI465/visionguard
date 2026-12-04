@@ -34,8 +34,8 @@ PG_ADMIN_DSN = "postgresql://visionguard:visionguard@localhost:55432/postgres"
 TEST_DB = "visionguard_test"
 TEST_URL = f"postgresql+asyncpg://visionguard:visionguard@localhost:55432/{TEST_DB}"
 TABLES = (
-    "anomaly_events, activity_logs, session_summaries, sessions, uploads, webhooks, "
-    "rules_profiles, refresh_tokens, app_settings, users"
+    "person_events, phone_episodes, anomaly_events, activity_logs, session_summaries, sessions, "
+    "uploads, webhooks, rules_profiles, refresh_tokens, app_settings, users"
 )
 PASSWORD = "correct-horse-battery"
 

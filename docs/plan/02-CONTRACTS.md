@@ -49,8 +49,13 @@ OWNED BY THE LEAD. Stream D implements it, and stream C builds against it (MSW m
   "focus_score": null,                  // 0–100, live-computed while active; null before any activity
   "anomaly_count": 0,
   "max_severity": 0.0,
+  "live": SessionLive | null,           // W3: only while the pipeline runs in this API process
   "summary": SessionSummary | null       // present once completed
 }
+// SessionLive (W3, proctor ranking without opening one WS per tile)
+{"state": "starting"|"calibrating"|"running"|"reconnecting"|"stopped"|"error",
+ "level": "none"|"low"|"medium"|"high", "severity": 0.0,   // last anomaly result; 0..1
+ "activity": "focused_work" | null, "people": 1, "fps": 4.9}
 ```
 
 | Method | Path | Notes |
@@ -62,9 +67,33 @@ OWNED BY THE LEAD. Stream D implements it, and stream C builds against it (MSW m
 | DELETE | `/sessions/{id}` | 204; deletes rows + snapshots (admin) |
 | GET | `/sessions/{id}/timeline` | `{session_id, started_at, ended_at, segments:[{start, end, label, confidence}], anomalies:[{id, timestamp, severity, level, flags}]}`. Segments are run-length merged from activity_logs |
 | GET | `/sessions/{id}/report` | `SessionSummary` (404 while active, unless `?live=true`, which computes on the fly) |
-| GET | `/sessions/{id}/preview.mjpg?token=` | MJPEG stream with an overlay drawn server-side (webcam/rtsp/file sources only) |
+| GET | `/sessions/{id}/preview.mjpg?token=&fps=` | MJPEG stream with an overlay drawn server-side (webcam/rtsp/file sources only). W3: optional `fps` (0.5–30, else 422) lowers the rate for grid tiles; capped at the session's `target_fps` |
+| GET | `/sessions/{id}/profile` | W3: the `RuleProfile` exactly as the session ran with it (snapshot taken at create). 404 `no_snapshot` for older sessions |
+| GET | `/sessions/{id}/people` | W3: `PeopleOut` (below). Empty lists when tracking was off |
+| GET | `/sessions/{id}/phone-episodes` | W3: filter `person_id` (≥1) → paginated `PhoneEpisodeOut`, ordered by `started_at` |
 
-`SessionSummary = {session_id, total_duration_s, activity_breakdown: {label: fraction}, activity_seconds: {label: seconds}, anomaly_count, anomaly_count_by_level: {low, medium, high}, max_severity, avg_severity, focus_score (0–100), top_flags:[{flag, count}], generated_at}`
+`SessionSummary = {session_id, total_duration_s, activity_breakdown: {label: fraction}, activity_seconds: {label: seconds}, anomaly_count, anomaly_count_by_level: {low, medium, high}, max_severity, avg_severity, focus_score (0–100), top_flags:[{flag, count}], people_count, phone_seconds, phone_episode_count, generated_at}` (the three people fields are W3; 0 when tracking was off)
+
+### People and phone episodes (W3)
+
+```jsonc
+// PeopleOut
+{"session_id": "uuid",
+ "people": [{"person_id": 1, "label": "P1", "seat": 1, "is_primary": true,
+             "first_seen": "...", "last_seen": "...",          // last_seen = session end (or now) if still visible
+             "present_s": 80.0, "away_s": 10.0, "absent_s": 10.0, "departures": 1,
+             "phone_s": 40.0, "phone_episodes": 2}],
+ "intervals": [{"person_id": 1, "state": "present"|"away"|"absent", "start": "...", "end": "..."}]}
+// PhoneEpisodeOut
+{"id": "uuid", "session_id": "uuid", "person_id": 1, "started_at": "...", "ended_at": null,
+ "duration_s": 10.0, "interaction": "calling"|"texting"|"browsing"|"holding",
+ "interaction_seconds": {"texting": 8.0, "holding": 2.0}}
+```
+
+* `person_id` is session-scoped (1, 2, …), never a real-world identity. Appearance embeddings stay in memory; no face recognition.
+* Presence is the run-length of each `person` event's `state` (the state *after* the event). A person's last interval closes at the session end (or now while active). Time before a person's first event isn't attributed to them. Intervals are sorted by `(start, person_id)`.
+* `present` = visible and in their seat; `away` = visible but out of seat / turned away; `absent` = not visible.
+* Phone time: ended episodes count `duration_s`; an open episode runs to the session end (or now).
 
 focus_score = 100 × seconds(focused_work + reading + writing) / seconds(all labels except absent). It is 0 if the subject was absent the whole time.
 
@@ -121,9 +150,9 @@ focus_score = 100 × seconds(focused_work + reading + writing) / seconds(all lab
 
 ## Webhooks (admin)
 
-`POST /webhooks {url, event_types: ["anomaly"|"activity"|"session"], min_level?: "low"|"medium"|"high"}` → 201 `{id, url, event_types, min_level, is_active, created_at, secret}` (**secret shown only once**) · `GET /webhooks` · `PATCH /webhooks/{id} {is_active?, event_types?, min_level?}` · `DELETE /webhooks/{id}` · `POST /webhooks/{id}/test` → `{delivered: bool, status_code, latency_ms, error}`
+`POST /webhooks {url, event_types: ["anomaly"|"activity"|"session"|"person"|"phone_episode"], min_level?: "low"|"medium"|"high"}` → 201 `{id, url, event_types, min_level, is_active, created_at, secret}` (**secret shown only once**) · `GET /webhooks` · `PATCH /webhooks/{id} {is_active?, event_types?, min_level?}` · `DELETE /webhooks/{id}` · `POST /webhooks/{id}/test` → `{delivered: bool, status_code, latency_ms, error}`
 
-Delivery: `POST url` with the JSON body = the event (same as WS) + `{"delivery_id"}`. Headers: `X-VisionGuard-Event: anomaly`, `X-VisionGuard-Signature: sha256=<hex HMAC of raw body with secret>`, `X-VisionGuard-Timestamp`. Retries 3× with exponential backoff on 5xx/timeouts. Private/loopback targets are rejected unless `WEBHOOK_ALLOW_PRIVATE_TARGETS=true`.
+Delivery: `POST url` with the JSON body = the event (same as WS) + `{"delivery_id"}`. Headers: `X-VisionGuard-Event: anomaly`, `X-VisionGuard-Signature: sha256=<hex HMAC of raw body with secret>`, `X-VisionGuard-Timestamp`. `min_level` only filters `anomaly`; `activity` is delivered on label changes only; `person` and `phone_episode` are change-only already and always delivered. Retries 3× with exponential backoff on 5xx/timeouts. Private/loopback targets are rejected unless `WEBHOOK_ALLOW_PRIVATE_TARGETS=true`.
 
 ## Health
 
@@ -143,7 +172,16 @@ Server → client JSON messages (exact models: `backend/core/events.py`). Every 
  "severity":0.41,"level":"low"}
 {"type":"status","state":"calibrating","fps":4.9,"latency_ms_p50":61.0,"latency_ms_p95":118.0,"baseline_progress":0.45,"frames_processed":140,"frames_dropped":0,"message":null}
 {"type":"session","event":"started"|"ended","status":"active"|"completed"|"error","total_frames":0,"message":null}
+// W3, only when PEOPLE_TRACKING_ENABLED (default on)
+{"type":"person","person_id":2,"event":"appeared"|"state_changed"|"left"|"returned"|"seat_changed"|"subject_mismatch",
+ "state":"present"|"away"|"absent","seat":1,"previous_seat":null,"absent_s":null,"is_primary":false,"frame_number":410}
+{"type":"phone_episode","episode_id":"uuid","person_id":1,"event":"started"|"ended","started_at":"...","ended_at":null,
+ "duration_s":0.0,"interaction":"holding","interaction_seconds":{"holding":0.0},"frame_number":420}
 ```
+
+* `person`: `state` is the presence after the event. `appeared` = first sighting of a new id; `state_changed` = present ↔ away while visible; `left` (state absent) / `returned` (`absent_s` = time gone); `seat_changed` (`previous_seat` null on first assignment); `subject_mismatch` = someone other than the enrolled subject holds the primary seat (`person_id` is the occupant). No `left` is emitted for people still visible when the session stops.
+* `phone_episode`: sent on start and end of one person's continuous phone use; `ended` carries the same `episode_id`, the final `duration_s` (frame timestamps) and per-type `interaction_seconds`. Stored by upsert on `episode_id`.
+* Overlay `persons[]` gain optional `person_id`, `seat`, `state`, `phone` (null when tracking is off). New rule signals: `subject_mismatch` (bool), `phone_interaction` (string: `none`/`calling`/`texting`/`browsing`/`holding`).
 
 * On connect the server immediately sends the latest `status` and the latest `activity` (if any).
 * Client → server: `{"type":"ping"}` → `{"type":"pong"}`. Server closes with code 4401 (bad token), 4403 (forbidden), 4404 (no session).

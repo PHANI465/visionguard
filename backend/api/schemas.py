@@ -10,7 +10,8 @@ from uuid import UUID
 from email_validator import EmailNotValidError, validate_email
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from backend.core.types import SourceType
+from backend.core.events import PipelineState, WebhookEventType
+from backend.core.types import ActivityLabel, PhoneInteraction, PresenceState, SeverityLevel, SourceType
 
 Role = Literal["admin", "monitor", "viewer"]
 LevelName = Literal["low", "medium", "high"]
@@ -118,7 +119,21 @@ class SessionSummaryOut(BaseModel):
     avg_severity: float
     focus_score: float | None
     top_flags: list[dict[str, Any]]
+    people_count: int = 0  # distinct tracked people (0 when tracking was off)
+    phone_seconds: float = 0.0  # summed over everyone's phone episodes
+    phone_episode_count: int = 0
     generated_at: datetime
+
+
+class SessionLive(BaseModel):
+    """Live pipeline state of an active session served by this API process (proctor ranking)."""
+
+    state: PipelineState
+    level: SeverityLevel
+    severity: float = Field(ge=0.0, le=1.0)
+    activity: ActivityLabel | None
+    people: int
+    fps: float
 
 
 class SessionCreateIn(BaseModel):
@@ -162,6 +177,7 @@ class SessionOut(BaseModel):
     focus_score: float | None
     anomaly_count: int
     max_severity: float
+    live: SessionLive | None = None  # null unless the session is running in this API process
     summary: SessionSummaryOut | None
 
 
@@ -186,6 +202,48 @@ class TimelineOut(BaseModel):
     ended_at: datetime | None
     segments: list[TimelineSegment]
     anomalies: list[TimelineAnomaly]
+
+
+# --------------------------------------------------------------------------- people (W3)
+
+
+class PersonSummaryOut(BaseModel):
+    person_id: int
+    label: str  # "P1", "P2", ...
+    seat: int | None
+    is_primary: bool  # primary at the person's latest event
+    first_seen: datetime | None
+    last_seen: datetime | None  # session end / now if still visible
+    present_s: float
+    away_s: float
+    absent_s: float
+    departures: int
+    phone_s: float
+    phone_episodes: int
+
+
+class PresenceIntervalOut(BaseModel):
+    person_id: int
+    state: PresenceState
+    start: datetime
+    end: datetime
+
+
+class PeopleOut(BaseModel):
+    session_id: UUID
+    people: list[PersonSummaryOut]
+    intervals: list[PresenceIntervalOut]
+
+
+class PhoneEpisodeOut(BaseModel):
+    id: UUID
+    session_id: UUID
+    person_id: int
+    started_at: datetime
+    ended_at: datetime | None  # null while the episode is open
+    duration_s: float
+    interaction: PhoneInteraction
+    interaction_seconds: dict[PhoneInteraction, float]
 
 
 # --------------------------------------------------------------------------- uploads / events
@@ -306,13 +364,13 @@ class SignalsOut(BaseModel):
 
 class WebhookCreateIn(BaseModel):
     url: str = Field(max_length=500, pattern=r"^https?://")
-    event_types: list[Literal["anomaly", "activity", "session"]] = Field(min_length=1)
+    event_types: list[WebhookEventType] = Field(min_length=1)
     min_level: LevelName = "low"
 
 
 class WebhookPatchIn(BaseModel):
     is_active: bool | None = None
-    event_types: list[Literal["anomaly", "activity", "session"]] | None = Field(default=None, min_length=1)
+    event_types: list[WebhookEventType] | None = Field(default=None, min_length=1)
     min_level: LevelName | None = None
 
 

@@ -80,6 +80,9 @@ class Session(Base):
     notes: Mapped[str | None] = mapped_column(Text)
     error_message: Mapped[str | None] = mapped_column(Text)
     metadata_: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, default=dict)
+    # The full RuleProfile JSON the session ran with (W3): later edits to the profile
+    # don't change what a past session's events mean. NULL for sessions before 0002.
+    profile_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
     summary: Mapped[SessionSummary | None] = relationship(
         back_populates="session", uselist=False, lazy="raise", passive_deletes=True
@@ -135,9 +138,47 @@ class SessionSummary(Base):
     avg_severity: Mapped[float] = mapped_column(Float, default=0.0)
     focus_score: Mapped[float | None] = mapped_column(Float)
     top_flags: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    people_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    phone_seconds: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    phone_episode_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     generated_at: Mapped[datetime] = _now()
 
     session: Mapped[Session] = relationship(back_populates="summary", lazy="raise")
+
+
+class PersonEventRow(Base):
+    """backend.core.events.PersonEvent. Presence intervals are derived from these rows."""
+
+    __tablename__ = "person_events"
+    __table_args__ = (Index("idx_person_events_session_person_time", "session_id", "person_id", "timestamp"),)
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    session_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sessions.id", ondelete="CASCADE"))
+    person_id: Mapped[int] = mapped_column(Integer)
+    event: Mapped[str] = mapped_column(String(20))
+    state: Mapped[str] = mapped_column(String(10))
+    seat: Mapped[int | None] = mapped_column(Integer)
+    previous_seat: Mapped[int | None] = mapped_column(Integer)
+    absent_s: Mapped[float | None] = mapped_column(Float)
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    frame_number: Mapped[int | None] = mapped_column(Integer)
+
+
+class PhoneEpisodeRow(Base):
+    """backend.core.events.PhoneEpisodeEvent, upserted by episode_id ("started", then "ended")."""
+
+    __tablename__ = "phone_episodes"
+    __table_args__ = (Index("idx_phone_episodes_session_start", "session_id", "started_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)  # = episode_id
+    session_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sessions.id", ondelete="CASCADE"))
+    person_id: Mapped[int] = mapped_column(Integer)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_s: Mapped[float] = mapped_column(Float, default=0.0)
+    interaction: Mapped[str] = mapped_column(String(10))
+    interaction_seconds: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
 
 
 class RulesProfileRow(Base):

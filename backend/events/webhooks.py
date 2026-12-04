@@ -21,7 +21,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.config import Settings
-from backend.core.events import ActivityEvent, AnomalyEvent, SessionLifecycleEvent, VGEvent
+from backend.core.events import (
+    WEBHOOK_EVENT_TYPES,
+    ActivityEvent,
+    AnomalyEvent,
+    PersonEvent,
+    PhoneEpisodeEvent,
+    SessionLifecycleEvent,
+    VGEvent,
+)
 from backend.db.models import Webhook
 
 log = structlog.get_logger()
@@ -120,10 +128,11 @@ class WebhookDispatcher:
             return LEVEL_RANK[event.level.value] >= LEVEL_RANK.get(hook.min_level, 1)
         if isinstance(event, ActivityEvent):
             return event.changed  # only label changes, not every 1 Hz classification
-        return isinstance(event, SessionLifecycleEvent)
+        # person / phone_episode events are already change-only; session = lifecycle
+        return isinstance(event, SessionLifecycleEvent | PersonEvent | PhoneEpisodeEvent)
 
     async def __call__(self, event: VGEvent) -> None:
-        if event.type not in ("anomaly", "activity", "session"):
+        if event.type not in WEBHOOK_EVENT_TYPES:
             return
         for hook in await self._hooks():
             if self.matches(hook, event):

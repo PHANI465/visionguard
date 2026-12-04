@@ -13,11 +13,13 @@ from backend.core.events import (
     ActivityEvent,
     AnomalyEvent,
     OverlayEvent,
+    PersonEvent,
+    PhoneEpisodeEvent,
     SessionLifecycleEvent,
     StatusEvent,
     VGEvent,
 )
-from backend.core.types import ActivityLabel, BBox, SeverityLevel
+from backend.core.types import ActivityLabel, BBox, PhoneInteraction, PresenceState, SeverityLevel
 from backend.db.queries import focus_score, fractions
 from backend.events.bus import EventBus
 from backend.events.snapshots import FileSnapshotStore, blur_regions
@@ -216,6 +218,20 @@ def test_webhook_matching() -> None:
     assert not WebhookDispatcher.matches(
         hook, SessionLifecycleEvent(session_id=SID, event="ended", status="completed")
     )
+    people = Webhook(event_types=["person", "phone_episode"], min_level="high")
+    left = PersonEvent(session_id=SID, person_id=1, event="left", state=PresenceState.ABSENT, frame_number=9)
+    episode = PhoneEpisodeEvent(
+        session_id=SID,
+        person_id=1,
+        event="started",
+        started_at=left.timestamp,
+        interaction=PhoneInteraction.HOLDING,
+        frame_number=9,
+    )
+    assert WebhookDispatcher.matches(people, left)  # min_level only applies to anomalies
+    assert WebhookDispatcher.matches(people, episode)
+    assert not WebhookDispatcher.matches(people, anomaly.model_copy(update={"level": SeverityLevel.HIGH}))
+    assert not WebhookDispatcher.matches(hook, left)
 
 
 def test_focus_score_and_fractions() -> None:

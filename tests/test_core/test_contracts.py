@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import numpy as np
@@ -9,9 +10,13 @@ from pydantic import ValidationError
 
 from backend.core.events import (
     VG_EVENT_ADAPTER,
+    WEBHOOK_EVENT_TYPES,
     ActivityEvent,
     AnomalyEvent,
     OverlayEvent,
+    OverlayPerson,
+    PersonEvent,
+    PhoneEpisodeEvent,
     StatusEvent,
 )
 from backend.core.features import (
@@ -23,7 +28,15 @@ from backend.core.features import (
 )
 from backend.core.rules import Rule, RuleProfile, Thresholds
 from backend.core.testing import fused_stream, make_fused
-from backend.core.types import ActivityLabel, BBox, SeverityLevel, Signals
+from backend.core.types import (
+    ActivityLabel,
+    BBox,
+    PhoneInteraction,
+    PresenceState,
+    SeverityLevel,
+    Signals,
+    TrackedPerson,
+)
 
 
 def test_feature_schema_layout() -> None:
@@ -112,3 +125,70 @@ def test_event_wire_format_roundtrip() -> None:
     ):
         parsed = VG_EVENT_ADAPTER.validate_json(json.dumps(ev.model_dump(mode="json")))
         assert type(parsed) is type(ev)
+
+
+def test_w3_people_and_phone_episode_events() -> None:
+    sid = uuid4()
+    person = PersonEvent(
+        session_id=sid,
+        person_id=2,
+        event="returned",
+        state=PresenceState.PRESENT,
+        seat=1,
+        absent_s=12.5,
+        frame_number=40,
+    )
+    wire = person.model_dump(mode="json")
+    assert (wire["type"], wire["event"], wire["state"], wire["is_primary"]) == (
+        "person",
+        "returned",
+        "present",
+        False,
+    )
+    started = datetime(2026, 1, 5, 9, 0, tzinfo=UTC)
+    episode = PhoneEpisodeEvent(
+        session_id=sid,
+        person_id=2,
+        event="ended",
+        started_at=started,
+        ended_at=started + timedelta(seconds=9),
+        duration_s=9.0,
+        interaction=PhoneInteraction.TEXTING,
+        interaction_seconds={PhoneInteraction.TEXTING: 7.0, PhoneInteraction.HOLDING: 2.0},
+        frame_number=90,
+    )
+    ep_wire = episode.model_dump(mode="json")
+    assert ep_wire["interaction_seconds"] == {"texting": 7.0, "holding": 2.0}
+    overlay = OverlayEvent(
+        session_id=sid,
+        sequence=3,
+        width=640,
+        height=360,
+        persons=[
+            OverlayPerson(
+                keypoints=[],
+                bbox=(0.1, 0.1, 0.4, 0.9),
+                person_id=2,
+                seat=1,
+                state=PresenceState.AWAY,
+                phone=PhoneInteraction.CALLING,
+            )
+        ],
+    )
+    for ev in (person, episode, overlay):
+        parsed = VG_EVENT_ADAPTER.validate_json(json.dumps(ev.model_dump(mode="json")))
+        assert parsed == ev
+    with pytest.raises(ValidationError):
+        PersonEvent(session_id=sid, person_id=0, event="appeared", state="present", frame_number=1)
+    with pytest.raises(ValidationError):
+        PersonEvent(session_id=sid, person_id=1, event="vanished", state="present", frame_number=1)
+    assert {"person", "phone_episode"} <= set(WEBHOOK_EVENT_TYPES)
+    assert "overlay" not in WEBHOOK_EVENT_TYPES
+
+
+def test_w3_tracked_person_defaults() -> None:
+    person = TrackedPerson(person_id=1, bbox=BBox(0, 0, 1, 1), state=PresenceState.PRESENT)
+    assert (person.track_id, person.seat, person.is_primary, person.phone) == (None, None, False, None)
+    fused = make_fused()
+    assert fused.people == []
+    assert (fused.signals.subject_mismatch, fused.signals.phone_interaction) == (False, "none")

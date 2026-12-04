@@ -12,11 +12,20 @@ import structlog
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import insert
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from backend.core.events import ActivityEvent, AnomalyEvent, SessionLifecycleEvent, StatusEvent, VGEvent
+from backend.core.events import (
+    ActivityEvent,
+    AnomalyEvent,
+    PersonEvent,
+    PhoneEpisodeEvent,
+    SessionLifecycleEvent,
+    StatusEvent,
+    VGEvent,
+)
 from backend.db import queries
-from backend.db.models import ActivityLog, AnomalyEventRow, Session
+from backend.db.models import ActivityLog, AnomalyEventRow, PersonEventRow, PhoneEpisodeRow, Session
 
 log = structlog.get_logger()
 
@@ -39,13 +48,44 @@ def snapshot_url(event: AnomalyEvent) -> str | None:
     return f"/api/v1/events/{event.event_id}/snapshot" if event.snapshot_path else None
 
 
+def _person_row(event: PersonEvent) -> dict[str, object]:
+    return {
+        "session_id": event.session_id,
+        "person_id": event.person_id,
+        "event": event.event,
+        "state": event.state.value,
+        "seat": event.seat,
+        "previous_seat": event.previous_seat,
+        "absent_s": event.absent_s,
+        "is_primary": event.is_primary,
+        "timestamp": event.timestamp,
+        "frame_number": event.frame_number,
+    }
+
+
+def _episode_row(event: PhoneEpisodeEvent) -> dict[str, object]:
+    return {
+        "id": event.episode_id,
+        "session_id": event.session_id,
+        "person_id": event.person_id,
+        "started_at": event.started_at,
+        "ended_at": event.ended_at,
+        "duration_s": event.duration_s,
+        "interaction": event.interaction.value,
+        "interaction_seconds": {k.value: round(v, 3) for k, v in event.interaction_seconds.items()},
+    }
+
+
 class DbWriter:
-    """Persists activity/anomaly rows in batches; finalizes sessions on their 'ended' event."""
+    """Persists activity/anomaly/person/phone-episode rows in batches; finalizes sessions on 'ended'."""
 
     def __init__(self, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
         self.sessionmaker = sessionmaker
         self._activity: list[dict[str, object]] = []
         self._anomaly: list[dict[str, object]] = []
+        self._people: list[dict[str, object]] = []
+        # latest state per episode_id: one upsert may not touch the same row twice
+        self._episodes: dict[object, dict[str, object]] = {}
         self._task: asyncio.Task[None] | None = None
         self._lock = asyncio.Lock()
 
@@ -97,24 +137,46 @@ class DbWriter:
                     "metadata": {"new_flags": event.new_flags},
                 }
             )
+        elif isinstance(event, PersonEvent):
+            self._people.append(_person_row(event))
+        elif isinstance(event, PhoneEpisodeEvent):
+            self._episodes[event.episode_id] = _episode_row(event)
         elif isinstance(event, SessionLifecycleEvent) and event.event == "ended":
             await self.flush()
             await self._finish(event)
             return
-        if len(self._activity) + len(self._anomaly) >= WriterLimits.batch_rows:
+        pending = len(self._activity) + len(self._anomaly) + len(self._people) + len(self._episodes)
+        if pending >= WriterLimits.batch_rows:
             await self.flush()
 
     async def flush(self) -> None:
         async with self._lock:
             activity, self._activity = self._activity, []
             anomaly, self._anomaly = self._anomaly, []
-            if not activity and not anomaly:
+            people, self._people = self._people, []
+            episodes, self._episodes = list(self._episodes.values()), {}
+            if not (activity or anomaly or people or episodes):
                 return
             async with self.sessionmaker() as db:
                 if activity:
                     await db.execute(insert(ActivityLog), activity)
                 if anomaly:
                     await db.execute(insert(AnomalyEventRow), anomaly)
+                if people:
+                    await db.execute(insert(PersonEventRow), people)
+                if episodes:
+                    stmt = pg_insert(PhoneEpisodeRow).values(episodes)
+                    await db.execute(
+                        stmt.on_conflict_do_update(
+                            index_elements=[PhoneEpisodeRow.id],
+                            set_={
+                                "ended_at": stmt.excluded.ended_at,
+                                "duration_s": stmt.excluded.duration_s,
+                                "interaction": stmt.excluded.interaction,
+                                "interaction_seconds": stmt.excluded.interaction_seconds,
+                            },
+                        )
+                    )
                 await db.commit()
 
     async def _finish(self, event: SessionLifecycleEvent) -> None:

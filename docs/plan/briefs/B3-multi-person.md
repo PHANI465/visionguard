@@ -40,7 +40,7 @@
    * (c) OSNet with ImageNet-only weights (torchreid, MIT).
 
    Pick the default on the tune split. Compute embeddings off the hot path: at track birth, on re-entry and every few seconds, in their own thread like the CLIP region stage. Total added p95 must be ≤ 10 ms.
-3. **Seats and presence.** A person who stays seated for `seat_settle_s` gets a seat: a zone around their median box. Presence is `present` (in own seat), `away` (visible, outside it) or `absent` (not visible), with hysteresis. Emit `PersonEvent`s for `appeared`, `left`, `returned` (with `away_s`) and `seat_changed`.
+3. **Seats and presence.** A person who stays seated for `seat_settle_s` gets a seat: a zone around their median box. Presence is `present` (in own seat), `away` (visible, outside it) or `absent` (not visible), with hysteresis. Emit `PersonEvent`s for `appeared`, `state_changed` (present ↔ away while visible), `left`, `returned` (with `absent_s`, the time gone) and `seat_changed`. Every event carries `state`, the person's presence *after* it; the API derives presence intervals from that field alone, so every presence change must produce an event.
 4. **Primary subject by identity.** The primary is the first person who settles into a seat (the enrolled subject). Activity, gaze, `Signals` and the face association all describe the same primary person. Today face association uses pose `persons[0]` in parallel with objects; keep the branches parallel, using the previous frame's identity the way the CLIP region stage uses the previous person box. If someone else holds the primary seat for `subject_confirm_s` while the subject is absent, that occupant becomes the primary and `Signals.subject_mismatch` is true; emit `PersonEvent(event="subject_mismatch")`. Define what happens when the subject is absent and only a passer-by is visible, and document it. It must not regress any B2 alert check.
 5. **Phone episodes and interaction type (FPI).**
    * Evidence per person:
@@ -57,7 +57,7 @@
    * Emit `PhoneEpisodeEvent` `started` and `ended`, with the dominant interaction and per-type seconds. `Signals.phone_interaction` carries the primary's current type (`"none"` otherwise).
 6. **Runner and overlay.**
    * The runner emits the new events with frame timestamps.
-   * At session end it closes open episodes and emits `left` for visible people **before** the `session ended` lifecycle event, so the summary includes them.
+   * At session end it emits `ended` for open phone episodes **before** the `session ended` lifecycle event, so the summary includes them. It does **not** emit `left` for people still visible: the API closes their open intervals at the session end (contract 2026-12-04).
    * `OverlayPerson` carries `person_id`, `seat`, `state` and `phone`. Box-only tracks send `keypoints: []`.
    * With `people_tracking_enabled=false` the pipeline behaves exactly as in B2.
 7. **Rules.** Add a `subject_changed` rule (`subject_mismatch == true`) to `exam_strict` and `security_strict`. Choose its duration and severity from the tune split and justify them. Propose `phone_interaction` rules for `workspace_balanced` and `self_track` (for example, long texting). The lead decides at merge. Profile tests cover every changed profile.

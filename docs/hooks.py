@@ -105,6 +105,15 @@ SIGNAL_DOCS: dict[str, str] = {
     ),
     "earbuds_visible": "Reserved for a custom class, like `cheat_sheet_visible`.",
     "unauthorized_device_visible": "Reserved for a custom class, like `cheat_sheet_visible`.",
+    "subject_mismatch": (
+        "Someone other than the person enrolled at calibration sits in the primary seat. Appearance-based "
+        "(clothing colour and body shape, kept in memory only), never face recognition. False when people "
+        "tracking is off."
+    ),
+    "phone_interaction": (
+        "How the primary person uses a phone: `calling`, `texting`, `browsing`, `holding`, or `none`. "
+        "Rules compare it with `eq`."
+    ),
 }
 
 ACTIVITY_DOCS: dict[str, str] = {
@@ -347,6 +356,11 @@ SETTING_DOCS: dict[str, str] = {
     "pose_model": "MediaPipe pose landmarker variant: `lite`, `full` or `heavy`.",
     "pose_max_persons": "Pose skeletons per frame.",
     "face_max_faces": "Face landmarker results per frame. Above 1 so a bystander is counted and blurred.",
+    "people_tracking_enabled": (
+        "Track every person with a session-scoped ID, seat and presence state, and emit `person` and "
+        "`phone_episode` events. Off gives the single-subject pipeline of earlier releases."
+    ),
+    "max_tracked_people": "Most people tracked at once per session; anyone beyond it is ignored.",
     "object_model": "Base name under `models_dir`. The default is the INT8 OpenVINO IR exported at 480 px.",
     "object_backend": "`auto` prefers OpenVINO, then ONNX, then PyTorch. Pin it to force one runtime.",
     "object_confidence": "Minimum detection confidence for a class to count as visible.",

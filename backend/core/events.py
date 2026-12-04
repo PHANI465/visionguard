@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from backend.core.types import ActivityLabel, SeverityLevel
+from backend.core.types import ActivityLabel, PhoneInteraction, PresenceState, SeverityLevel
 
 
 def utcnow() -> datetime:
@@ -61,10 +61,62 @@ class AnomalyEvent(_Event):
     snapshot_url: str | None = None  # filled by the API layer: /api/v1/events/{event_id}/snapshot
 
 
+PersonEventKind = Literal["appeared", "state_changed", "left", "returned", "seat_changed", "subject_mismatch"]
+
+
+class PersonEvent(_Event):
+    """A person's identity/presence change (W3). Persisted to person_events. WS + webhooks.
+
+    ``state`` is the person's presence *after* the event, so presence intervals are the
+    run-length of ``state`` per person. Open intervals close at the session's end; no
+    ``left`` is emitted for people still visible when the session stops.
+    * ``appeared``: first sighting of a new person_id (state present or away).
+    * ``state_changed``: present <-> away while visible.
+    * ``left``: no longer visible (state absent). ``returned``: re-identified after
+      ``left``; ``absent_s`` is how long they were gone.
+    * ``seat_changed``: seat assigned (``previous_seat`` None) or moved to another seat.
+    * ``subject_mismatch``: someone other than the enrolled subject holds the primary
+      seat (``person_id`` is that occupant).
+    """
+
+    type: Literal["person"] = "person"
+    person_id: int = Field(ge=1)
+    event: PersonEventKind
+    state: PresenceState
+    seat: int | None = None
+    previous_seat: int | None = None
+    absent_s: float | None = Field(default=None, ge=0.0)
+    is_primary: bool = False
+    frame_number: int
+
+
+class PhoneEpisodeEvent(_Event):
+    """Start/end of one person's continuous phone use (W3). Upserted into phone_episodes.
+
+    ``interaction`` is the dominant type so far; ``interaction_seconds`` breaks the
+    episode down per type. ``duration_s`` is measured on frame timestamps.
+    """
+
+    type: Literal["phone_episode"] = "phone_episode"
+    episode_id: UUID = Field(default_factory=uuid4)
+    person_id: int = Field(ge=1)
+    event: Literal["started", "ended"]
+    started_at: datetime
+    ended_at: datetime | None = None
+    duration_s: float = Field(default=0.0, ge=0.0)
+    interaction: PhoneInteraction
+    interaction_seconds: dict[PhoneInteraction, float] = Field(default_factory=dict)
+    frame_number: int
+
+
 class OverlayPerson(BaseModel):
     track_id: int | None = None
-    keypoints: list[tuple[float, float, float]]  # 33 × (x, y, visibility), normalized
+    keypoints: list[tuple[float, float, float]]  # 33 × (x, y, visibility), normalized; [] for box-only people
     bbox: tuple[float, float, float, float] | None = None
+    person_id: int | None = None  # W3: session-scoped identity (None when tracking is off)
+    seat: int | None = None
+    state: PresenceState | None = None
+    phone: PhoneInteraction | None = None
 
 
 class OverlayFace(BaseModel):
@@ -124,10 +176,17 @@ class SessionLifecycleEvent(_Event):
 
 
 VGEvent = Annotated[
-    ActivityEvent | AnomalyEvent | OverlayEvent | StatusEvent | SessionLifecycleEvent,
+    ActivityEvent
+    | AnomalyEvent
+    | OverlayEvent
+    | StatusEvent
+    | SessionLifecycleEvent
+    | PersonEvent
+    | PhoneEpisodeEvent,
     Field(discriminator="type"),
 ]
 VG_EVENT_ADAPTER: TypeAdapter[VGEvent] = TypeAdapter(VGEvent)
 
 # Event types a webhook may subscribe to (webhooks.event_types).
-WEBHOOK_EVENT_TYPES: frozenset[str] = frozenset({"anomaly", "activity", "session"})
+WEBHOOK_EVENT_TYPES: frozenset[str] = frozenset({"anomaly", "activity", "session", "person", "phone_episode"})
+WebhookEventType = Literal["anomaly", "activity", "session", "person", "phone_episode"]

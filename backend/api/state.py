@@ -12,8 +12,21 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from backend.config import Settings
 from backend.core.protocols import BrowserFrameSource, SnapshotStore
 from backend.core.rules import RuleProfile
-from backend.core.types import ImageArray, SourceType
+from backend.core.types import ActivityPrediction, AnomalyResult, FusedFeatures, ImageArray, SourceType
 from backend.events.bus import EventBus
+
+
+class LiveStats(Protocol):
+    """backend.pipeline.runner.RunnerStats (read-only view)."""
+
+    @property
+    def fps(self) -> float: ...
+
+    @property
+    def last_activity(self) -> ActivityPrediction | None: ...
+
+    @property
+    def last_anomaly(self) -> AnomalyResult | None: ...
 
 
 class LiveSession(Protocol):
@@ -23,7 +36,10 @@ class LiveSession(Protocol):
 
     def is_alive(self) -> bool: ...
 
-    def latest_frame(self) -> tuple[ImageArray, object] | None: ...
+    def latest_frame(self) -> tuple[ImageArray, FusedFeatures] | None: ...
+
+    @property
+    def stats(self) -> LiveStats: ...
 
 
 class SessionManager(Protocol):

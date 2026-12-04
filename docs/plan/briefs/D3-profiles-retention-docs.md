@@ -13,13 +13,13 @@ One commit, `feat(core): W3 people and phone-episode contracts`:
   * `Signals.subject_mismatch: bool = False` and `Signals.phone_interaction: str = "none"`.
   * The feature vector is unchanged (no schema bump, the GRU is untouched).
 * **`backend/core/events.py`**:
-  * `PersonEvent` (`type="person"`, `person_id`, `event: appeared|left|returned|seat_changed|subject_mismatch`, `seat`, `previous_seat`, `away_s`, `is_primary`, `frame_number`).
+  * `PersonEvent` (`type="person"`, `person_id`, `event: appeared|state_changed|left|returned|seat_changed|subject_mismatch`, `state` (presence after the event), `seat`, `previous_seat`, `absent_s`, `is_primary`, `frame_number`). No `left` at session end; open intervals close at the session end.
   * `PhoneEpisodeEvent` (`type="phone_episode"`, `episode_id`, `person_id`, `event: started|ended`, `started_at`, `ended_at`, `duration_s`, `interaction`, `interaction_seconds`, `frame_number`).
   * `OverlayPerson` gains `person_id`, `seat`, `state` and `phone`; `keypoints` may be `[]`.
   * Add both new events to `VGEvent` and to `WEBHOOK_EVENT_TYPES`.
-* **`backend/config.py`**: `people_tracking_enabled: bool = True`, `max_tracked_people: int = 6`, and `retention_scheduler: Literal["in_process", "celery", "off"] = "in_process"`. The prod compose sets `celery`.
+* **`backend/config.py`**: `people_tracking_enabled: bool = True`, `max_tracked_people: int = 6`. (`retention_scheduler` lands in Part 3 with its implementation, so no setting is inert.)
 * **DB migration 0002**:
-  * `person_events` (session FK cascade, person_id, event, seat, previous_seat, away_s, is_primary, timestamp, frame_number; index (session_id, person_id, timestamp));
+  * `person_events` (session FK cascade, person_id, event, state, seat, previous_seat, absent_s, is_primary, timestamp, frame_number; index (session_id, person_id, timestamp));
   * `phone_episodes` (id = episode_id, session FK cascade, person_id, started_at, ended_at, duration_s, interaction, interaction_seconds JSONB; upserted on `ended`);
   * `sessions.profile_snapshot JSONB`.
   * `DbWriter` persists both events.
@@ -28,7 +28,7 @@ One commit, `feat(core): W3 people and phone-episode contracts`:
   * `GET /sessions/{id}/phone-episodes` (paginated, filter `person_id`).
   * `SessionSummary` gains `people_count`, `phone_seconds` and `phone_episode_count`.
   * `Session.live: {state, level, severity, activity, people, fps} | null` from the manager's runner stats (active sessions in this API process; null otherwise).
-  * `preview.mjpg?fps=` (1..target_fps).
+  * `preview.mjpg?fps=` (0.5–30, capped at target_fps).
   * `GET /sessions/{id}/profile` returns the snapshot.
   * Old sessions return empty people/episodes, not 404.
 * **`02-CONTRACTS.md`**: a "People and phone episodes" section, the new WS messages, `Session.live`, preview fps and the profile snapshot.
@@ -44,7 +44,7 @@ Then hand out B3 and C3 and update `MEMORY.md`.
 
 ## Part 3: retention that actually runs
 Today only Celery beat triggers `purge_expired`, and native dev runs uvicorn alone, so **dev never purges**.
-1. **In-process scheduler** (`retention_scheduler="in_process"`): a lifespan task runs the purge daily at `Schedule.retention_hour_utc`, and once at startup if the last purge is more than 24 h old. A Redis lock (`SET NX EX`) guarantees one run per day across processes and alongside beat.
+1. **In-process scheduler**: add `retention_scheduler: Literal["in_process", "celery", "off"] = "in_process"` to `Settings` (the prod compose sets `celery`). With `in_process`, a lifespan task runs the purge daily at `Schedule.retention_hour_utc`, and once at startup if the last purge is more than 24 h old. A Redis lock (`SET NX EX`) guarantees one run per day across processes and alongside beat.
 2. **Purge status and dry-run:**
    * `GET /config/retention` gains `last_purge_at` and `last_purged_sessions` (read-only, stored in `app_settings`).
    * `POST /config/retention/purge?dry_run=true` (admin) returns what would be deleted (sessions, uploads, snapshot bytes).

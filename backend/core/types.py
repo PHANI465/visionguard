@@ -268,6 +268,11 @@ class Signals:
     second_screen_visible: bool = False
     earbuds_visible: bool = False
     unauthorized_device_visible: bool = False
+    # W3 people tracking. subject_mismatch: the person in the primary seat is not the
+    # session's enrolled subject (re-ID). phone_interaction: the primary's current
+    # PhoneInteraction value, or "none".
+    subject_mismatch: bool = False
+    phone_interaction: str = "none"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -275,6 +280,43 @@ class Signals:
     @classmethod
     def field_names(cls) -> frozenset[str]:
         return frozenset(cls.__dataclass_fields__)
+
+
+# --------------------------------------------------------------------------- people (W3)
+
+
+class PresenceState(StrEnum):
+    PRESENT = "present"  # visible, in their own seat
+    AWAY = "away"  # visible, outside their own seat (or no seat assigned yet)
+    ABSENT = "absent"  # not visible
+
+
+class PhoneInteraction(StrEnum):
+    """Face-phone interaction type (FPI) of one person's current phone use."""
+
+    CALLING = "calling"  # phone at the ear / side of the face
+    TEXTING = "texting"  # phone in hand below the chin, head pitched down
+    BROWSING = "browsing"  # phone raised toward the face, face turned to it
+    HOLDING = "holding"  # phone associated with the person, none of the above
+
+
+@dataclass(slots=True)
+class TrackedPerson:
+    """One person visible in this frame, with a session-scoped identity.
+
+    ``person_id`` is 1-based and stable across occlusion and leaving/re-entering the
+    frame (re-ID). Absent people are not listed here; they appear only in
+    ``PersonEvent``s. Appearance embeddings never live on this type.
+    """
+
+    person_id: int
+    bbox: BBox
+    state: PresenceState  # PRESENT or AWAY (visible people only)
+    track_id: int | None = None  # raw tracker id this frame
+    seat: int | None = None  # 1-based seat index, None until assigned
+    is_primary: bool = False  # activity, gaze and Signals describe this person
+    pose_index: int | None = None  # index into PoseResult.persons; None for box-only tracks
+    phone: PhoneInteraction | None = None  # current interaction; None without a phone
 
 
 @dataclass(slots=True)
@@ -289,6 +331,7 @@ class FusedFeatures:
     objects: ObjectsResult
     frame_size: tuple[int, int]  # (width, height) of the source frame
     latency_ms: dict[str, float] = field(default_factory=dict)  # per stage, e.g. {"pose": 21.3}
+    people: list[TrackedPerson] = field(default_factory=list)  # empty when tracking is disabled
 
 
 # --------------------------------------------------------------------------- activity
