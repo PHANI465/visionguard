@@ -11,6 +11,12 @@ afterEach(() => {
 });
 afterAll(() => server.close());
 
+globalThis.ResizeObserver = class {
+  observe() { return undefined; }
+  unobserve() { return undefined; }
+  disconnect() { return undefined; }
+} as never;
+
 // jsdom lacks canvas contexts and media devices; individual tests stub what they need.
 HTMLCanvasElement.prototype.getContext = (() => null) as never;
 if (!window.matchMedia) {

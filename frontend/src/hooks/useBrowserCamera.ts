@@ -26,7 +26,7 @@ export function useBrowserCamera({ ingestUrl, targetFps = 5, enabled = false }: 
   const wsRef = useRef<WebSocket | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const fpsRef = useRef(targetFps);
-  const restartTimerRef = useRef(() => undefined);
+  const restartTimerRef = useRef<() => void>(() => undefined);
   const [state, setState] = useState<CameraState>("idle");
   const [error, setError] = useState<string | null>(null);
 

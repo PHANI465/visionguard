@@ -9,7 +9,7 @@ type RetryConfig = InternalAxiosRequestConfig & { _retry?: boolean };
 let refreshPromise: Promise<string> | null = null;
 
 /** Single-flight refresh: concurrent 401s share one /auth/refresh call. */
-export function refreshAccessToken(client: AxiosInstance): Promise<string> {
+export function refreshAccessToken(): Promise<string> {
   if (refreshPromise) return refreshPromise;
   refreshPromise = (async () => {
     const { refreshToken } = useAuthStore.getState();
@@ -39,7 +39,7 @@ export function createClient(): AxiosInstance {
       if (error.response?.status === 401 && original && !original._retry) {
         original._retry = true;
         try {
-          const token = await refreshAccessToken(client);
+          const token = await refreshAccessToken();
           original.headers.Authorization = `Bearer ${token}`;
           return client(original);
         } catch {

@@ -139,7 +139,8 @@ export default function SessionDetail() {
     if (!session.data) return 0;
     const tl = timeline.data;
     if (tl?.segments.length) return tl.segments[tl.segments.length - 1]!.end;
-    return session.data.duration_s ?? 0;
+    const end = session.data.ended_at ? new Date(session.data.ended_at).getTime() : Date.now();
+    return Math.max(0, (end - new Date(session.data.started_at).getTime()) / 1000);
   }, [session.data, timeline.data]);
 
   if (session.isLoading) return <Loading label="Loading session" />;
@@ -173,10 +174,10 @@ export default function SessionDetail() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Duration" value={fmtDuration(summary?.total_duration_s ?? s.duration_s ?? 0)} />
-        <Stat label="Focus" value={`${Math.round(summary?.focus_score ?? s.focus_score ?? 0)}%`} />
-        <Stat label="Anomalies" value={summary?.anomaly_count ?? s.anomaly_count ?? 0} />
-        <Stat label="Max severity" value={`${Math.round((summary?.max_severity ?? s.max_severity ?? 0) * 100)} / 100`} />
+        <Stat label="Duration" value={fmtDuration(summary?.total_duration_s ?? durationS)} />
+        <Stat label="Focus" value={`${Math.round(summary?.focus_score ?? 0)}%`} />
+        <Stat label="Anomalies" value={summary?.anomaly_count ?? events.data?.total ?? 0} />
+        <Stat label="Max severity" value={`${Math.round((summary?.max_severity ?? 0) * 100)} / 100`} />
       </div>
 
       {s.source_type === "file" && (
