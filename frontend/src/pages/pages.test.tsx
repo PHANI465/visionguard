@@ -13,6 +13,7 @@ import Monitor from "./Monitor";
 import SessionDetail from "./SessionDetail";
 import Sessions from "./Sessions";
 import Settings from "./Settings";
+import { defaultProfile } from "../mocks/data";
 
 beforeEach(() => {
   FakeWebSocket.instances = [];
@@ -148,6 +149,30 @@ describe("Settings", () => {
     expect(await screen.findByLabelText("Webhook URL")).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Camera defaults" }));
     expect(screen.getByLabelText("Default target FPS")).toBeInTheDocument();
+  });
+  it("imports exam_strict JSON as a new profile", async () => {
+    setTestUser("admin");
+    const user = userEvent.setup();
+    renderApp(<Settings />, "/settings");
+    await screen.findByLabelText("Profile");
+    const imported = defaultProfile("exam_strict_roundtrip");
+    const file = new File([JSON.stringify(imported)], "exam_strict_roundtrip.json", { type: "application/json" });
+    const input = document.getElementById("rules-import-file") as HTMLInputElement;
+    await user.upload(input, file);
+    await waitFor(() => {
+      expect(screen.getByRole("option", { name: /exam_strict_roundtrip/ })).toBeInTheDocument();
+    });
+  });
+  it("shows server 422 inline when importing a duplicate profile name", async () => {
+    setTestUser("admin");
+    const user = userEvent.setup();
+    renderApp(<Settings />, "/settings");
+    await screen.findByLabelText("Profile");
+    const dup = defaultProfile("exam_strict");
+    const file = new File([JSON.stringify(dup)], "dup.json", { type: "application/json" });
+    const input = document.getElementById("rules-import-file") as HTMLInputElement;
+    await user.upload(input, file);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/name: Profile name already exists/);
   });
   it("non-admin only sees camera defaults", async () => {
     setTestUser("viewer");

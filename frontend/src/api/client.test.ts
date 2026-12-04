@@ -1,7 +1,7 @@
 import { AxiosError } from "axios";
 import { describe, expect, it } from "vitest";
 import { useAuthStore } from "../store/auth";
-import { errorCode, errorMessage, refreshAccessToken } from "./client";
+import { errorCode, errorMessage, refreshAccessToken, validationMessages } from "./client";
 
 function envelope(status: number, detail: string, code: string, headers: Record<string, string> = {}) {
   const err = new AxiosError("request failed");
@@ -37,6 +37,26 @@ describe("auth API + refresh", () => {
     // The axios client retries a 401 once with the refreshed token.
     const me = await authApi.me();
     expect(me.username).toBe("admin");
+  });
+  it("formats FastAPI validation detail arrays", () => {
+    const err = new AxiosError("bad");
+    err.response = {
+      status: 422,
+      data: {
+        detail: [
+          { loc: ["body", "name"], msg: "Profile name already exists", type: "value_error" },
+          { loc: ["body", "rules", 0, "severity"], msg: "out of range", type: "value_error" },
+        ],
+      },
+      headers: {},
+      statusText: "",
+      config: {} as never,
+    };
+    expect(validationMessages(err)).toEqual([
+      "name: Profile name already exists",
+      "rules.0.severity: out of range",
+    ]);
+    expect(errorMessage(err)).toContain("Profile name already exists");
   });
   it("branches on the error envelope code", () => {
     expect(errorCode(envelope(409, "Maximum number of concurrent sessions reached", "capacity"))).toBe("capacity");

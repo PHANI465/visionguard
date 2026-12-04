@@ -304,6 +304,12 @@ export const handlers = [
   http.get(`${B}/config/profiles`, () => HttpResponse.json(db.profiles.map((p) => ({ name: p.name, description: p.description, is_builtin: ["exam_strict", "workspace_balanced", "self_track"].includes(p.name), rule_count: p.rules.length })))),
   http.post(`${B}/config/profiles`, async ({ request }) => {
     const body = (await request.json()) as typeof db.profiles[number];
+    if (db.profiles.some((p) => p.name === body.name)) {
+      return HttpResponse.json(
+        { detail: [{ loc: ["body", "name"], msg: "Profile name already exists", type: "value_error" }] },
+        { status: 422 },
+      );
+    }
     db.profiles.push(body);
     return HttpResponse.json(body, { status: 201 });
   }),

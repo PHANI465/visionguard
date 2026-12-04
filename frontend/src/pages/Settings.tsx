@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { errorMessage } from "../api/client";
+import { useEffect, useRef, useState } from "react";
+import { errorMessage, validationMessages } from "../api/client";
 import {
   configApi, usersApi, useProfiles, useRetention, useRules, useSignals, useUsers, useWebhooks, webhooksApi,
 } from "../api/endpoints";
@@ -8,6 +8,8 @@ import { Empty, ErrorState, Loading } from "../components/ui";
 import { useAuthStore } from "../store/auth";
 import { useCameraDefaults, useUiStore } from "../store/ui";
 import type { Role, Rule, RuleProfile } from "../types/api";
+import { ruleProfileSchema, zodFieldMessages } from "../types/api";
+import { downloadProfileJson, readJsonFile } from "../utils/rulesProfileIo";
 
 type Tab = "rules" | "webhooks" | "camera" | "users" | "retention";
 
@@ -17,14 +19,21 @@ function RulesTab() {
   const rulesQuery = useRules(name);
   const signals = useSignals();
   const [draft, setDraft] = useState<RuleProfile | null>(null);
+  const [importErrors, setImportErrors] = useState<string[]>([]);
+  const [importMode, setImportMode] = useState<"new" | "current">("new");
+  const fileRef = useRef<HTMLInputElement>(null);
   const toast = useUiStore((s) => s.toast);
   const qc = useQueryClient();
   useEffect(() => { if (rulesQuery.data) setDraft(structuredClone(rulesQuery.data)); }, [rulesQuery.data]);
 
   const save = useMutation({
     mutationFn: () => configApi.saveRules(name, draft!),
-    onSuccess: () => { toast("Rules saved"); void qc.invalidateQueries({ queryKey: ["rules", name] }); },
-    onError: (e) => toast(errorMessage(e), "error"),
+    onSuccess: () => { setImportErrors([]); toast("Rules saved"); void qc.invalidateQueries({ queryKey: ["rules", name] }); },
+    onError: (e) => {
+      const msgs = validationMessages(e);
+      if (msgs.length) setImportErrors(msgs);
+      toast(errorMessage(e), "error");
+    },
   });
   const reset = useMutation({
     mutationFn: () => configApi.resetProfile(name),
@@ -44,6 +53,51 @@ function RulesTab() {
     onSuccess: () => { toast("Profile deleted"); void qc.invalidateQueries({ queryKey: ["profiles"] }); setName("exam_strict"); },
     onError: (e) => toast(errorMessage(e), "error"),
   });
+  const downloadJson = useMutation({
+    mutationFn: () => configApi.rules(name),
+    onSuccess: (profile) => { downloadProfileJson(profile); toast("Downloaded rules JSON"); },
+    onError: (e) => toast(errorMessage(e), "error"),
+  });
+  const importJson = useMutation({
+    mutationFn: async (file: File) => {
+      setImportErrors([]);
+      let raw: unknown;
+      try {
+        raw = await readJsonFile(file);
+      } catch {
+        const msg = "File is not valid JSON";
+        setImportErrors([msg]);
+        throw new Error(msg);
+      }
+      const parsed = ruleProfileSchema.safeParse(raw);
+      if (!parsed.success) {
+        const msgs = zodFieldMessages(parsed.error);
+        setImportErrors(msgs);
+        throw new Error("Import validation failed");
+      }
+      if (importMode === "new") return configApi.createProfile(parsed.data);
+      const body = { ...parsed.data, name };
+      return configApi.saveRules(name, body);
+    },
+    onSuccess: (profile) => {
+      setImportErrors([]);
+      setDraft(structuredClone(profile));
+      setName(profile.name);
+      toast(importMode === "new" ? `Imported profile ${profile.name}` : `Replaced rules for ${profile.name}`);
+      void qc.invalidateQueries({ queryKey: ["profiles"] });
+      void qc.invalidateQueries({ queryKey: ["rules", profile.name] });
+    },
+    onError: (e) => {
+      const msgs = validationMessages(e);
+      if (msgs.length) setImportErrors(msgs);
+    },
+  });
+
+  const onImportFile = (file: File | undefined) => {
+    if (!file) return;
+    importJson.mutate(file);
+    if (fileRef.current) fileRef.current.value = "";
+  };
 
   const patchRule = (id: string, patch: Partial<Rule>) =>
     setDraft((d) => (d ? { ...d, rules: d.rules.map((r) => (r.id === id ? { ...r, ...patch } : r)) } : d));
@@ -70,7 +124,54 @@ function RulesTab() {
         <button type="button" className="btn-secondary" onClick={() => reset.mutate()}>Reset built-in</button>
         <button type="button" className="btn-secondary" onClick={() => createCustom.mutate()}>Create custom copy</button>
         <button type="button" className="btn-danger" onClick={() => removeProfile.mutate()}>Delete custom</button>
+        <button type="button" className="btn-secondary" onClick={() => downloadJson.mutate()} disabled={downloadJson.isPending}>
+          Download JSON
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/json,.json"
+          className="sr-only"
+          id="rules-import-file"
+          aria-label="Import rules JSON file"
+          onChange={(e) => onImportFile(e.target.files?.[0])}
+        />
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={importJson.isPending}
+          onClick={() => fileRef.current?.click()}
+        >
+          Import JSON
+        </button>
+        <fieldset className="flex flex-wrap items-center gap-3 text-sm">
+          <legend className="sr-only">Import target</legend>
+          <label className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="import-mode"
+              checked={importMode === "new"}
+              onChange={() => setImportMode("new")}
+            />
+            New profile (POST)
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="import-mode"
+              checked={importMode === "current"}
+              onChange={() => setImportMode("current")}
+            />
+            Replace current profile (PUT)
+          </label>
+        </fieldset>
       </div>
+
+      {importErrors.length > 0 && (
+        <ul role="alert" className="card list-disc space-y-1 border-red-600 bg-red-950/20 p-4 text-sm text-red-200">
+          {importErrors.map((msg) => <li key={msg}>{msg}</li>)}
+        </ul>
+      )}
 
       <fieldset className="card space-y-2 p-4">
         <legend className="font-semibold">Profile flags</legend>

@@ -189,3 +189,42 @@ export const registerSchema = z.object({
   email: z.string().email("Valid email required"),
   password: z.string().min(10, "Password must be at least 10 characters"),
 });
+
+const ruleOpSchema = z.enum(["==", "!=", ">", ">=", "<", "<="]);
+
+/** Mirrors OpenAPI `Rule` / `RuleProfile` for import JSON validation (02-CONTRACTS). */
+export const ruleSchema = z.object({
+  id: z.string().min(1),
+  description: z.string(),
+  signal: z.string().min(1),
+  op: ruleOpSchema,
+  value: z.union([z.boolean(), z.number(), z.string()]),
+  min_duration_s: z.number(),
+  severity: z.number(),
+  cooldown_s: z.number(),
+  enabled: z.boolean(),
+});
+
+export const ruleProfileSchema = z.object({
+  name: z.string().min(1, "Profile name is required"),
+  description: z.string(),
+  rules: z.array(ruleSchema).min(1, "At least one rule is required"),
+  thresholds: z.object({
+    low: z.number(),
+    medium: z.number(),
+    high: z.number(),
+  }),
+  baseline_enabled: z.boolean(),
+  baseline_window_s: z.number(),
+  ema_alpha: z.number(),
+  alerts_enabled: z.boolean(),
+  severity_enabled: z.boolean(),
+  event_cooldown_s: z.number(),
+});
+
+export function zodFieldMessages(error: z.ZodError): string[] {
+  return error.issues.map((issue) => {
+    const path = issue.path.length ? issue.path.join(".") : "profile";
+    return `${path}: ${issue.message}`;
+  });
+}

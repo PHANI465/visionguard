@@ -70,11 +70,32 @@ export function retryAfterSeconds(err: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+export type ValidationDetail = {
+  loc: (string | number)[];
+  msg: string;
+  type?: string;
+};
+
+/** FastAPI 422 `detail` entries as human-readable lines (`body.name: …`). */
+export function validationMessages(err: unknown): string[] {
+  if (!axios.isAxiosError(err)) return [];
+  const d = err.response?.data as { detail?: unknown } | undefined;
+  if (!Array.isArray(d?.detail)) return [];
+  return d.detail.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const row = item as ValidationDetail;
+    if (typeof row.msg !== "string") return [];
+    const path = Array.isArray(row.loc) ? row.loc.filter((p) => p !== "body").join(".") : "";
+    return path ? [`${path}: ${row.msg}`] : [row.msg];
+  });
+}
+
 export function errorMessage(err: unknown, fallback = "Request failed"): string {
   if (axios.isAxiosError(err)) {
     const d = err.response?.data as { detail?: unknown; code?: unknown } | undefined;
     const detail = typeof d?.detail === "string" ? d.detail : null;
-    if (Array.isArray(d?.detail)) return "Validation failed — check the form fields.";
+    const fieldMsgs = validationMessages(err);
+    if (fieldMsgs.length) return fieldMsgs.join(" ");
     // Branch on the machine code (02-CONTRACTS error envelope).
     switch (d?.code) {
       case "capacity":
