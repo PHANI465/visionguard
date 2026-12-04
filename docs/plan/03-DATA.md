@@ -34,7 +34,19 @@ Save as `data\sample_videos\<name>.mp4`. The lead copies them into the worktrees
 | `talking.mp4` *(optional)* | 30 s | 0–10 focused · 10–25 talk to someone off-camera · 25–30 focused | talking |
 | `idle.mp4` *(optional)* | 40 s | 0–10 focused · 10–30 slouch, eyes closed or half-closed · 30–40 sit up, focused | idle, eyes_closed |
 
-`data/sample_videos/labels.csv` holds the ground truth. Edit it if your actual timing differs by more than about 1 s:
+`data/sample_videos/labels.csv` holds the ground truth.
+
+### Recorded clips (2026-12-03): labeling rules
+
+The clips were recorded with timings that differ from the scripts below. The lead relabeled them from 1-second contact sheets. `labels.csv` is the source of truth; the scripts below are only the original plan.
+
+* **Gaps are transitions and are not scored.** Example: picking up the phone, or putting the book down.
+* **Rows may overlap.** In `talking.mp4` 7–33 s the person talks *and* a second person is visible. A prediction counts as correct if it matches **any** label covering that time.
+* `idle.mp4` was improvised. It contains phone use (6–21 s), reaching for objects (40–52 s) and stretching (52–55 s). During 21–34 s the subject walks around the room while still in frame; this span is left unlabeled because it is neither seated work nor `absent`.
+* `look_away.mp4`, `talking.mp4` and `idle.mp4` start with less than 10 s of focused work. Session baseline calibration fails on them by design, and the pipeline falls back to rule-only scoring. Use `focused.mp4`, `phone.mp4`, `second_person.mp4` and `book.mp4` for baseline/anomaly tests.
+* **`absent.mp4` is not recorded yet** (45 s: 0–10 focused, 10–25 completely out of frame, 25–45 back).
+
+Original planned timings:
 
 ```csv
 file,start_s,end_s,label
