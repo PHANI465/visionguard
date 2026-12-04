@@ -156,6 +156,7 @@ def evaluate_clips(
         "|---|---:|---:|---:|---:|---|",
     ]
     totals: dict[str, int] = {}
+    events = []
     count = 0
     for clip, truth in sorted(segments.items()):
         stem = Path(clip).stem
@@ -170,6 +171,11 @@ def evaluate_clips(
         }
         if path.exists():
             model = TemporalModelClassifier(path)
+            if folds is not None and (
+                model.split.get("test") != [record.path.name]
+                or record.path.name in model.split.get("train", []) + model.split.get("validation", [])
+            ):
+                raise ValueError(f"{path} does not hold out {record.path.name}")
             classifiers["gru"] = model
             classifiers["hybrid"] = HybridActivityClassifier(
                 HeuristicActivityClassifier(settings.activity_window_frames, settings.activity_stride_frames),
@@ -192,6 +198,9 @@ def evaluate_clips(
             if name == "deployed":
                 count += result.total
                 cells["focused"] = result.focused_max.value
+                for ts, event in result.events:
+                    flags = ", ".join(event.flags) or "baseline"
+                    events.append(f"| {clip} | {ts:.1f} | {event.level.value} | {flags} |")
         rows.append(
             "| "
             + " | ".join(
@@ -213,6 +222,17 @@ def evaluate_clips(
         )
         + " | |"
     )
+    if events:
+        rows.extend(
+            [
+                "",
+                "### Deployed anomaly events",
+                "",
+                "| Clip | Seconds | Level | Flags |",
+                "|---|---:|---|---|",
+                *events,
+            ]
+        )
     return "\n".join(rows)
 
 

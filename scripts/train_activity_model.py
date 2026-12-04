@@ -193,6 +193,15 @@ def train_clips(directory: Path, labels_path: Path, out: Path, epochs: int, seed
     expected = {Path(name).stem for name in truth}
     if {clip.path.stem for clip in clips} != expected or len(clips) < 2:
         raise ValueError("Cache exactly one recording for each labeled clip before LOCO training")
+    for clip in clips:
+        # New annotations can score an existing perception cache without decoding the video again.
+        # CE uses the first annotated label during an overlap; replay credits all valid labels.
+        segments = truth[clip.path.with_suffix(".mp4").name]
+        offsets = clip.timestamps - clip.timestamps[0]
+        clip.labels = np.array(
+            [next((LABELS.index(label) for a, b, label in segments if a <= ts < b), -1) for ts in offsets],
+            dtype=np.int64,
+        )
     folds = out.parent / f"{out.stem}.loco"
     folds.mkdir(parents=True, exist_ok=True)
     totals = dict.fromkeys(("heuristic", "gru", "hybrid"), 0)

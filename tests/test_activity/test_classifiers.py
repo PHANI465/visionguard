@@ -191,3 +191,49 @@ def test_transition_within_two_seconds_at_every_stride_phase(phase: int) -> None
     assert (phone, focus) == (Label.PHONE_USE, Label.FOCUSED_WORK)
     assert 0 <= (on - start) / 5 <= 2
     assert 0 <= (off - end) / 5 <= 2
+
+
+def test_clip_training_holds_out_the_whole_recording(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    from scripts import train_activity_model
+    from scripts.evaluate_activity_model import evaluate_clips
+
+    def record(directory: Path, name: str, label: Label) -> None:
+        directory.mkdir(parents=True, exist_ok=True)
+        frames = list(fused_stream(35, book_visible=label == Label.READING))
+        np.savez(
+            directory / f"{name}.npz",
+            vectors=np.stack([f.vector for f in frames]),
+            labels=[label.value] * len(frames),
+            timestamps=[f.timestamp for f in frames],
+            schema_version=FEATURE_SCHEMA_VERSION,
+        )
+        with (directory / f"{name}.jsonl").open("w", encoding="utf-8") as handle:
+            for f in frames:
+                handle.write(json.dumps({"timestamp": f.timestamp, "signals": f.signals.to_dict()}) + "\n")
+
+    def small_synthetic(directory: Path, seed: int) -> None:
+        record(directory, "sim_train", Label.READING)
+        record(directory, "sim_val", Label.FOCUSED_WORK)
+
+    cache = tmp_path / "clips"
+    record(cache, "one", Label.READING)
+    record(cache, "two", Label.FOCUSED_WORK)
+    labels = tmp_path / "labels.csv"
+    labels.write_text(
+        "file,start_s,end_s,label\none.mp4,0,7,reading\ntwo.mp4,0,7,focused_work\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(train_activity_model, "synthetic_recordings", small_synthetic)
+    path = tmp_path / "model.pt"
+    train_activity_model.train_clips(cache, labels, path, 1, 7)
+    final = torch.load(path, weights_only=True)
+    assert sorted(final["split"]["train"]) == ["one.npz", "sim_train.npz", "two.npz"]
+    assert final["metrics"]["loco"]["predictions"] == 14
+    report = evaluate_clips(cache, labels, path, "self_track")
+    assert "held-out clip checkpoints" in report
+    assert "100.0% (14/14)" in report
+    wrong = tmp_path / "model.loco" / "one.pt"
+    torch.save(final, wrong)
+    with pytest.raises(ValueError, match=r"does not hold out one\.npz"):
+        evaluate_clips(cache, labels, path, "self_track")
