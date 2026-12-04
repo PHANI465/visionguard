@@ -12,7 +12,7 @@ import sys
 from collections import Counter, defaultdict, deque
 from collections.abc import Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -27,6 +27,7 @@ from scripts.detector_data import (
     COCO_NAMES,
     IMAGE_SIZE,
     MAX_HELD_OUT,
+    OFFICIAL_OI_IMAGES,
     OI_TO_COCO,
     PERSON,
     PHONE,
@@ -38,6 +39,7 @@ from scripts.detector_data import (
     digest,
     external,
     label_path,
+    read_oi_holdouts,
     write_dataset,
 )
 
@@ -67,6 +69,7 @@ class Sample:
     author: str
     title: str
     boxes: tuple[Box, ...]
+    source_split: str = ""
 
     @property
     def path(self) -> Path:
@@ -77,7 +80,9 @@ class Sample:
 class Attribution:
     source: str
     split: str
+    source_split: str
     image_id: str
+    flickr_id: str | None
     path: str
     source_url: str
     original_url: str
@@ -149,7 +154,13 @@ def oi_boxes(row: dict[str, str], cls: int) -> Box:
     return Box(cls, *(float(row[key]) for key in ("XMin", "YMin", "XMax", "YMax")))
 
 
-def oi_samples(cache: Path, split: str, seed: int) -> Iterator[Sample]:
+def oi_samples(
+    cache: Path,
+    split: str,
+    seed: int,
+    *,
+    manual_ids: set[str] | None = None,
+) -> Iterator[Sample]:
     descriptions = download(f"{OI}/v7/oidv7-class-descriptions-boxable.csv", cache / "oi-classes.csv")
     with descriptions.open(encoding="utf-8", newline="") as stream:
         mapping = {mid: OI_TO_COCO[name] for mid, name in csv.reader(stream) if name in OI_TO_COCO}
@@ -162,9 +173,12 @@ def oi_samples(cache: Path, split: str, seed: int) -> Iterator[Sample]:
         if mapping.get(row["LabelName"]) == PHONE and row["IsGroupOf"] == row["IsDepiction"] == "0"
     }
     boxes: dict[str, list[Box]] = defaultdict(list)
+    mixed_source: set[str] = set()
     for row in rows(annotations):
         image_id = row["ImageID"]
         cls = mapping.get(row["LabelName"])
+        if manual_ids and image_id in manual_ids and cls in {PHONE, PERSON} and row["Source"] != "xclick":
+            mixed_source.add(image_id)
         if image_id in phone_ids and cls is not None and row["IsGroupOf"] == row["IsDepiction"] == "0":
             box = oi_boxes(row, cls)
             if box.x2 > box.x1 and box.y2 > box.y1:
@@ -179,7 +193,7 @@ def oi_samples(cache: Path, split: str, seed: int) -> Iterator[Sample]:
         image_id = row["ImageID"]
         labeled = boxes.get(image_id, [])
         license_name = license_url(row["License"])
-        if not license_name or not handheld(labeled):
+        if image_id in mixed_source or not license_name or not handheld(labeled):
             continue
         # Person and demographic subclasses can both annotate the same instance.
         unique: list[Box] = []
@@ -197,6 +211,7 @@ def oi_samples(cache: Path, split: str, seed: int) -> Iterator[Sample]:
                 row["AuthorProfileURL"] if not row["Author"] else row["Author"],
                 row["Title"],
                 tuple(unique),
+                subset,
             )
         )
     candidates.sort(key=lambda sample: sample.image_id)
@@ -232,6 +247,9 @@ def balanced(samples: list[Sample], seed: int) -> Iterator[Sample]:
 
 def flickr_id(url: str) -> str | None:
     parts = urlparse(url)
+    if parts.hostname == "www.flickr.com" and parts.path == "/photo.gne":
+        direct = re.search(r"(?:^|&)id=(\d+)(?:&|$)", parts.query)
+        return direct[1] if direct else None
     if parts.hostname and ("." + parts.hostname).endswith((".flickr.com", ".staticflickr.com")):
         match = re.match(r"/photos/[^/]+/(\d+)(?:/|$)", parts.path) or re.match(
             r"(\d+)_", parts.path.rsplit("/", 1)[-1]
@@ -273,6 +291,7 @@ def coco_samples(cache: Path, source_split: str, split: str, seed: int) -> Itera
                 "",
                 "",
                 tuple(labeled),
+                source_split,
             )
         )
     del data, images, boxes
@@ -280,9 +299,6 @@ def coco_samples(cache: Path, source_split: str, split: str, seed: int) -> Itera
 
 
 def photo_identity(sample: Sample) -> str:
-    url = urlparse(sample.original)
-    if url.hostname == "www.flickr.com" and url.path == "/photo.gne":
-        return url.query.removeprefix("id=")
     return flickr_id(sample.original) or sample.original or f"{sample.source}:{sample.image_id}"
 
 
@@ -393,7 +409,9 @@ def write_sample(directory: Path, sample: Sample, pseudo: Sequence[Box]) -> Attr
     return Attribution(
         sample.source,
         sample.split,
+        sample.source_split or sample.split,
         sample.image_id,
+        flickr_id(sample.original),
         sample.path.as_posix(),
         sample.url,
         sample.original,
@@ -428,34 +446,72 @@ def prepare(
     seen: set[str] = set()
     hashes: set[str] = set()
     splits: dict[str, list[Path]] = defaultdict(list)
-    entries: list[Attribution] = []
+    selected: list[Sample] = []
+    reserved = read_oi_holdouts()
+    reserved_ids = {image_id for ids in reserved.values() for image_id in ids}
     # Reserve held-out photos before selecting training photos, including cross-source Flickr matches.
-    sources = (
-        ("oi", "val", "val", oi_val),
-        ("oi", "test", "test", oi_test),
-        ("coco", "val2017", "coco_test", coco_test),
-        ("oi", "train", "train", oi_train),
-        ("coco", "train2017", "train", replay),
+    for split, cap in (("val", oi_val), ("test", oi_test)):
+        official_count = OFFICIAL_OI_IMAGES[split]
+        if official_count + len(reserved[split]) > cap:
+            raise ValueError(f"Open Images {split} cap would truncate the frozen hold-out")
+        official = list(oi_samples(cache, split, seed))
+        if len(official) != official_count or reserved_ids.intersection(s.image_id for s in official):
+            raise ValueError(f"Open Images {split} index differs from the official Version 1 split")
+        accepted = select_images(official, official_count, directory, seen, hashes)
+        if len(accepted) != official_count:
+            raise ValueError(f"Duplicate image in the official Open Images {split} split")
+        selected.extend(accepted)
+    oi_candidates = list(oi_samples(cache, "train", seed, manual_ids=reserved_ids))
+    oi_by_id = {sample.image_id: sample for sample in oi_candidates if sample.image_id in reserved_ids}
+    missing_ids = reserved_ids - oi_by_id.keys()
+    if missing_ids:
+        raise ValueError(f"Frozen Open Images IDs fail the manual-box/license filter: {sorted(missing_ids)}")
+    for split, ids in reserved.items():
+        chosen = select_images(
+            (replace(oi_by_id[image_id], split=split) for image_id in ids),
+            len(ids),
+            directory,
+            seen,
+            hashes,
+        )
+        if len(chosen) != len(ids):
+            raise ValueError(f"Duplicate Flickr ID or file hash in the frozen Open Images {split} split")
+        selected.extend(chosen)
+        print(f"oi {split}: {OFFICIAL_OI_IMAGES[split]} official + {len(chosen)} reserved", flush=True)
+    selected.extend(
+        select_images(coco_samples(cache, "val2017", "coco_test", seed), coco_test, directory, seen, hashes)
     )
-    for source, original_split, split, count in sources:
-        candidates = (
-            oi_samples(cache, split, seed)
-            if source == "oi"
-            else coco_samples(cache, original_split, split, seed)
+    oi_training = select_images(
+        (s for s in oi_candidates if s.image_id not in reserved_ids),
+        oi_train,
+        directory,
+        seen,
+        hashes,
+    )
+    selected.extend(oi_training)
+    replay_samples = select_images(
+        coco_samples(cache, "train2017", "train", seed), replay, directory, seen, hashes
+    )
+    if len(replay_samples) != replay:
+        raise ValueError(f"COCO train2017: requested {replay}, found {len(replay_samples)}")
+    selected.extend(replay_samples)
+    identities = {}
+    for sample in selected:
+        image = directory / sample.path
+        splits[sample.split].append(image)
+        identities[image] = (sample.image_id, flickr_id(sample.original))
+    check_disjoint(splits, identities)
+    for key, values in splits.items():
+        print(f"{key}: {len(values)} images", flush=True)
+    pseudo = pseudo_labels(weights, directory, oi_training, device, cache / "pseudo")
+    entries = [
+        write_sample(
+            directory,
+            sample,
+            pseudo.get(sample.image_id, ()) if sample.source == "oi" and sample.split == "train" else (),
         )
-        chosen = select_images(candidates, count, directory, seen, hashes)
-        if len(chosen) < count and source == "coco" and split == "train":
-            raise ValueError(f"{source} {original_split}: requested {count}, found {len(chosen)}")
-        print(f"{source} {original_split}: {len(chosen)} of {count} requested", flush=True)
-        pseudo = (
-            pseudo_labels(weights, directory, chosen, device, cache / "pseudo")
-            if source == "oi" and split == "train"
-            else {}
-        )
-        for sample in chosen:
-            splits[split].append(directory / sample.path)
-            entries.append(write_sample(directory, sample, pseudo.get(sample.image_id, ())))
-    check_disjoint(splits)
+        for sample in selected
+    ]
     write_manifest(directory / "attribution.jsonl", entries)
     return write_dataset(directory, splits)
 

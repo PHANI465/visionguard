@@ -9,6 +9,7 @@ import pytest
 from scripts.build_kaggle_notebook import NOTEBOOK, notebook_text
 from scripts.detector_data import (
     BASE_WEIGHTS,
+    OFFICIAL_OI_IMAGES,
     ROOT,
     Box,
     check_disjoint,
@@ -16,7 +17,17 @@ from scripts.detector_data import (
     label_path,
     read_dataset,
 )
-from scripts.finetune_detector import BUNDLE_FILES, match, pack, summarize, unpack
+from scripts.finetune_detector import (
+    BUNDLE_FILES,
+    OI_OFFICIAL,
+    OI_RESERVED,
+    comparison,
+    match,
+    oi_partition,
+    pack,
+    summarize,
+    unpack,
+)
 
 
 def test_notebook_matches_sources() -> None:
@@ -30,6 +41,38 @@ def test_holdout_checks_all_pairs_and_renamed_copies(tmp_path: Path) -> None:
     test.write_bytes(val.read_bytes())
     with pytest.raises(ValueError, match="Split leakage between val and test"):
         check_disjoint({"val": [val], "test": [test]})
+
+
+@pytest.mark.parametrize("pair", [("train", "val"), ("train", "test"), ("val", "test")])
+@pytest.mark.parametrize("kind", ["image ID", "Flickr ID", "file hash"])
+def test_split_leakage_by_independent_identity(tmp_path: Path, pair: tuple[str, str], kind: str) -> None:
+    left, right = tmp_path / "left.jpg", tmp_path / "right.jpg"
+    left.write_bytes(b"first image")
+    right.write_bytes(b"first image" if kind == "file hash" else b"second image")
+    identities = {
+        left: ("oi-first", "111"),
+        right: ("oi-first" if kind == "image ID" else "oi-second", "111" if kind == "Flickr ID" else "222"),
+    }
+    with pytest.raises(ValueError, match=rf"Split leakage between {pair[0]} and {pair[1]} by {kind}"):
+        check_disjoint({pair[0]: [left], pair[1]: [right]}, identities)
+
+
+def test_reserved_precision_is_marked_indicative(tmp_path: Path) -> None:
+    output = tmp_path / "comparison.md"
+    comparison(output, "A3", {OI_OFFICIAL: {}, OI_RESERVED: {}})
+    official, reserved = output.read_text(encoding="utf-8").split(f"## {OI_RESERVED}")
+    assert "Precision and AP50 are indicative" not in official
+    assert "Precision and AP50 are indicative" in reserved
+
+
+def test_official_test_membership_uses_upstream_split(tmp_path: Path) -> None:
+    official = [tmp_path / f"official_{index}.jpg" for index in range(OFFICIAL_OI_IMAGES["test"])]
+    reserved = tmp_path / "reserved.jpg"
+    manifest = {image: {"source": "oi", "source_split": "test"} for image in official}
+    manifest[reserved] = {"source": "oi", "source_split": "train"}
+    assert oi_partition([reserved, *official], manifest, "test") == (official, [reserved])
+    with pytest.raises(ValueError, match="complete official subset"):
+        oi_partition([reserved, *official[1:]], manifest, "test")
 
 
 def test_missing_and_evaluation_only_data(tmp_path: Path) -> None:

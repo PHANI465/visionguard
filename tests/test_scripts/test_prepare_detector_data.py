@@ -4,7 +4,16 @@ from zipfile import ZipFile
 
 import pytest
 
-from scripts.detector_data import COCO_IDS, COCO_NAMES, OI_TO_COCO, PERSON, PHONE, Box, label_path
+from scripts.detector_data import (
+    COCO_IDS,
+    COCO_NAMES,
+    OI_TO_COCO,
+    PERSON,
+    PHONE,
+    Box,
+    label_path,
+    read_oi_holdouts,
+)
 from scripts.prepare_detector_data import (
     CC_BY_4,
     PSEUDO_CONFIDENCE,
@@ -142,6 +151,43 @@ def test_open_images_index_uses_handheld_boxes_and_metadata_licenses(tmp_path: P
     assert chosen.url.endswith("/validation/0001.jpg")
     assert {box.cls for box in chosen.boxes} == {PERSON, PHONE}
     assert len(chosen.boxes) == 2
+
+
+def test_frozen_ids_are_disjoint_and_duplicate_is_rejected(tmp_path: Path) -> None:
+    frozen = read_oi_holdouts()
+    assert not set(frozen["val"]).intersection(frozen["test"])
+    path = tmp_path / "duplicates.txt"
+    duplicated = frozen["val"][0]
+    path.write_text(f"val {duplicated}\ntest {duplicated}\n", encoding="ascii")
+    with pytest.raises(ValueError, match="duplicate frozen Open Images ID"):
+        read_oi_holdouts(path)
+
+
+def test_reserved_images_require_all_phone_and_person_sources_to_be_manual(tmp_path: Path) -> None:
+    (tmp_path / "oi-classes.csv").write_text(
+        "p,Person\nm,Man\nf,Mobile phone\nb,Book\nl,Laptop\nt,Television\n", encoding="utf-8"
+    )
+    (tmp_path / "oi-train-boxes.csv").write_text(
+        "ImageID,Source,LabelName,XMin,YMin,XMax,YMax,IsGroupOf,IsDepiction\n"
+        "0001,xclick,p,0,0,1,1,0,0\n0001,xclick,f,0.2,0.2,0.3,0.3,0,0\n"
+        "0001,activemil,b,0.2,0.2,0.3,0.3,0,0\n"
+        "0002,xclick,p,0,0,1,1,0,0\n0002,xclick,f,0.2,0.2,0.3,0.3,0,0\n"
+        "0002,activemil,m,0,0,0.1,0.1,1,0\n"
+        "0003,xclick,p,0,0,1,1,0,0\n0003,activemil,f,0.2,0.2,0.3,0.3,0,0\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "oi-train-images.csv").write_text(
+        "ImageID,License,OriginalLandingURL,OriginalURL,AuthorProfileURL,Author,Title\n"
+        + "".join(
+            f"000{i},https://creativecommons.org/licenses/by/2.0/,https://example.test/{i},,,,\n"
+            for i in range(1, 4)
+        ),
+        encoding="utf-8",
+    )
+    assert len(list(oi_samples(tmp_path, "train", 42))) == 3
+    (chosen,) = oi_samples(tmp_path, "train", 42, manual_ids={"0001", "0002", "0003"})
+    assert chosen.image_id == "0001"
+    assert chosen.source_split == "train"
 
 
 def test_coco_replay_keeps_original_classes_and_filters_unlicensed_images(tmp_path: Path) -> None:

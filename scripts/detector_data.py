@@ -12,6 +12,8 @@ BASE_WEIGHTS = "yolov8s.pt"
 IMAGE_SIZE = 480
 SEED = 42
 MAX_HELD_OUT = 500
+OFFICIAL_OI_IMAGES = {"val": 23, "test": 68}
+OI_HOLDOUT_IDS = ROOT / "scripts/oi_phone_holdouts.txt"
 COCO_NAMES = [
     "person",
     "bicycle",
@@ -191,14 +193,45 @@ def image_files(root: Path, entries: str | list[str]) -> list[Path]:
     return sorted(images)
 
 
-def check_disjoint(splits: Mapping[str, Sequence[Path]]) -> None:
-    seen: dict[str, str] = {}
+def read_oi_holdouts(path: Path = OI_HOLDOUT_IDS) -> dict[str, list[str]]:
+    holdouts: dict[str, list[str]] = {split: [] for split in OFFICIAL_OI_IMAGES}
+    seen: set[str] = set()
+    for line in external(path).read_text(encoding="ascii").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        split, image_id = line.split()
+        if (
+            split not in holdouts
+            or len(image_id) != 16
+            or any(c not in "0123456789abcdef" for c in image_id)
+            or image_id in seen
+        ):
+            raise ValueError(f"Invalid or duplicate frozen Open Images ID: {line}")
+        holdouts[split].append(image_id)
+        seen.add(image_id)
+    for split, ids in holdouts.items():
+        if not ids or len(ids) + OFFICIAL_OI_IMAGES[split] > MAX_HELD_OUT:
+            raise ValueError(f"Invalid frozen Open Images {split} size: {len(ids)}")
+    return holdouts
+
+
+def check_disjoint(
+    splits: Mapping[str, Sequence[Path]],
+    identities: Mapping[Path, tuple[str, str | None]] | None = None,
+) -> None:
+    seen: dict[tuple[str, str], str] = {}
     for split, images in splits.items():
         for image in images:
-            key = digest(image)
-            earlier = seen.setdefault(key, split)
-            if earlier != split:
-                raise ValueError(f"Split leakage between {earlier} and {split}: {image}")
+            keys = [("file hash", digest(image))]
+            if identities is not None:
+                image_id, flickr_id = identities[image]
+                keys.append(("image ID", image_id))
+                if flickr_id:
+                    keys.append(("Flickr ID", flickr_id))
+            for kind, key in keys:
+                earlier = seen.setdefault((kind, key), split)
+                if earlier != split:
+                    raise ValueError(f"Split leakage between {earlier} and {split} by {kind}: {image}")
 
 
 def write_dataset(root: Path, splits: Mapping[str, Sequence[Path]], filename: str = "data.yaml") -> Path:

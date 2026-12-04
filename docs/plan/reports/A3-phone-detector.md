@@ -1,10 +1,10 @@
 # A3 phone detector
 
-**Status: waiting for the Kaggle run.** The data, training, export and acceptance commands are on `feat/perception`. No A3 checkpoint has been trained or scored. The production Docker stack was active during verification. After it stopped, Windows still reported about 910 MiB of available RAM and 1.7 GiB of commit headroom. The local COCO8 model smoke, model suite and backend coverage gate are still pending.
+**Status: waiting for the Kaggle run artifacts.** The lead started Version 1 on a T4. Its data step returned 23 official Open Images validation images, 68 official test images and 500 COCO val2017 images. The Version 2 notebook implements the held-out expansion within the limits of the official annotations. Model metrics and the local COCO8 smoke, model suite and coverage gate are still pending. The Version 2 preflight found 3.09 GiB of free RAM, below the 5 GiB minimum.
 
 ## Kaggle handoff
 
-Import [the generated notebook](../../../notebooks/finetune_detector.ipynb) into Kaggle, enable GPU and Internet, and select **Run All**. Download `/kaggle/working/visionguard-phone-run.zip` into `models/finetunes/` in this worktree. The first code cell checks the GPU and the public data and package endpoints. It installs the same Ultralytics version pinned in the repo. The notebook includes the Python source it executes and requires neither the repo nor VisionGuard backend dependencies.
+Import [the generated Version 2 notebook](../../../notebooks/finetune_detector.ipynb) into Kaggle, enable GPU and Internet, and select **Run All**. Download `/kaggle/working/visionguard-phone-v2-run.zip` into `models/finetunes/` in this worktree. The first code cell checks the GPU and the public data and package endpoints. It installs the same Ultralytics version pinned in the repo. The notebook embeds its source and frozen ID lists.
 
 The ZIP contains the selected run's best and last PyTorch weights, its curve, both trials' epoch curves, the validation selection results, per-class PyTorch comparison, attribution manifest, and the original-label Open Images val/test photos. Each bundled split is capped at 500 images. Fine-tuned Ultralytics weights are AGPL-3.0 derivatives. The lead owns hosting and default-model decisions. [Ultralytics license](https://www.ultralytics.com/license)
 
@@ -12,14 +12,25 @@ The ZIP contains the selected run's best and last PyTorch weights, its curve, bo
 
 | Source | Photo license from source metadata | Box license | Target images | Attribution |
 |---|---|---|---:|---|
-| Open Images V7 train | CC BY 2.0 for photos listed with that license | CC BY 4.0, Google LLC | up to 3,000 | Open Images ID, original Flickr page, title, photographer as supplied, license and download URL |
-| Open Images V7 validation and test | Same as train | CC BY 4.0, Google LLC | up to 350 each | Same as train |
+| Open Images V7 train | CC BY 2.0 for photos listed with that license | CC BY 4.0, Google LLC | 783 overlap candidates before license and deduplication, with 175 reserved from fitting | Open Images ID, original Flickr page, title, photographer as supplied, license and download URL |
+| Open Images V7 official validation and test | Same as train | CC BY 4.0, Google LLC | 23 validation and 68 test | Same as train |
+| Open Images V7 train hold-outs | Same as train | CC BY 4.0, Google LLC | 110 reserved for validation and 65 for test | Same as train, with upstream `source_split=train` and a distinct run split |
 | COCO train2017 | Allowlisted individual Flickr licenses. The COCO 2017 annotation catalog identifies CC BY 2.0 entries. | CC BY 4.0, COCO Consortium | 2,200 prepared, 1,800 or 2,200 used | COCO image ID, original Flickr photo page, download URL and per-image license |
 | COCO val2017 subset | Same filtering as train2017 | CC BY 4.0, COCO Consortium | up to 500 | Same as train2017 |
 
 The script checks each image's license field against its CC BY 2.0, CC BY 4.0 and CC0 URL allowlist before downloading it. COCO's unknown, NC, ND and share-alike licenses are excluded under the brief's allowlist. The selected image counts and the human and pseudo box counts by class and source split will be in the returned `run.json` and `attribution.jsonl`. These are targets until the Kaggle run. Attribution uses the attribution record in the supplied metadata. Flickr pages provide the original COCO creator credits. Open Images recommends checking the original license when reusing an individual photo. [Open Images V7 licenses](https://storage.googleapis.com/openimages/web/factsfigures_v7.html#licenses) · [Open Images V7 downloads and metadata](https://storage.googleapis.com/openimages/web/download_v7.html) · [COCO terms](https://cocodataset.org/dataset/termsofuse.htm)
 
 The data script downloads official annotation indexes and individual selected images from the CVDF Open Images mirror and COCO's AWS bucket. It uses OI's own train, validation and test splits and reserves external held-out samples before picking training samples. Flickr photo IDs exclude known cross-source overlaps. SHA-256 catches identical image files across splits even if renamed. Samples with visually equivalent re-encodes and no shared Flickr ID can still evade those checks. Sample selection and replay order are seeded. Reruns use cached images and metadata. [Open Images image mirror](https://github.com/cvdfoundation/open-images-dataset#download-images-with-bounding-boxes-annotations) · [COCO downloads](https://github.com/cocodataset/cocodataset.github.io/blob/master/dataset/download.htm)
+
+### Version 2 held-out expansion
+
+The official indexes contain 105 validation and 360 test images with any phone box. The valid, non-group, non-depiction filter leaves 98 and 347. A valid person box exists on 26 and 72 of those images. The overlap requirement leaves 23 and 68. All 91 pass the metadata and license checks.
+
+The official train annotation index contains 4,312 images with any phone box, 783 with valid phone/person overlap, and only 175 overlapping images whose **every** phone and mapped person box is `xclick`. All 175 pass the image metadata license and Flickr-ID checks. The frozen lists use a seeded SHA-256 ordering and allocate 110 validation and 65 test additions, which give **133 images per expanded split**. The requested 350 per split is unattainable under the all-`xclick` rule with this source. The 133-image calibration set remains below the exporter's recommended 300. The training index likewise contains fewer handheld candidates than the original 3,000-image target. These counts come from annotation and image index metadata. [Open Images V7 source and annotation format](https://storage.googleapis.com/openimages/web/download_v7.html)
+
+The mirror returned object metadata for all 266 held-out images, with distinct ETag and byte-length pairs. The notebook verifies file SHA-256 after retrieving the images.
+
+The preparation and fitting paths assert pairwise disjointness by image ID, Flickr ID and file SHA-256. They reject missing frozen IDs and validate the official subset sizes. Version 1's Open Images scores use its bundled official sets only. Version 2 reports official, expanded and reserved test metrics, with the official subset retained for the Version 1 comparison. Expanded recall is the main +15-point gate. Precision is judged on the official test subset and COCO. Precision and AP50 for the reserved and expanded sets are indicative because OI train boxes are incomplete. Expanded validation serves checkpoint selection and the INT8 calibration set.
 
 | Open Images labels | COCO class | Zero-based ID |
 |---|---|---:|
@@ -55,7 +66,7 @@ The base values come from [A2 detector matrix](A2-detector-matrix.md), [A2 perce
 | 5. End-to-end, CLIP off | No comparable base in the reports | Repeat item 4 through the lead's activity and alert evaluator with CLIP disabled. Pending. |
 | 6. OEP at 0.5 FPS | Code 5 phone 73.02%, outside 14.49%, wearcam frequently boxed | Code 5 ≥73%, outside ≤14.5%. Inspect raw phone boxes on sampled outside-interval frames for wearcam errors. Pending. |
 | 7. CPU pipeline latency | A2 benchmark 128 ms p95 and 10.5 FPS capacity | p95 ≤150 ms, ≥4.8 FPS. Pending. |
-| 8. Verification | — | Ruff lint/format, mypy and 15 synthetic tests passed. COCO8 CPU ZIP/export/install smoke, full pytest, model pytest, and owned-package coverage ≥90% are pending. |
+| 8. Verification | — | Ruff lint/format, mypy and 28 synthetic tests passed, including notebook sync and split leakage by each identity. COCO8 CPU ZIP/export/install smoke, full pytest, model pytest, and owned-package coverage ≥90% are pending. |
 
 ## Reproduce
 
@@ -69,16 +80,16 @@ The corresponding Kaggle cells fetch the base checkpoint and run these commands 
 
 ```bash
 python -m scripts.prepare_detector_data --root /kaggle/working --weights weights/yolov8s.pt --device 0
-python -m scripts.finetune_detector --data /kaggle/working/handheld_phone/data.yaml --weights weights/yolov8s.pt --device 0 --work /kaggle/working/phone-training --out /kaggle/working/visionguard-phone-run.zip
+python -m scripts.finetune_detector --data /kaggle/working/handheld_phone/data.yaml --weights weights/yolov8s.pt --device 0 --work /kaggle/working/phone-training --out /kaggle/working/visionguard-phone-v2-run.zip
 ```
 
-On the laptop, first check `docker ps`, any active Docker build, and free RAM. Run the heavy commands only when the build and prod stack are stopped and there is enough RAM. Run one at a time.
+On the laptop, before each heavy job check `docker ps`, active Docker builds and available RAM. Require at least 5 GiB and no Docker build or production stack. Acquire `..\yCiC-wt\HEAVY.lock` atomically with `New-Item -ItemType File -ErrorAction Stop`, identifying A3, the command and the timestamp. Run one heavy command at a time and release the lock in `finally`.
 
 ```powershell
 docker ps
 Get-CimInstance Win32_OperatingSystem | Select-Object FreePhysicalMemory,TotalVisibleMemorySize
 New-Item -ItemType Directory -Force models/finetunes | Out-Null
-uv run python scripts/finetune_detector.py --from-run models/finetunes/visionguard-phone-run.zip --out models/finetunes/a3-int8 --install
+uv run python scripts/finetune_detector.py --from-run models/finetunes/visionguard-phone-v2-run.zip --out models/finetunes/a3-int8 --install
 $env:OBJECT_MODEL = 'yolov8s_phone_480_int8'
 uv run python scripts/benchmark_pipeline.py --detector-matrix models/finetunes/a3-int8/clip-detector.md --matrix-fps 0.5 --matrix-candidate $env:OBJECT_MODEL
 uv run python scripts/evaluate_pipeline.py --profile exam_strict --out models/finetunes/a3-int8/clip-pipeline.md --json models/finetunes/a3-int8/clip-pipeline.json

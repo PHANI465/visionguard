@@ -5,7 +5,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK = ROOT / "notebooks/finetune_detector.ipynb"
-MODULES = ("__init__.py", "detector_data.py", "prepare_detector_data.py", "finetune_detector.py")
+FILES = (
+    "__init__.py",
+    "detector_data.py",
+    "prepare_detector_data.py",
+    "finetune_detector.py",
+    "oi_phone_holdouts.txt",
+)
 
 PREFLIGHT = """import os
 import subprocess
@@ -37,15 +43,15 @@ Path("scripts").mkdir(exist_ok=True)
 subprocess.run([sys.executable, "-m", "pip", "install", "ultralytics==8.3.217"], check=True)
 """
 
-INSTRUCTIONS = """# VisionGuard handheld phone detector
+INSTRUCTIONS = """# VisionGuard handheld phone detector, Version 2
 
 1. Import this notebook into Kaggle.
 2. Enable a GPU accelerator and Internet in Notebook Settings.
-3. Select **Run All**. The notebook writes `/kaggle/working/visionguard-phone-run.zip`.
+3. Select **Run All**. The notebook writes `/kaggle/working/visionguard-phone-v2-run.zip`.
 4. Download that zip to `models/finetunes/` in the VisionGuard perception worktree.
 
-The notebook downloads annotation indexes and selected images, trains two COCO-80 trials, selects the
-model using Open Images validation, and reports the chosen model's results on external held-out data.
+The notebook selects the model on expanded Open Images validation and reports official and expanded
+test metrics separately. The embedded train hold-out lists are frozen before fitting.
 Estimated target is under three hours. Actual runtime depends on the GPU and download speed.
 """
 
@@ -76,7 +82,7 @@ subprocess.run(  # noqa: S603
 TRAIN = """from tempfile import mkdtemp
 
 work = mkdtemp(prefix="phone-training-", dir="/kaggle/working")
-bundle = "/kaggle/working/visionguard-phone-run.zip"
+bundle = "/kaggle/working/visionguard-phone-v2-run.zip"
 # Execute the embedded module with paths set by the notebook.
 subprocess.run(  # noqa: S603
     [
@@ -104,7 +110,7 @@ def notebook_text() -> str:
     sections = [("code", PREFLIGHT), ("markdown", INSTRUCTIONS)]
     sections.extend(
         ("code", f"%%writefile scripts/{name}\n" + (ROOT / "scripts" / name).read_text(encoding="utf-8-sig"))
-        for name in MODULES
+        for name in FILES
     )
     sections.extend([("code", PREPARE), ("code", TRAIN)])
     cells = []

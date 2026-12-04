@@ -22,6 +22,7 @@ from scripts.detector_data import (
     COCO_NAMES,
     IMAGE_SIZE,
     MAX_HELD_OUT,
+    OFFICIAL_OI_IMAGES,
     ROOT,
     SEED,
     TARGET_CLASSES,
@@ -33,6 +34,7 @@ from scripts.detector_data import (
     label_path,
     read_boxes,
     read_dataset,
+    read_oi_holdouts,
     write_dataset,
 )
 
@@ -43,7 +45,11 @@ NMS_IOU = 0.7
 VALIDATION_CONFIDENCES = (EVAL_CONFIDENCE, 0.35, 0.45)
 MAX_INT8_RECALL_LOSS = 0.02
 INSTALL_STEM = "yolov8s_phone_480_int8"
-BUNDLE_VERSION = 1
+BUNDLE_VERSION = 2
+OI_EXPANDED = "Open Images expanded handheld test"
+OI_OFFICIAL = "Open Images official handheld test"
+OI_RESERVED = "Open Images reserved train hold-out test"
+COCO_TEST = "COCO val2017 subset"
 COCO8_URL = "https://github.com/ultralytics/assets/releases/download/v0.0.0/coco8.zip"
 TARGET_IDS = {COCO_IDS[name] for name in TARGET_CLASSES}
 
@@ -176,11 +182,13 @@ def comparison(output: Path, title: str, sections: dict[str, dict[str, Score]]) 
     ]
     for section, models in sections.items():
         record[section] = {}
+        lines.extend(["", f"## {section}", ""])
+        if section in {OI_EXPANDED, OI_RESERVED}:
+            lines.extend(
+                ["Precision and AP50 are indicative because Open Images train boxes are incomplete.", ""]
+            )
         lines.extend(
             [
-                "",
-                f"## {section}",
-                "",
                 "| Model | Class | Truth boxes | Predictions | Matches | Precision | Recall | AP50 |",
                 "|---|---|---:|---:|---:|---:|---:|---:|",
             ]
@@ -247,12 +255,56 @@ def f1(metric: Metric) -> float:
 def manifest_summary(entries: Sequence[dict[str, Any]]) -> dict[str, Any]:
     summary: dict[str, Any] = {}
     for row in entries:
-        key = f"{row['source']}/{row['split']}"
+        key = f"{row['source']}/{row['split']}/{row.get('source_split', row['split'])}"
         group = summary.setdefault(key, {"images": 0, "human_boxes": Counter(), "pseudo_boxes": Counter()})
         group["images"] += 1
         for kind in ("human_boxes", "pseudo_boxes"):
             group[kind].update(row[kind])
     return summary
+
+
+def read_manifest(root: Path) -> dict[Path, dict[str, Any]]:
+    rows: dict[Path, dict[str, Any]] = {}
+    for line in external(root / "attribution.jsonl").read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        path = external(root / row["path"])
+        if not path.is_relative_to(root) or path in rows:
+            raise ValueError(f"Unexpected or duplicate attribution path: {path}")
+        rows[path] = row
+    return rows
+
+
+def verify_manifest(splits: dict[str, list[Path]], manifest: dict[Path, dict[str, Any]]) -> None:
+    identities = {}
+    for split, images in splits.items():
+        for image in images:
+            row = manifest.get(image)
+            if row is None or row["split"] != split or not row["image_id"]:
+                raise ValueError(f"Missing or incorrect {split} attribution: {image}")
+            identities[image] = (row["image_id"], row["flickr_id"])
+    check_disjoint(splits, identities)
+
+
+def oi_partition(
+    images: Sequence[Path],
+    manifest: dict[Path, dict[str, Any]],
+    split: str,
+) -> tuple[list[Path], list[Path]]:
+    official, reserved = [], []
+    upstream = "validation" if split == "val" else "test"
+    for image in images:
+        row = manifest[image]
+        if row["source"] == "oi" and row["source_split"] == upstream:
+            official.append(image)
+        elif row["source"] == "oi" and row["source_split"] == "train":
+            reserved.append(image)
+        else:
+            raise ValueError(f"Unexpected Open Images {split} source: {image}")
+    if len(official) != OFFICIAL_OI_IMAGES[split] or not reserved:
+        raise ValueError(
+            f"Open Images {split} must contain the complete official subset and frozen additions"
+        )
+    return official, reserved
 
 
 def pack(
@@ -331,11 +383,16 @@ def train_run(
     work.mkdir(parents=True, exist_ok=True)
     smoke = data.name == "coco8.yaml" and data == Path("coco8.yaml").resolve()
     trials: tuple[Trial, ...]
+    official_val: list[Path] = []
+    tests: dict[str, list[Path]]
     if smoke:
         if device != "cpu":
             raise ValueError("COCO8 smoke training must use the CPU")
         splits, entries = coco8(ROOT / "data/external/coco8")
         trials = (Trial(0, 1, 0),)
+        check_disjoint(splits)
+        display_name = "COCO8 smoke test"
+        tests = {display_name: splits["test"]}
     else:
         if device == "cpu":
             raise ValueError(
@@ -344,12 +401,23 @@ def train_run(
         if size != IMAGE_SIZE:
             raise ValueError(f"The production detector input size must be {IMAGE_SIZE}")
         splits = read_dataset(data, ("train", "val", "test", "coco_test"))
-        entries = [
-            json.loads(line)
-            for line in external(data.parent / "attribution.jsonl").read_text(encoding="utf-8").splitlines()
-        ]
+        manifest = read_manifest(data.parent)
+        verify_manifest(splits, manifest)
+        frozen = read_oi_holdouts()
+        official_val, reserved_val = oi_partition(splits["val"], manifest, "val")
+        official_test, reserved_test = oi_partition(splits["test"], manifest, "test")
+        for split, images in (("val", reserved_val), ("test", reserved_test)):
+            if {manifest[image]["image_id"] for image in images} != set(frozen[split]):
+                raise ValueError(f"Prepared Open Images {split} differs from the frozen IDs")
+        entries = list(manifest.values())
+        display_name = OI_EXPANDED
+        tests = {
+            OI_EXPANDED: splits["test"],
+            OI_OFFICIAL: official_test,
+            OI_RESERVED: reserved_test,
+            COCO_TEST: splits["coco_test"],
+        }
         trials = TRIALS
-    check_disjoint(splits)
     # The manifest preserves the stratified replay ordering established at preparation time.
     replay = [
         external(data.parent / row["path"])
@@ -383,6 +451,9 @@ def train_run(
                 str(conf): {**metric_dict(metric), "f1": f1(metric)}
                 for conf, metric in zip(VALIDATION_CONFIDENCES, metrics, strict=True)
             }
+            row["official_validation"] = metric_dict(
+                evaluate(fit / "weights/best.pt", official_val, size, device)["cell phone"]
+            )
         run_rows.append(row)
     selected = (
         0
@@ -396,10 +467,6 @@ def train_run(
             row["selected_fit"] = (
                 row["source"] != "coco" or external(data.parent / row["path"]) in selected_replay
             )
-    display_name = "COCO8 smoke test" if smoke else "Open Images handheld test"
-    tests = {display_name: splits["test"]}
-    if not smoke:
-        tests["COCO val2017 subset"] = splits["coco_test"]
     comparison(
         work / "comparison.md",
         "PyTorch detector comparison",
@@ -422,6 +489,8 @@ def train_run(
         "selected_trial": selected + 1,
         "trials": run_rows,
         "test_section": display_name,
+        "precision_gate_sections": [] if smoke else [OI_OFFICIAL, COCO_TEST],
+        "validation_precision_indicative": not smoke,
         "dataset": manifest_summary([row for row in entries if row.get("selected_fit", True)]),
         "validation_confidence": None
         if smoke
@@ -525,7 +594,10 @@ def from_run(archive: Path, output: Path, models_dir: Path | None = None) -> Pat
         directory = Path(temporary)
         unpack(archive, directory)
         run = json.loads((directory / "run.json").read_text(encoding="utf-8"))
-        if run["version"] != BUNDLE_VERSION or digest(directory / "best.pt") != run["checkpoint_sha256"]:
+        if (
+            run["version"] not in {1, BUNDLE_VERSION}
+            or digest(directory / "best.pt") != run["checkpoint_sha256"]
+        ):
             raise ValueError("Unsupported bundle version or checkpoint checksum mismatch")
         if run["smoke"] and models_dir is not None and external(models_dir) == ROOT / "models":
             raise ValueError("Use an isolated --models-dir for smoke weights")
@@ -535,7 +607,19 @@ def from_run(archive: Path, output: Path, models_dir: Path | None = None) -> Pat
         splits = {split: image_files(directory, f"images/{split}") for split in ("val", "test")}
         if max(map(len, splits.values())) > MAX_HELD_OUT:
             raise ValueError("Bundled evaluation split exceeds the image cap")
-        check_disjoint(splits)
+        tests = {run["test_section"]: splits["test"]}
+        if run["version"] == BUNDLE_VERSION and not run["smoke"]:
+            manifest = read_manifest(directory)
+            verify_manifest(splits, manifest)
+            oi_partition(splits["val"], manifest, "val")
+            official, reserved = oi_partition(splits["test"], manifest, "test")
+            tests.update({OI_OFFICIAL: official, OI_RESERVED: reserved})
+        else:
+            if not run["smoke"] and any(len(splits[key]) != size for key, size in OFFICIAL_OI_IMAGES.items()):
+                raise ValueError(
+                    "Version 1 requires its original official Open Images validation and test sets"
+                )
+            check_disjoint(splits)
         # Ultralytics requires a train key even for export; leave its manifest empty.
         descriptor = write_dataset(directory, {"train": [], **splits})
         weights = directory / "best.pt"
@@ -554,32 +638,34 @@ def from_run(archive: Path, output: Path, models_dir: Path | None = None) -> Pat
                 workers=0,
             )
         )
-        scores = evaluate(ir, splits["test"], size, "cpu")
         torch_scores = json.loads((directory / "comparison.json").read_text(encoding="utf-8"))
-        pytorch = {
-            name: Metric(**{key: score[key] for key in ("truth", "predicted", "matched", "map50")})
-            for name, score in torch_scores[run["test_section"]]["Fine-tuned PyTorch"].items()
+        comparisons = {
+            name: {
+                "Fine-tuned PyTorch (from bundle)": {
+                    cls: Metric(**{key: score[key] for key in ("truth", "predicted", "matched", "map50")})
+                    for cls, score in torch_scores[name]["Fine-tuned PyTorch"].items()
+                },
+                "Fine-tuned OpenVINO INT8": evaluate(ir, images, size, "cpu"),
+            }
+            for name, images in tests.items()
         }
-        pt_recall = pytorch["cell phone"].recall
-        ir_recall = scores["cell phone"].recall
-        loss = pt_recall - ir_recall if pt_recall is not None and ir_recall is not None else None
         report = output / "int8-comparison.md"
-        comparison(
-            report,
-            "CPU INT8 detector comparison",
-            {
-                run["test_section"]: {
-                    "Fine-tuned PyTorch (from bundle)": pytorch,
-                    "Fine-tuned OpenVINO INT8": scores,
-                }
-            },
-        )
+        comparison(report, "CPU INT8 detector comparison", comparisons)
         with report.open("a", encoding="utf-8") as stream:
-            if loss is None:
-                stream.write("\nPhone recall delta unavailable because there are no phone boxes.\n")
-            else:
-                status = "pass" if loss <= MAX_INT8_RECALL_LOSS + 1e-9 else "fail"
-                stream.write(f"\nPhone recall loss {loss * 100:+.2f} points ({status}, limit 2 points).\n")
+            for name, models in comparisons.items():
+                pt_recall = models["Fine-tuned PyTorch (from bundle)"]["cell phone"].recall
+                ir_recall = models["Fine-tuned OpenVINO INT8"]["cell phone"].recall
+                if pt_recall is None or ir_recall is None:
+                    stream.write(f"\n{name} has no phone boxes for the recall delta.\n")
+                    continue
+                loss = pt_recall - ir_recall
+                if name == run["test_section"]:
+                    status = "pass" if loss <= MAX_INT8_RECALL_LOSS + 1e-9 else "fail"
+                    stream.write(
+                        f"\n{name} phone recall loss {loss * 100:+.2f} points ({status}, limit 2 points).\n"
+                    )
+                else:
+                    stream.write(f"\n{name} phone recall loss {loss * 100:+.2f} points.\n")
         if models_dir is not None:
             install(weights, ir, models_dir, size)
         destination = output / ir.name
