@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 
 export type Theme = "light" | "dark";
 interface UiState {
@@ -48,6 +48,22 @@ export const useProctorPrefs = create<ProctorPrefs>()(
       setAlertSound: (alertSound) => set({ alertSound }),
     }),
     { name: "vg-proctor" },
+  ),
+);
+
+interface CameraOwner {
+  sessionId: string | null;
+  claim: (id: string) => void;
+  release: () => void;
+}
+export const useCameraOwner = create<CameraOwner>()(
+  persist(
+    (set) => ({
+      sessionId: null,
+      claim: (sessionId) => set({ sessionId }),
+      release: () => set({ sessionId: null }),
+    }),
+    { name: "vg-camera-owner", storage: createJSONStorage(() => sessionStorage) },
   ),
 );
 

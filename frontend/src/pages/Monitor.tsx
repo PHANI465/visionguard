@@ -15,9 +15,32 @@ import { useAuthStore } from "../store/auth";
 import { liveStoreFor } from "../store/live";
 import { Roster, sessionTitle } from "../components/Roster";
 import { advanceOrder, applyOrder, emptyOrderState, rankedSessions } from "../utils/ranking";
-import { useCameraDefaults, useProctorPrefs, useUiStore } from "../store/ui";
+import { useCameraDefaults, useCameraOwner, useProctorPrefs, useUiStore } from "../store/ui";
 import type { AnomalyMessage, SessionListItem } from "../types/api";
 import { fmtTime, labelText, levelFromSeverity } from "../utils/format";
+
+export function cameraEnabledFor(sessionId: string, ownedSessionId: string | null): boolean {
+  return ownedSessionId !== null && sessionId === ownedSessionId;
+}
+
+export function gridTiles(
+  sessions: readonly SessionListItem[],
+  opts: { page: number; grid: number; focusedId: string | null; ownedId: string | null },
+): SessionListItem[] {
+  if (opts.focusedId) {
+    const focus = sessions.find((s) => s.id === opts.focusedId);
+    if (!focus) return [];
+    const owned =
+      opts.ownedId && opts.ownedId !== focus.id ? sessions.find((s) => s.id === opts.ownedId) : undefined;
+    return owned ? [focus, owned] : [focus];
+  }
+  const slice = sessions.slice(opts.page * opts.grid, opts.page * opts.grid + opts.grid);
+  const owned = opts.ownedId ? sessions.find((s) => s.id === opts.ownedId) : undefined;
+  if (owned && !slice.some((s) => s.id === owned.id)) {
+    return slice.length < opts.grid ? [...slice, owned] : [...slice.slice(0, opts.grid - 1), owned];
+  }
+  return slice;
+}
 
 function EventDrawer({ event, onClose }: { event: AnomalyMessage | null; onClose: () => void }) {
   return (
@@ -218,6 +241,7 @@ export function NewSessionDialog({ onCreated }: { onCreated: (id: string) => voi
   const profiles = useProfiles();
   const toast = useUiStore((s) => s.toast);
   const defaults = useCameraDefaults();
+  const claimCamera = useCameraOwner((s) => s.claim);
   const qc = useQueryClient();
 
   const create = useMutation({
@@ -242,6 +266,7 @@ export function NewSessionDialog({ onCreated }: { onCreated: (id: string) => voi
       toast("Session started");
       setOpen(false);
       setProgress(null);
+      if (s.source_type === "browser") claimCamera(s.id);
       void qc.invalidateQueries({ queryKey: ["sessions"] });
       onCreated(s.id);
     },
@@ -346,6 +371,12 @@ export default function Monitor() {
   const alertSound = useProctorPrefs((s) => s.alertSound);
   const setAlertSound = useProctorPrefs((s) => s.setAlertSound);
   const highAlerts = useHighAlerts(items, alertSound);
+  const ownedCameraId = useCameraOwner((s) => s.sessionId);
+  const releaseCamera = useCameraOwner((s) => s.release);
+
+  useEffect(() => {
+    if (ownedCameraId && items.length > 0 && !items.some((s) => s.id === ownedCameraId)) releaseCamera();
+  }, [ownedCameraId, items, releaseCamera]);
 
   useEffect(() => {
     if (!proctor) {
@@ -376,9 +407,7 @@ export default function Monitor() {
 
   const pages = Math.max(1, Math.ceil(sessions.length / grid));
   const currentPage = Math.min(page, pages - 1);
-  const visible = focused
-    ? sessions.filter((s) => s.id === focused)
-    : sessions.slice(currentPage * grid, currentPage * grid + grid);
+  const visible = gridTiles(sessions, { page: currentPage, grid, focusedId: focused, ownedId: ownedCameraId });
   const visibleIds = visible.map((s) => s.id);
   const cols = focused || grid === 1 ? "md:grid-cols-1" : grid === 4 ? "md:grid-cols-2" : "md:grid-cols-3";
 
@@ -461,11 +490,11 @@ export default function Monitor() {
         </section>
       )}
       <div className={`grid gap-4 ${cols}`}>
-        {visible.map((s, i) => (
+        {visible.map((s) => (
           <LiveTile
             key={s.id}
             session={s}
-            enableCamera={i === 0}
+            enableCamera={cameraEnabledFor(s.id, ownedCameraId)}
             wsEnabled
             previewFps={focused === s.id ? s.target_fps : Math.min(GRID_PREVIEW_FPS, s.target_fps)}
             alerted={s.id in highAlerts.alerts}
