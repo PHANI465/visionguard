@@ -1,0 +1,348 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { errorMessage } from "../api/client";
+import { sessionsApi, uploadsApi, useProfiles, useSessions, useStopSession } from "../api/endpoints";
+import { OverlayCanvas, type OverlayLayers, DEFAULT_LAYERS } from "../components/OverlayCanvas";
+import { ActivityBadge, Badge, Empty, ErrorState, Loading, SeverityGauge } from "../components/ui";
+import { useBrowserCamera } from "../hooks/useBrowserCamera";
+import { useLiveSession } from "../hooks/useLiveSession";
+import { useAuthStore } from "../store/auth";
+import { liveStoreFor } from "../store/live";
+import { useCameraDefaults, useUiStore } from "../store/ui";
+import type { AnomalyMessage, SessionListItem } from "../types/api";
+import { fmtTime, labelText, levelFromSeverity } from "../utils/format";
+
+function EventDrawer({ event, onClose }: { event: AnomalyMessage | null; onClose: () => void }) {
+  return (
+    <Dialog.Root open={Boolean(event)} onOpenChange={(open) => !open && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 bg-black/50" />
+        <Dialog.Content className="card fixed right-0 top-0 h-full w-full max-w-md overflow-auto p-5" aria-describedby={undefined}>
+          <Dialog.Title className="text-lg font-semibold">Event detail</Dialog.Title>
+          {event && (
+            <div className="mt-3 space-y-2 text-sm">
+              <p><strong>Time:</strong> <span className="tnum">{fmtTime(event.timestamp)}</span></p>
+              <p><strong>Level:</strong> {event.level}</p>
+              <p><strong>Severity:</strong> <span className="tnum">{Math.round(event.severity * 100)} / 100</span></p>
+              <p><strong>Flags:</strong> {event.flags.join(", ") || "—"}</p>
+              <p><strong>Activity:</strong> {event.activity_label ? labelText(event.activity_label) : "—"}</p>
+              <p><strong>Rule / deviation:</strong> <span className="tnum">{event.rule_score} / {event.deviation_score}</span></p>
+              {event.snapshot_url && (
+                <img src={event.snapshot_url} alt="Event snapshot" className="w-full rounded border" />
+              )}
+            </div>
+          )}
+          <Dialog.Close className="btn mt-4">Close</Dialog.Close>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+export function LiveTile({ session, enableCamera, onSelect }: { session: SessionListItem; enableCamera: boolean; onSelect?: () => void }) {
+  const { connection } = useLiveSession(session.id);
+  const store = liveStoreFor(session.id);
+  const activity = store((s) => s.activity);
+  const overlay = store((s) => s.overlay);
+  const status = store((s) => s.status);
+  const anomalies = store((s) => s.anomalies);
+  const [layers, setLayers] = useState<OverlayLayers>(DEFAULT_LAYERS);
+  const [selectedEvent, setSelectedEvent] = useState<AnomalyMessage | null>(null);
+  const [announce, setAnnounce] = useState("");
+  const stop = useStopSession();
+  const toast = useUiStore((s) => s.toast);
+  const isBrowser = session.source_type === "browser";
+  const camera = useBrowserCamera({ ingestUrl: session.ingest_url, targetFps: session.target_fps, enabled: enableCamera && isBrowser });
+  const getOverlay = useCallback(() => liveStoreFor(session.id).getState().overlay, [session.id]);
+  const severity = overlay?.severity ?? (anomalies[0]?.severity ?? 0);
+  const latestHigh = anomalies.find((a) => a.level === "high");
+
+  useEffect(() => {
+    if (latestHigh) setAnnounce(`High severity alert: ${latestHigh.flags.join(", ")} at ${fmtTime(latestHigh.timestamp)}`);
+  }, [latestHigh]);
+
+  const toggleLayer = (key: keyof OverlayLayers) => setLayers((l) => ({ ...l, [key]: !l[key] }));
+
+  return (
+    <article className="card overflow-hidden" aria-label={`Live session ${session.id}`}>
+      <div className="sr-only" aria-live="assertive" aria-atomic="true">{announce}</div>
+      <div className="relative aspect-video bg-slate-900">
+        {isBrowser ? (
+          <>
+            {/* Local browser camera preview; overlay is drawn from WS overlay messages. */}
+            <video ref={camera.videoRef} muted playsInline className="h-full w-full object-contain" aria-label="Browser camera preview" />
+            <OverlayCanvas getOverlay={getOverlay} layers={layers} />
+          </>
+        ) : (
+          <img
+            src={`/api/v1/sessions/${session.id}/preview.mjpg?token=${encodeURIComponent(useAuthStore.getState().accessToken ?? "")}`}
+            alt="Server camera preview with overlay drawn by the server"
+            className="h-full w-full object-contain"
+          />
+        )}
+        <div className="absolute left-2 top-2 flex gap-2">
+          <ActivityBadge label={activity?.label ?? null} />
+          <Badge level={levelFromSeverity(severity)}>{levelFromSeverity(severity)}</Badge>
+        </div>
+      </div>
+      <div className="space-y-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-semibold">{session.metadata.exam_name ?? "Live session"}</h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              {session.source_type} · {session.rules_profile} · <span className="tnum">{session.target_fps} fps</span> · {connection}
+            </p>
+          </div>
+          <div className="flex gap-2">
+            {onSelect && <button type="button" className="btn-secondary" onClick={onSelect}>Focus</button>}
+            <Link className="btn-secondary" to={`/sessions/${session.id}`}>Details</Link>
+            <button
+              type="button"
+              className="btn-danger"
+              disabled={stop.isPending}
+              onClick={() => stop.mutate(session.id, { onSuccess: () => toast("Session stopped"), onError: (e) => toast(errorMessage(e), "error") })}
+            >
+              Stop
+            </button>
+          </div>
+        </div>
+        {camera.state === "denied" && (
+          <div role="alert" className="rounded border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+            {camera.error} The live overlay still updates from the mock stream.
+          </div>
+        )}
+        <SeverityGauge value={severity} />
+        {status?.state === "calibrating" && (
+          <div>
+            <p className="text-sm">Calibrating baseline… <span className="tnum">{Math.round((status.baseline_progress ?? 0) * 100)}%</span></p>
+            <div className="h-2 rounded bg-slate-200 dark:bg-slate-700" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((status.baseline_progress ?? 0) * 100)} aria-label="Baseline calibration progress">
+              <div className="h-full rounded bg-emerald-600" style={{ width: `${(status.baseline_progress ?? 0) * 100}%` }} />
+            </div>
+          </div>
+        )}
+        <p className="text-sm">
+          <span className="tnum">{status?.fps ?? session.target_fps} fps</span> · latency p50{" "}
+          <span className="tnum">{status?.latency_ms_p50 ?? 0} ms</span> · frames{" "}
+          <span className="tnum">{status?.frames_processed ?? session.total_frames}</span>
+        </p>
+        <fieldset className="flex flex-wrap gap-3 text-sm">
+          <legend className="font-medium">Overlay layers</legend>
+          {(Object.keys(layers) as (keyof OverlayLayers)[]).map((key) => (
+            <label key={key} className="flex items-center gap-1">
+              <input type="checkbox" checked={layers[key]} onChange={() => toggleLayer(key)} /> {key}
+            </label>
+          ))}
+        </fieldset>
+        <div>
+          <h4 className="font-medium">Alert ticker</h4>
+          {anomalies.length === 0 ? (
+            <p className="text-sm text-slate-600 dark:text-slate-300">No alerts yet.</p>
+          ) : (
+            <ul className="mt-1 max-h-40 space-y-1 overflow-auto">
+              {anomalies.map((a) => (
+                <li key={a.event_id}>
+                  <button type="button" className="btn-secondary w-full justify-start" onClick={() => setSelectedEvent(a)}>
+                    <Badge level={a.level}>{a.level}</Badge> <span className="tnum">{fmtTime(a.timestamp)}</span> {a.flags.join(", ")}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+      <EventDrawer event={selectedEvent} onClose={() => setSelectedEvent(null)} />
+    </article>
+  );
+}
+
+function parseMetadata(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split("\n")) {
+    const idx = line.indexOf("=");
+    if (idx > 0) out[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+  }
+  return out;
+}
+
+export function NewSessionDialog({ onCreated }: { onCreated: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [sourceType, setSourceType] = useState("browser");
+  const [sourceId, setSourceId] = useState("browser");
+  const [profile, setProfile] = useState("exam_strict");
+  const [fps, setFps] = useState(5);
+  const [metadata, setMetadata] = useState("exam_name=CS301 Midterm\nstudent_id=stu_12345");
+  const [consent, setConsent] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const profiles = useProfiles();
+  const toast = useUiStore((s) => s.toast);
+  const defaults = useCameraDefaults();
+  const qc = useQueryClient();
+
+  const create = useMutation({
+    mutationFn: async () => {
+      let sid = sourceId;
+      if (sourceType === "file") {
+        const input = document.getElementById("session-file") as HTMLInputElement | null;
+        const file = input?.files?.[0];
+        if (!file) throw new Error("Choose a video file to upload.");
+        const uploaded = await uploadsApi.upload(file, setProgress);
+        sid = uploaded.upload_id;
+      }
+      return sessionsApi.create({
+        source_type: sourceType,
+        source_id: sourceType === "browser" ? "browser" : sid,
+        rules_profile: profile,
+        target_fps: fps,
+        metadata: parseMetadata(metadata),
+      });
+    },
+    onSuccess: (s) => {
+      toast("Session started");
+      setOpen(false);
+      setProgress(null);
+      void qc.invalidateQueries({ queryKey: ["sessions"] });
+      onCreated(s.id);
+    },
+    onError: (e) => { setFileError(errorMessage(e, "Could not start session")); toast(errorMessage(e), "error"); },
+  });
+
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger asChild>
+        <button type="button" className="btn">New session</button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 bg-black/50" />
+        <Dialog.Content className="card fixed left-1/2 top-1/2 max-h-[90vh] w-full max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-auto p-5" aria-describedby="new-session-desc">
+          <Dialog.Title className="text-lg font-semibold">New session</Dialog.Title>
+          <Dialog.Description id="new-session-desc" className="text-sm text-slate-600 dark:text-slate-300">
+            Choose a source and rules profile. A consent notice is shown before any camera starts.
+          </Dialog.Description>
+          <form
+            className="mt-4 space-y-4"
+            onSubmit={(e) => { e.preventDefault(); create.mutate(); }}
+          >
+            <div>
+              <label className="label" htmlFor="source-type">Source type</label>
+              <select id="source-type" className="input" value={sourceType} onChange={(e) => { setSourceType(e.target.value); defaults.set({ sourceType: e.target.value }); }}>
+                <option value="browser">Browser camera</option>
+                <option value="webcam">Server webcam</option>
+                <option value="rtsp">RTSP stream</option>
+                <option value="file">Video file upload</option>
+              </select>
+            </div>
+            {sourceType === "webcam" && (
+              <div>
+                <label className="label" htmlFor="source-id">Webcam index</label>
+                <input id="source-id" className="input" value={sourceId} onChange={(e) => setSourceId(e.target.value)} />
+              </div>
+            )}
+            {sourceType === "rtsp" && (
+              <div>
+                <label className="label" htmlFor="source-id">RTSP URL</label>
+                <input id="source-id" className="input" placeholder="rtsp://…" value={sourceId} onChange={(e) => setSourceId(e.target.value)} required />
+              </div>
+            )}
+            {sourceType === "file" && (
+              <div>
+                <label className="label" htmlFor="session-file">Video file</label>
+                <input id="session-file" type="file" accept="video/*" className="input" />
+                {progress !== null && <p className="tnum text-sm" role="status">Uploading… {progress}%</p>}
+              </div>
+            )}
+            <div>
+              <label className="label" htmlFor="profile">Rules profile</label>
+              <select id="profile" className="input" value={profile} onChange={(e) => { setProfile(e.target.value); defaults.set({ rulesProfile: e.target.value }); }}>
+                {(profiles.data ?? []).map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="label" htmlFor="fps">Target FPS (1–30)</label>
+              <input id="fps" type="number" min={1} max={30} className="input" value={fps} onChange={(e) => { setFps(Number(e.target.value)); defaults.set({ targetFps: Number(e.target.value) }); }} />
+            </div>
+            <div>
+              <label className="label" htmlFor="metadata">Metadata (one key=value per line)</label>
+              <textarea id="metadata" className="input" rows={3} value={metadata} onChange={(e) => setMetadata(e.target.value)} />
+            </div>
+            <div className="rounded border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:bg-amber-950 dark:text-amber-100" role="note">
+              <strong>Consent notice:</strong> this session captures video for activity monitoring and anomaly
+              detection. Snapshots of flagged events may be stored according to the retention settings.
+              Do not start a camera session without the subject's knowledge and consent.
+            </div>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} required />
+              I confirm consent has been obtained and understand video will be monitored.
+            </label>
+            {fileError && <p role="alert" className="text-sm text-red-700">{fileError}</p>}
+            <div className="flex gap-2">
+              <button type="submit" className="btn" disabled={!consent || create.isPending}>
+                {create.isPending ? "Starting…" : "Start session"}
+              </button>
+              <Dialog.Close className="btn-secondary">Cancel</Dialog.Close>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+export default function Monitor() {
+  const canCreate = useAuthStore((s) => s.hasRole("monitor"));
+  const { data, isLoading, isError, error, refetch } = useSessions({ status: "active", page: 1, page_size: 20 });
+  const [grid, setGrid] = useState<1 | 4 | 9>(4);
+  const [proctor, setProctor] = useState(false);
+  const [focused, setFocused] = useState<string | null>(null);
+
+  const sessions = useMemo(() => {
+    const items = [...(data?.items ?? [])];
+    if (proctor) {
+      items.sort((a, b) => {
+        const storeA = liveStoreFor(a.id).getState();
+        const storeB = liveStoreFor(b.id).getState();
+        const sevB = (storeB.overlay?.severity ?? 0) - (storeA.overlay?.severity ?? 0);
+        return sevB !== 0 ? sevB : storeB.anomalies.length - storeA.anomalies.length;
+      });
+    }
+    return items;
+  }, [data, proctor]);
+
+  const visible = focused ? sessions.filter((s) => s.id === focused) : sessions.slice(0, grid);
+  const cols = focused || grid === 1 ? "md:grid-cols-1" : grid === 4 ? "md:grid-cols-2" : "md:grid-cols-3";
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-bold">Live Monitoring</h1>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <label className="text-sm" htmlFor="grid-size">Grid</label>
+          <select id="grid-size" className="input w-auto" value={grid} onChange={(e) => { setGrid(Number(e.target.value) as 1 | 4 | 9); setFocused(null); }}>
+            <option value={1}>1×1</option>
+            <option value={4}>2×2</option>
+            <option value={9}>3×3</option>
+          </select>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={proctor} onChange={(e) => setProctor(e.target.checked)} /> Proctor view (sort by severity)
+          </label>
+          {focused && <button type="button" className="btn-secondary" onClick={() => setFocused(null)}>Show grid</button>}
+          {canCreate && <NewSessionDialog onCreated={(id) => setFocused(id)} />}
+        </div>
+      </div>
+      {isLoading && <Loading label="Loading active sessions" />}
+      {isError && <ErrorState message={errorMessage(error)} onRetry={() => void refetch()} />}
+      {!isLoading && !isError && sessions.length === 0 && (
+        <Empty title="No active sessions">
+          <p className="mt-1 text-sm">Start a new session to see the live skeleton, activity and alerts here.</p>
+        </Empty>
+      )}
+      <div className={`grid gap-4 ${cols}`}>
+        {visible.map((s, i) => (
+          <LiveTile key={s.id} session={s} enableCamera={i === 0} onSelect={() => setFocused(s.id)} />
+        ))}
+      </div>
+    </div>
+  );
+}
