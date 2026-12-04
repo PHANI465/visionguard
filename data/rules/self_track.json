@@ -1,0 +1,61 @@
+{
+  "name": "self_track",
+  "description": "Personal activity tracking with alerts and severity disabled.",
+  "rules": [
+    {
+      "id": "phone_use",
+      "description": "phone use",
+      "signal": "activity",
+      "op": "==",
+      "value": "phone_use",
+      "min_duration_s": 60,
+      "severity": 0.4,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "absent",
+      "description": "absent",
+      "signal": "face_present",
+      "op": "==",
+      "value": false,
+      "min_duration_s": 300,
+      "severity": 0.3,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "slouching",
+      "description": "slouching",
+      "signal": "posture",
+      "op": "==",
+      "value": "slouching",
+      "min_duration_s": 600,
+      "severity": 0.3,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "eyes_closed",
+      "description": "eyes closed",
+      "signal": "eyes_closed",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 20,
+      "severity": 0.5,
+      "cooldown_s": 10,
+      "enabled": true
+    }
+  ],
+  "thresholds": {
+    "low": 0.35,
+    "medium": 0.65,
+    "high": 0.85
+  },
+  "baseline_enabled": false,
+  "baseline_window_s": 60,
+  "ema_alpha": 0.4,
+  "alerts_enabled": false,
+  "severity_enabled": false,
+  "event_cooldown_s": 120
+}
