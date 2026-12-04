@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:8000"
 
     # --- database / redis
-    database_url: str = "postgresql+asyncpg://visionguard:visionguard@localhost:5433/visionguard"
+    database_url: str = "postgresql+asyncpg://visionguard:visionguard@localhost:55432/visionguard"
     redis_url: str = "redis://localhost:6379/0"
 
     # --- auth

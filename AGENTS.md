@@ -14,7 +14,7 @@ Spec: `docs/VisionGuard-spec.md`. **Lead decisions override the spec:** `docs/pl
 ## Environment (Windows 11, no NVIDIA GPU)
 * Shell is PowerShell. Python env via **uv**: `uv sync --extra ml --group dev`, run things with `uv run ...`.
 * CPU-only inference: MediaPipe Tasks (CPU) + Ultralytics YOLO exported to **OpenVINO**. Never assume CUDA.
-* Infra: `docker compose up -d` → Postgres on **localhost:5433** (local PG14 owns 5432), Redis on 6379.
+* Infra: `docker compose up -d` → Postgres on **localhost:55432** (local PG14 service uses 5433), Redis on 6379.
 * Model weights go in `models/` (git-ignored) via `uv run python scripts/download_models.py`.
 
 ## Commands

@@ -62,7 +62,7 @@ W4  M3 briefs: audio (Codex), VLM via Claude API (Claude), fusion + fatigue UI (
 
 ## Things only the human can do (schedule these early)
 
-1. Start **Docker Desktop** (Postgres runs on host port **5433** because local Postgres 14 owns 5432).
+1. Start **Docker Desktop** (Postgres runs on host port **55432** because the local Postgres 14 service uses 5433).
 2. Record **3–5 short test videos** with the laptop webcam into `data/sample_videos/` (see the shot list in `briefs/A-perception.md`).
 3. After W2: record **≥2 h of labeled sessions** with `scripts/collect_training_data.py` (yourself + 1–2 volunteers, with consent) so the GRU can be trained.
 4. Create the GitHub repo when ready to publish (the spec suggests `PHANI465/visionguard`). The lead pushes only on request.

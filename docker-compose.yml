@@ -1,5 +1,5 @@
 # Dev infrastructure. The backend runs natively (uv) so it can reach the webcam (00-ANALYSIS D6).
-# Postgres is published on 5433 because a local PostgreSQL 14 service owns 5432.
+# Postgres is published on 55432 because the local PostgreSQL 14 service listens on 5433.
 services:
   postgres:
     image: postgres:16-alpine
@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: visionguard
       POSTGRES_PASSWORD: visionguard
       POSTGRES_DB: visionguard
-    ports: ["5433:5432"]
+    ports: ["55432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U visionguard -d visionguard"]
