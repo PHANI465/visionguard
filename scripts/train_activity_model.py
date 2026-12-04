@@ -14,7 +14,7 @@ from sklearn.metrics import f1_score
 from torch import Tensor
 from torch.utils.data import DataLoader, Dataset
 
-from backend.activity.clips import clip_labels, replay
+from backend.activity.clips import clip_labels, replay, validate_duration
 from backend.activity.heuristic import HeuristicActivityClassifier
 from backend.activity.hybrid import HybridActivityClassifier
 from backend.activity.model import ActivityGRU, TemporalModelClassifier
@@ -197,6 +197,7 @@ def train_clips(directory: Path, labels_path: Path, out: Path, epochs: int, seed
         # New annotations can score an existing perception cache without decoding the video again.
         # CE uses the first annotated label during an overlap; replay credits all valid labels.
         segments = truth[clip.path.with_suffix(".mp4").name]
+        validate_duration(clip, segments)
         offsets = clip.timestamps - clip.timestamps[0]
         clip.labels = np.array(
             [next((LABELS.index(label) for a, b, label in segments if a <= ts < b), -1) for ts in offsets],

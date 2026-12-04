@@ -5,6 +5,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
+
 from backend.activity.recordings import Recording
 from backend.core.protocols import ActivityClassifier, AnomalyScorer
 from backend.core.testing import make_fused
@@ -23,6 +25,17 @@ def clip_labels(path: Path) -> dict[str, list[Segment]]:
     return clips
 
 
+def validate_duration(record: Recording, segments: list[Segment]) -> None:
+    """The last annotation can extend through the final sampled frame and its rounding interval."""
+    if len(record.timestamps) < 2 or not segments:
+        raise ValueError(f"{record.path.name}: missing frame times or clip annotations")
+    cadence = float(np.median(np.diff(record.timestamps)))
+    end = float(record.timestamps[-1] - record.timestamps[0])
+    # The sample clips' annotated video endpoints are rounded to tenths of a second.
+    if round(end + cadence, 1) < round(max(stop for _, stop, _ in segments), 1):
+        raise ValueError(f"{record.path.name}: incomplete clip cache ending at {end:.2f}s")
+
+
 @dataclass
 class ClipScore:
     correct: int = 0
@@ -38,6 +51,7 @@ def replay(
     classifier: ActivityClassifier,
     scorer: AnomalyScorer | None = None,
 ) -> ClipScore:
+    validate_duration(record, segments)
     result = ClipScore()
     frames: deque[FusedFeatures] = deque(maxlen=classifier.window_size)
     prediction: ActivityPrediction | None = None

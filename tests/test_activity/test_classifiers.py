@@ -196,6 +196,7 @@ def test_transition_within_two_seconds_at_every_stride_phase(phase: int) -> None
 def test_clip_training_holds_out_the_whole_recording(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import json
 
+    from backend.activity.clips import validate_duration
     from scripts import train_activity_model
     from scripts.evaluate_activity_model import evaluate_clips
 
@@ -220,6 +221,8 @@ def test_clip_training_holds_out_the_whole_recording(tmp_path: Path, monkeypatch
     cache = tmp_path / "clips"
     record(cache, "one", Label.READING)
     record(cache, "two", Label.FOCUSED_WORK)
+    with pytest.raises(ValueError, match="incomplete clip cache"):
+        validate_duration(recordings(cache)[0], [(0, 20, Label.READING)])
     labels = tmp_path / "labels.csv"
     labels.write_text(
         "file,start_s,end_s,label\none.mp4,0,7,reading\ntwo.mp4,0,7,focused_work\n", encoding="utf-8"
