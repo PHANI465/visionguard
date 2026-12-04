@@ -33,7 +33,14 @@ def test_fusion_layout_and_overlay() -> None:
         5, True, 2, BBox(0.5, 0.3, 0.6, 0.4), 135, -100, 27, (0.2, -0.7), 2, True, 0.9, 0.3, 0.6, False
     )
     detections = [
-        ObjectDetection(label, label.value, 0.95 - i * 0.03, BBox(0.46, 0.49, 0.5, 0.53), i)
+        ObjectDetection(
+            label,
+            label.value,
+            0.95 - i * 0.03,
+            # A second screen must be near (wide) to count; see FusionThresholds.min_screen_width.
+            BBox(0.3, 0.4, 0.7, 0.7) if label == ObjectClass.SECOND_SCREEN else BBox(0.46, 0.49, 0.5, 0.53),
+            i,
+        )
         for i, label in enumerate(ObjectClass)
         if label != ObjectClass.PERSON
     ]
@@ -101,3 +108,42 @@ def test_missing_and_low_confidence() -> None:
     assert not empty.signals.phone_near_face
     objects.detections.append(ObjectDetection(ObjectClass.PHONE, "cell phone", 0.34, BBox(0, 0, 1, 1)))
     assert not fuse(pose, gaze, objects, frame, confidence=0.35).signals.phone_visible
+
+
+def test_presence_requires_corroboration_and_survives_a_turn() -> None:
+    frame = make_frame()
+    pose = PoseResult(0, [PersonPose(np.ones((33, 4), np.float32), BBox(0.2, 0.2, 0.9, 0.9), 0.8)], None)
+    gaze = GazeResult(0, False)
+    empty = ObjectsResult(0, [], [], 0)
+    chair = fuse(pose, gaze, empty, frame)
+    assert not chair.signals.pose_present
+    assert chair.signals.person_count == 0
+    assert not chair.vector.any()
+    body = ObjectDetection(ObjectClass.PERSON, "person", 0.9, BBox(0.1, 0.1, 0.8, 0.9))
+    sideways = fuse(PoseResult(0, [], None), gaze, ObjectsResult(0, [], [body], 1), frame)
+    assert sideways.signals.pose_present
+    assert sideways.signals.person_count == 1
+    assert sideways.vector[FEATURE_INDEX["pose_present"]] == 0
+
+
+@pytest.mark.parametrize(
+    ("label", "signal"), [(ObjectClass.PHONE, "phone_visible"), (ObjectClass.BOOK, "book_visible")]
+)
+def test_partial_object_recognition_without_invented_box(label: ObjectClass, signal: str) -> None:
+    from backend.objects.region import RegionObjects
+
+    raw = RegionObjects(0, [], [], 1, {label: 0.9})
+    fused = fuse(PoseResult(0, [], None), GazeResult(0, False), raw, make_frame())
+    assert getattr(fused.signals, signal)
+    assert fused.vector[FEATURE_INDEX[f"obj_{label.value}"]] == pytest.approx(0.9)
+    assert not fused.signals.phone_near_hand
+    assert not fused.signals.phone_near_face
+
+
+def test_distant_background_screens_are_not_second_screens() -> None:
+    frame = make_frame()
+    far = ObjectDetection(ObjectClass.SECOND_SCREEN, "tv", 0.6, BBox(0.62, 0.57, 0.7, 0.71))
+    near = ObjectDetection(ObjectClass.SECOND_SCREEN, "laptop", 0.6, BBox(0.6, 0.4, 0.95, 0.9))
+    empty = (PoseResult(0, [], None), GazeResult(0, False))
+    assert not fuse(*empty, ObjectsResult(0, [far], [], 0), frame).signals.second_screen_visible
+    assert fuse(*empty, ObjectsResult(0, [far, near], [], 0), frame).signals.second_screen_visible

@@ -1,4 +1,5 @@
 from contextlib import closing
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -8,8 +9,9 @@ from ultralytics.utils import ASSETS
 
 from backend.capture.sources import open_source
 from backend.config import ROOT_DIR, Settings
-from backend.core.types import Frame
+from backend.core.types import Frame, Signals
 from backend.perception.perceptor import DefaultPerceptor
+from scripts.evaluate_pipeline import load_labels, truth_at
 
 pytestmark = pytest.mark.models
 
@@ -34,24 +36,91 @@ def test_real_cpu_inference() -> None:
         assert result.pose.persons
 
 
-@pytest.mark.parametrize("name", ["focused", "phone", "look_away"])
-def test_recorded_scenario(name: str) -> None:
-    path = ROOT_DIR / "data" / "sample_videos" / f"{name}.mp4"
-    if not path.is_file():
-        pytest.skip(f"Missing human recording: {path.name}")
+@lru_cache(maxsize=8)
+def replay(name: str) -> list[tuple[list[str], Signals]]:
+    directory = ROOT_DIR / "data/sample_videos"
+    segments = load_labels(directory / "labels.csv")[name + ".mp4"]
     settings = Settings()
-    require_models(settings)
+    rows = []
     with (
-        closing(open_source("file", str(path), 5, settings)) as source,
-        closing(DefaultPerceptor(settings)) as p,
+        closing(
+            open_source("file", str(directory / (name + ".mp4")), settings.target_fps, settings)
+        ) as source,
+        closing(DefaultPerceptor(settings)) as model,
     ):
+        start = float(getattr(source, "_opened_ts", 0))
         for frame in iter(source.read, None):
-            signals = p.process(frame).signals
-            assert not any(p.failures.values())
-            if {
-                "focused": signals.person_count >= 1,
-                "phone": signals.phone_visible,
-                "look_away": signals.face_present and signals.gaze_off_screen,
-            }[name]:
-                return
-    pytest.fail(f"Expected {name} signal in {path.name}")
+            t = frame.timestamp - start
+            rows.append((truth_at(segments, t), model.process(frame).signals))
+            assert not any(model.failures.values())
+        assert t + 2 / settings.target_fps >= max(end for _, end, _ in segments)
+    return rows
+
+
+@pytest.mark.parametrize(
+    ("name", "label", "signal", "minimum"),
+    [
+        ("book", "reading", "book_visible", 0.70),
+        ("look_away", "looking_away", "gaze_off_screen", 0.85),
+        ("absent", "absent", "no_person", 0.95),
+        ("talking", "talking", "pose_present", 0.98),
+    ],
+)
+def test_recorded_signal(name: str, label: str, signal: str, minimum: float) -> None:
+    rows = [s for truth, s in replay(name) if label in truth]
+    assert rows
+    hits = sum(
+        (not s.pose_present and s.person_count == 0) if signal == "no_person" else bool(getattr(s, signal))
+        for s in rows
+    )
+    assert hits / len(rows) >= minimum, (name, signal, hits, len(rows))
+
+
+@pytest.mark.parametrize(
+    ("name", "minimum"),
+    # Lead decision 2026-12-03 (A2 report): idle.mp4 was improvised (03-DATA.md) and gets the
+    # same reduced bar as its activity target in the B2 brief; the scripted clip keeps 80%.
+    [("phone", 0.80), ("idle", 0.55)],
+)
+def test_recorded_phone_recall(name: str, minimum: float) -> None:
+    rows = [s for truth, s in replay(name) if "phone_use" in truth]
+    assert sum(s.phone_visible for s in rows) >= minimum * len(rows) > 0
+
+
+def test_recorded_multiple_people() -> None:
+    rows = [
+        s for name in ("talking", "second_person") for truth, s in replay(name) if "multiple_people" in truth
+    ]
+    assert sum(s.person_count >= 2 for s in rows) >= 0.90 * len(rows) > 0
+
+
+def test_recorded_book_alarms() -> None:
+    from backend.anomaly.profiles import load_builtin_profiles
+    from backend.config import get_settings
+    from scripts.evaluate_pipeline import evaluate_clip
+
+    settings = get_settings()
+    directory = ROOT_DIR / "data/sample_videos"
+    result = evaluate_clip(
+        directory / "book.mp4",
+        load_labels(directory / "labels.csv")["book.mp4"],
+        settings,
+        load_builtin_profiles(settings.rules_dir)["exam_strict"],
+    )
+    assert not result.error
+    assert all("second_person" not in line and "multiple_faces" not in line for line in result.anomalies)
+
+
+def test_recorded_focused_false_positives() -> None:
+    directory = ROOT_DIR / "data/sample_videos"
+    rows = [
+        s
+        for clip in load_labels(directory / "labels.csv")
+        for truth, s in replay(Path(clip).stem)
+        if truth == ["focused_work"]
+    ]
+    assert rows
+    assert sum(s.phone_visible for s in rows) <= 0.02 * len(rows)
+    assert sum(s.person_count >= 2 for s in rows) <= 0.01 * len(rows)
+    assert sum(s.gaze_off_screen for s in rows) <= 0.05 * len(rows)
+    assert sum(not s.pose_present for s in rows) <= 0.02 * len(rows)

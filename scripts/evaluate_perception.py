@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
+import sys
 from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import closing
@@ -12,6 +14,7 @@ from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import cv2
 import numpy as np
 from evaluate_pipeline import FALSE_POSITIVE_CHECKS, SIGNAL_CHECKS, load_labels, truth_at
 
@@ -93,7 +96,7 @@ def evaluate_clip(path: Path, segments: Segments, settings: Settings, cache: Pat
                     if label in SIGNAL_CHECKS:
                         key, predicate = SIGNAL_CHECKS[label]
                         totals.recall[key].add(predicate(sig))
-                if "focused_work" in truth:
+                if truth == ["focused_work"]:
                     for key, predicate in FALSE_POSITIVE_CHECKS.items():
                         totals.fp[key].add(predicate(sig))
                 for stage, ms in fused.latency_ms.items():
@@ -177,25 +180,56 @@ def oep_intervals(path: Path) -> list[tuple[int, int, int]]:
     return intervals
 
 
+def score_subject(subject: Path, fps: float, settings: Settings) -> dict[int, dict[str, Rate]]:
+    counts: dict[int, dict[str, Rate]] = defaultdict(lambda: defaultdict(Rate))
+    (webcam,) = subject.glob("*1.avi")
+    intervals = oep_intervals(subject / "gt.txt")
+    cap = cv2.VideoCapture(str(webcam))
+    try:
+        duration = cap.get(cv2.CAP_PROP_FRAME_COUNT) / cap.get(cv2.CAP_PROP_FPS)
+    finally:
+        cap.release()
+    last = -1.0
+    for position, fused in observations(webcam, fps, settings):
+        active = {kind for start, end, kind in intervals if start <= position < end}
+        values = signal_values(fused.signals)
+        for kind in active or {0}:
+            for key in OEP_SIGNALS:
+                counts[kind][key].add(values[key])
+        last = position
+    if last < 0 or last + 1.01 / fps < duration:
+        raise RuntimeError(f"Incomplete video {subject.name}: ended at {last:.2f} of {duration:.2f} s")
+    return counts
+
+
 def oep_report(root: Path, fps: float, settings: Settings) -> str:
     counts: dict[int, dict[str, Rate]] = defaultdict(lambda: defaultdict(Rate))
     subjects = sorted(root.glob("subject*"), key=lambda p: int(p.name.removeprefix("subject")))
     if not subjects:
         raise ValueError(f"No OEP subjects found under {root}")
-    for subject in subjects:
-        (webcam,) = subject.glob("*1.avi")
-        intervals = oep_intervals(subject / "gt.txt")
-        frames = 0
-        for position, fused in observations(webcam, fps, settings):
-            active = {kind for start, end, kind in intervals if start <= position < end}
-            values = signal_values(fused.signals)
-            for kind in active or {0}:
-                for key in OEP_SIGNALS:
-                    counts[kind][key].add(values[key])
-            frames += 1
-        if not frames:
-            raise ValueError(f"Empty webcam stream in {subject.name}")
-        print(f"Scored {subject.name} ({frames} frames)", flush=True)
+    # One runtime per video bounds native OpenVINO/MediaPipe allocator growth across all 24 sessions.
+    with TemporaryDirectory(dir=settings.models_dir) as temp:
+        result_file = Path(temp) / "counts.json"
+        for subject in subjects:
+            subprocess.run(
+                [
+                    sys.executable,
+                    __file__,
+                    "--subject",
+                    str(subject),
+                    "--oep-fps",
+                    str(fps),
+                    "--out",
+                    str(result_file),
+                ],
+                check=True,
+            )
+            for kind, row in json.loads(result_file.read_text(encoding="utf-8")).items():
+                for key, (hits, frames) in row.items():
+                    rate = counts[int(kind)][key]
+                    rate.hits += hits
+                    rate.frames += frames
+            print(f"Scored {subject.name}", flush=True)
     lines = [
         "# OEP webcam generalization",
         "",
@@ -222,8 +256,16 @@ def main() -> None:
     parser.add_argument("--oep-root", type=Path, default=OEP_ROOT)
     parser.add_argument("--oep-fps", type=float, default=1)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--subject", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     settings = Settings()
+    if args.subject:
+        counts = score_subject(args.subject, args.oep_fps, settings)
+        args.out.write_text(
+            json.dumps({k: {n: [r.hits, r.frames] for n, r in row.items()} for k, row in counts.items()}),
+            encoding="utf-8",
+        )
+        return
     stem = "oep" if args.oep else "perception-eval"
     path = args.out or REPORTS / f"{stem}-{date.today().isoformat()}.md"
     report = (
