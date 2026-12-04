@@ -1,4 +1,5 @@
 from dataclasses import replace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -182,7 +183,7 @@ def test_sustained_baseline_shift_cannot_raise_medium_without_a_rule() -> None:
 @pytest.mark.parametrize(
     ("name", "label", "signal", "duration", "flag", "level"),
     [
-        ("exam_strict", "phone_use", "phone_visible", 2, "phone_detected", SeverityLevel.HIGH),
+        ("exam_strict", "phone_use", "phone_visible", 4, "phone_detected", SeverityLevel.HIGH),
         ("workspace_balanced", "phone_use", "phone_visible", 62, "phone_use", SeverityLevel.LOW),
         ("self_track", "phone_use", "phone_visible", 62, "phone_use", SeverityLevel.NONE),
         (
@@ -210,10 +211,9 @@ def test_profile_streams(
     scorer = HybridAnomalyScorer(profile)
     prediction = ActivityPrediction(ActivityLabel(label), 1, {}, 0, 0, "test")
     seen = []
+    override: dict[str, Any] = {signal: 2 if signal == "person_count" else True}
     for i in range(duration * 5 + 1):
-        result = scorer.update(
-            make_fused(i, i / 5, **{signal: 2 if signal == "person_count" else True}), prediction
-        )
+        result = scorer.update(make_fused(i, i / 5, **override), prediction)
         if result.is_event:
             seen.append(result.level)
     assert flag in result.flags

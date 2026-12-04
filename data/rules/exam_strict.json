@@ -8,7 +8,7 @@
       "signal": "phone_visible",
       "op": "==",
       "value": true,
-      "min_duration_s": 0.5,
+      "min_duration_s": 2.0,
       "severity": 0.85,
       "cooldown_s": 10,
       "enabled": true
@@ -71,9 +71,9 @@
     {
       "id": "absent",
       "description": "absent",
-      "signal": "face_present",
+      "signal": "activity",
       "op": "==",
-      "value": false,
+      "value": "absent",
       "min_duration_s": 5,
       "severity": 0.7,
       "cooldown_s": 10,
