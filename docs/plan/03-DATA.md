@@ -44,7 +44,7 @@ The clips were recorded with timings that differ from the scripts below. The lea
 * **Rows may overlap.** In `talking.mp4` 7–33 s the person talks *and* a second person is visible. A prediction counts as correct if it matches **any** label covering that time.
 * `idle.mp4` was improvised. It contains phone use (6–21 s), reaching for objects (40–52 s) and stretching (52–55 s). During 21–34 s the subject walks around the room while still in frame; this span is left unlabeled because it is neither seated work nor `absent`.
 * `look_away.mp4`, `talking.mp4` and `idle.mp4` start with less than 10 s of focused work. Session baseline calibration fails on them by design, and the pipeline falls back to rule-only scoring. Use `focused.mp4`, `phone.mp4`, `second_person.mp4` and `book.mp4` for baseline/anomaly tests.
-* **`absent.mp4` is not recorded yet** (45 s: 0–10 focused, 10–25 completely out of frame, 25–45 back).
+* `absent.mp4` (recorded 2026-12-03, 52.2 s): focused 0–13 s, leaves 13–16 s (partly in frame, unscored), frame empty 16–33.5 s, returns and settles 33.5–37 s (unscored), focused 37–52.2 s.
 
 Original planned timings:
 

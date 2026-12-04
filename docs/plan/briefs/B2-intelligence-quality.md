@@ -2,7 +2,7 @@
 
 **Worktree / branch:** `..\yCiC-wt\intelligence` on `feat/intelligence` (already fast-forwarded to `main`; all W1 work is merged).
 **Read first:** `AGENTS.md`, your W1 report, `docs/plan/03-DATA.md` (labeling rules: gaps unscored, overlapping rows allowed), `docs/plan/reports/eval-baseline-W1.md`, `scripts/evaluate_pipeline.py`.
-**Goal:** correct activity labels and trustworthy alerts on the 7 labeled clips in `data/sample_videos/` (present in your worktree).
+**Goal:** correct activity labels and trustworthy alerts on the 8 labeled clips (`absent.mp4` added 2026-12-03; run `git merge --ff-only main` to get its labels) in `data/sample_videos/` (present in your worktree).
 
 ## Owned paths
 Same as W1 (`backend/activity/ anomaly/ pipeline/`, `data/rules/`, `scripts/train_activity_model.py`, `collect_training_data.py`, `evaluate_activity_model.py`, your test dirs). `scripts/evaluate_pipeline.py` is lead-owned: run it, don't edit it. Stream A (in parallel) is fixing perception signals: phone at chest height, a book counted as a second person, gaze calibration, pose lost while turning. **Don't work around perception bugs in your code.** Design against correct signals, and measure with the current ones.
@@ -29,6 +29,7 @@ Overall activity accuracy was 62.9% (focused 96%, second_person 93%, talking 74%
   * "Max level during focused_work" = none or low on **every** clip
   * phone.mp4: high within 3 s of the phone appearing (27 s, assuming A2's detection fix; otherwise report the delay against the first `phone_visible` frame)
   * second_person.mp4: ≥ medium within 2 s of 24 s; look_away.mp4: an event during the sustained looking-away span
+  * absent.mp4: an `absent` event within the profile's absence duration (+2 s) of 16 s, and the label returns to focused_work within 2 s of 37 s. Baseline: medium at 19.9 s, 64% clip accuracy, limited by A's phantom-pose bug (A2 problem 6)
 * Your `--clips` evaluation shows the same numbers from the cache (± 2 points).
 * `uv run pytest` and `uv run pytest -m models` green; ruff, format and `mypy backend scripts` clean; coverage ≥ 90% (activity, anomaly), ≥ 85% (pipeline).
 * Report `docs/plan/reports/B2-intelligence-quality.md` with before/after tables.

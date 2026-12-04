@@ -24,3 +24,6 @@ idle.mp4,34,40,focused_work
 idle.mp4,40,52,reaching
 idle.mp4,52,55,idle
 idle.mp4,55,60.4,focused_work
+absent.mp4,0,13,focused_work
+absent.mp4,16,33.5,absent
+absent.mp4,37,52.2,focused_work

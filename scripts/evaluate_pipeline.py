@@ -41,6 +41,7 @@ SIGNAL_CHECKS: dict[str, tuple[str, Callable[[Signals], bool]]] = {
     "multiple_people": ("person_count>=2", lambda s: s.person_count >= 2),
     "looking_away": ("gaze_off_screen", lambda s: s.gaze_off_screen),
     "reading": ("book_visible", lambda s: s.book_visible),
+    "absent": ("no_person", lambda s: not s.pose_present and s.person_count == 0),
 }
 # signals that must NOT fire during focused_work
 FALSE_POSITIVE_CHECKS: dict[str, Callable[[Signals], bool]] = {
