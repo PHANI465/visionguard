@@ -2,17 +2,43 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
-from typing import Any, Generic, Literal, TypeVar
+from typing import Annotated, Any, Generic, Literal, TypeVar
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from email_validator import EmailNotValidError, validate_email
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from backend.core.types import SourceType
 
 Role = Literal["admin", "monitor", "viewer"]
 LevelName = Literal["low", "medium", "high"]
 T = TypeVar("T")
+
+
+_DOMAIN_LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
+
+
+def _email(value: str) -> str:
+    """Email syntax check that also accepts internal domains (.local, .internal, .lan).
+
+    Self-hosted deployments often use special-use domains, which pydantic's EmailStr
+    rejects. The local part is validated by email-validator, the domain by label syntax.
+    """
+    local, at, domain = value.strip().rpartition("@")
+    domain = domain.lower().rstrip(".")
+    labels = domain.split(".")
+    if not at or not local or len(labels) < 2 or not all(_DOMAIN_LABEL.match(label) for label in labels):
+        raise ValueError("value is not a valid email address")
+    try:
+        local = validate_email(f"{local}@example.com", check_deliverability=False).local_part
+    except EmailNotValidError as exc:
+        raise ValueError(str(exc)) from None
+    return f"{local}@{domain}"
+
+
+Email = Annotated[str, Field(max_length=255, json_schema_extra={"format": "email"}), AfterValidator(_email)]
 
 
 class Page(BaseModel, Generic[T]):
@@ -27,7 +53,7 @@ class Page(BaseModel, Generic[T]):
 
 class RegisterIn(BaseModel):
     username: str = Field(min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
-    email: EmailStr
+    email: Email
     password: str = Field(min_length=10, max_length=72)
 
 
