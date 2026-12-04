@@ -3,7 +3,6 @@
 import argparse
 import csv
 import json
-from bisect import bisect_right
 from contextlib import ExitStack
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,17 +16,16 @@ from backend.core.features import FEATURE_SCHEMA_VERSION
 from backend.core.types import ActivityLabel, SourceType
 
 
-def read_intervals(path: Path) -> list[tuple[float, float, str]]:
+def read_intervals(path: Path, clip: str | None = None) -> list[tuple[float, float, str]]:
     with path.open(encoding="utf-8-sig", newline="") as handle:
         rows = sorted(
             (float(r["start_s"]), float(r["end_s"]), ActivityLabel(r["label"]).value)
             for r in csv.DictReader(handle)
+            if not r.get("file") or clip is None or r["file"] == clip
         )
-    last = 0.0
     for start, end, _ in rows:
-        if not (last <= start < end and np.isfinite(end)):
-            raise ValueError("Label intervals must be finite, nonnegative and non-overlapping")
-        last = end
+        if not (0 <= start < end and np.isfinite(end)):
+            raise ValueError("Label intervals must be finite, nonnegative and increasing")
     return rows
 
 
@@ -40,10 +38,10 @@ def collect(args: argparse.Namespace) -> Path:
     offline = args.from_video is not None
     if offline != (args.labels is not None):
         raise ValueError("Supply --from-video and --labels together")
-    if not args.subject or Path(args.subject).name != args.subject or args.subject in (".", ".."):
+    subject = args.subject or (Path(args.from_video).stem if offline else None)
+    if not subject or Path(subject).name != subject or subject in (".", ".."):
         raise ValueError("Subject must be a filename component")
-    intervals = read_intervals(args.labels) if offline else []
-    starts = [row[0] for row in intervals]
+    intervals = read_intervals(args.labels, Path(args.from_video).name) if offline else []
     vectors, labels, timestamps = [], [], []
     keys = dict(zip("1234567890", ActivityLabel, strict=True))
     selected = ActivityLabel.FOCUSED_WORK
@@ -51,7 +49,7 @@ def collect(args: argparse.Namespace) -> Path:
     first_ts = None
     args.out.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
-    path = Path(args.out) / f"{args.subject}_{stamp}.npz"
+    path = Path(args.out) / (f"{subject}.npz" if offline and not args.subject else f"{subject}_{stamp}.npz")
     with ExitStack() as stack:
         source = open_source(
             SourceType.FILE if offline else SourceType.WEBCAM,
@@ -79,8 +77,7 @@ def collect(args: argparse.Namespace) -> Path:
                     first_ts = fused.timestamp
                 if offline:
                     position = fused.timestamp - first_ts
-                    index = bisect_right(starts, position) - 1
-                    label = intervals[index][2] if index >= 0 and position < intervals[index][1] else ""
+                    label = next((name for start, end, name in intervals if start <= position < end), "")
                 else:
                     display = cv2.cvtColor(draw_overlay(frame.image, fused, 0.0), cv2.COLOR_RGB2BGR)
                     caption = f"{selected.value}  {'PAUSED' if paused else ''}"
@@ -120,7 +117,7 @@ def collect(args: argparse.Namespace) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", default="0")
-    parser.add_argument("--subject", required=True)
+    parser.add_argument("--subject", help="Required for live recordings; omit for a clip-named offline cache")
     parser.add_argument("--out", type=Path, default=Path("data/training/activities"))
     parser.add_argument("--from-video", type=Path)
     parser.add_argument("--labels", type=Path)
