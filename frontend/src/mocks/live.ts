@@ -7,17 +7,20 @@ export function liveMessage(sessionId: string, tick: number): WsMessage[] {
   const t = new Date().toISOString();
   const sway = Math.sin(tick / 6) * 0.04;
   const reach = Math.max(0, Math.sin(tick / 23)) * 0.15;
-  const keypoints: [number, number, number][] = Array.from({ length: 33 }, (_, i) => {
-    const col = [0.42, 0.5, 0.58][i % 3]! + sway;
-    const row = 0.12 + (Math.floor(i / 3) % 11) * 0.07;
-    return [Number((col + (i === 15 ? reach : 0)).toFixed(3)), Number(row.toFixed(3)), 0.99];
-  });
-  // Anchor a plausible body: nose, shoulders, hips
-  keypoints[0] = [0.5 + sway, 0.18, 0.99];
-  keypoints[11] = [0.42 + sway, 0.3, 0.99];
-  keypoints[12] = [0.58 + sway, 0.3, 0.99];
-  keypoints[23] = [0.44 + sway, 0.55, 0.99];
-  keypoints[24] = [0.56 + sway, 0.55, 0.99];
+  // Humanoid BlazePose layout (x, y); arms sway, left wrist reaches periodically.
+  const base: [number, number][] = [
+    [0.5, 0.16], [0.47, 0.14], [0.46, 0.15], [0.44, 0.15], [0.53, 0.14], [0.54, 0.15], [0.56, 0.15],
+    [0.42, 0.16], [0.58, 0.16], [0.47, 0.2], [0.53, 0.2],
+    [0.4, 0.3], [0.6, 0.3], [0.34, 0.43], [0.66, 0.43], [0.32, 0.56], [0.68, 0.56],
+    [0.3, 0.6], [0.7, 0.6], [0.31, 0.58], [0.69, 0.58], [0.3, 0.54], [0.7, 0.54],
+    [0.43, 0.55], [0.57, 0.55], [0.42, 0.73], [0.58, 0.73], [0.42, 0.9], [0.58, 0.9],
+    [0.4, 0.92], [0.6, 0.92], [0.44, 0.94], [0.56, 0.94],
+  ];
+  const keypoints: [number, number, number][] = base.map(([x, y], i) => [
+    Number((x + sway + (i === 15 ? reach : 0) + (i >= 23 ? Math.sin(tick / 10) * 0.005 : 0)).toFixed(3)),
+    Number(y.toFixed(3)),
+    0.99,
+  ]);
   const label = LABELS[Math.floor(tick / 25) % LABELS.length]!;
   const anomalyTick = tick % 90 === 45;
   const severity = anomalyTick ? 0.85 : label === "phone_use" ? 0.65 : 0.12;
