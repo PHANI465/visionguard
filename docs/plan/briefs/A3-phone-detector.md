@@ -26,6 +26,11 @@ Your A/A2 paths (`backend/capture/ pose/ gaze/ objects/ perception/`, your test 
 * **Replay against forgetting:** add about 2,000 COCO train2017 images that contain person, book, laptop, tv or cell phone, with their original labels (annotations CC BY 4.0; record the per-image Flickr licenses in the manifest). Tune the mix ratio on the validation split.
 * Optional, only if OI handheld recall stalls: one Roboflow Universe project with a **CC BY 4.0** license that labels the phone *and* the person (e.g. "personandphone"). It needs a Roboflow key from the human; ask in the report instead of blocking.
 
+**Lead amendment 2026-12-04: held-out expansion.** The official OI val/test splits hold only 23/68 handheld-phone images (Kaggle Version 1, reproduced by Codex from the index CSVs: few phone images also carry a person box). From Version 2 on:
+* Reserve extra val (~327) and test (~282) images from eligible OI **train** images before fitting. Freeze the ID lists in the repo and assert pairwise disjointness by image ID, Flickr ID and file hash.
+* Draw the reserved images only from images whose phone and person boxes are all manually drawn (`xclick`). OI train is not exhaustively box-annotated, so an unlabelled phone there turns a correct detection into a false positive. Report **precision on the reserved sets as indicative only**; the precision gate (item 1) is judged on the official test subset plus COCO.
+* Use expanded val for checkpoint selection and INT8 calibration. Report the official 68-image test subset separately, so Version 1 and Version 2 compare like for like. Version 1 trained on some of the newly reserved images, so it may only be scored on the official subsets.
+
 `scripts/prepare_detector_data.py` builds all of the above into one YOLO-format directory (`<root>/handheld_phone/data.yaml` with images/labels per split and the manifest). `--root` defaults to `data/external/` locally and is `/kaggle/working` in the notebook. It is deterministic (seeded) and idempotent: a re-run with the same arguments reuses what was downloaded.
 
 ## Training and export (`scripts/finetune_detector.py`)
