@@ -1,0 +1,171 @@
+{
+  "name": "exam_strict",
+  "description": "Exam monitoring with sustained gaze, presence and object rules.",
+  "rules": [
+    {
+      "id": "phone_detected",
+      "description": "phone detected",
+      "signal": "phone_visible",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 0.5,
+      "severity": 0.8,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "phone_in_hand",
+      "description": "phone in hand",
+      "signal": "phone_near_hand",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 0,
+      "severity": 0.85,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "second_person",
+      "description": "second person",
+      "signal": "person_count",
+      "op": ">=",
+      "value": 2,
+      "min_duration_s": 1,
+      "severity": 0.9,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "multiple_faces",
+      "description": "multiple faces",
+      "signal": "face_count",
+      "op": ">=",
+      "value": 2,
+      "min_duration_s": 1,
+      "severity": 0.9,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "looking_away",
+      "description": "looking away",
+      "signal": "gaze_off_screen",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 5,
+      "severity": 0.5,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "looking_away_long",
+      "description": "looking away long",
+      "signal": "gaze_off_screen",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 15,
+      "severity": 0.75,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "absent",
+      "description": "absent",
+      "signal": "face_present",
+      "op": "==",
+      "value": false,
+      "min_duration_s": 5,
+      "severity": 0.7,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "hand_near_face",
+      "description": "hand near face",
+      "signal": "hand_near_face",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 10,
+      "severity": 0.3,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "hand_near_ear",
+      "description": "hand near ear",
+      "signal": "hand_near_ear",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 3,
+      "severity": 0.6,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "book_visible",
+      "description": "book visible",
+      "signal": "book_visible",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 2,
+      "severity": 0.6,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "cheat_sheet_visible",
+      "description": "cheat sheet visible",
+      "signal": "cheat_sheet_visible",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 1,
+      "severity": 0.8,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "earbuds_visible",
+      "description": "earbuds visible",
+      "signal": "earbuds_visible",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 1,
+      "severity": 0.8,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "second_screen_visible",
+      "description": "second screen visible",
+      "signal": "second_screen_visible",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 3,
+      "severity": 0.7,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "talking",
+      "description": "talking",
+      "signal": "activity",
+      "op": "==",
+      "value": "talking",
+      "min_duration_s": 5,
+      "severity": 0.5,
+      "cooldown_s": 10,
+      "enabled": true
+    }
+  ],
+  "thresholds": {
+    "low": 0.3,
+    "medium": 0.6,
+    "high": 0.8
+  },
+  "baseline_enabled": true,
+  "baseline_window_s": 60,
+  "ema_alpha": 0.4,
+  "alerts_enabled": true,
+  "severity_enabled": true,
+  "event_cooldown_s": 10
+}
