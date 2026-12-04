@@ -14,7 +14,10 @@ from sklearn.metrics import f1_score
 from torch import Tensor
 from torch.utils.data import DataLoader, Dataset
 
-from backend.activity.model import ActivityGRU
+from backend.activity.clips import clip_labels, replay
+from backend.activity.heuristic import HeuristicActivityClassifier
+from backend.activity.hybrid import HybridActivityClassifier
+from backend.activity.model import ActivityGRU, TemporalModelClassifier
 from backend.activity.recordings import (
     LABELS,
     Recording,
@@ -106,11 +109,22 @@ class Windows(Dataset[tuple[Tensor, int]]):
 
 
 def train(directory: Path, out: Path, epochs: int, seed: int = 7) -> float:
+    train_files, val_files, test_files = grouped_split(recordings(directory), seed)
+    return fit(train_files, val_files, test_files, out, epochs, seed)
+
+
+def fit(
+    train_files: list[Recording],
+    val_files: list[Recording],
+    test_files: list[Recording],
+    out: Path,
+    epochs: int,
+    seed: int,
+) -> float:
     if epochs < 1:
         raise ValueError("epochs must be positive")
     torch.manual_seed(seed)
     torch.set_num_threads(min(torch.get_num_threads(), 2))
-    train_files, val_files, test_files = grouped_split(recordings(directory), seed)
     features = np.concatenate([r.vectors[r.labels >= 0] for r in train_files])
     mean = features.mean(axis=0, dtype=np.float64).astype(np.float32)
     std = features.std(axis=0, dtype=np.float64).astype(np.float32)
@@ -171,20 +185,95 @@ def train(directory: Path, out: Path, epochs: int, seed: int = 7) -> float:
     return best
 
 
+def train_clips(directory: Path, labels_path: Path, out: Path, epochs: int, seed: int) -> None:
+    """Hold out a complete human clip; fit normalization and weights from the other files."""
+    settings = get_settings()
+    truth = clip_labels(labels_path)
+    clips = recordings(directory)
+    expected = {Path(name).stem for name in truth}
+    if {clip.path.stem for clip in clips} != expected or len(clips) < 2:
+        raise ValueError("Cache exactly one recording for each labeled clip before LOCO training")
+    folds = out.parent / f"{out.stem}.loco"
+    folds.mkdir(parents=True, exist_ok=True)
+    totals = dict.fromkeys(("heuristic", "gru", "hybrid"), 0)
+    count = 0
+    with TemporaryDirectory(dir=directory.parent) as tmp:
+        synthetic_recordings(Path(tmp), seed)
+        simulated = recordings(Path(tmp))
+        # The same independent synthetic file selects the epoch in every fold and in the final fit.
+        training, validation = simulated[:-1], simulated[-1:]
+        for held in clips:
+            path = folds / held.path.with_suffix(".pt").name
+            fit([r for r in clips if r.path != held.path] + training, validation, [held], path, epochs, seed)
+            model = TemporalModelClassifier(path)
+
+            def heuristic() -> HeuristicActivityClassifier:
+                return HeuristicActivityClassifier(
+                    settings.activity_window_frames, settings.activity_stride_frames
+                )
+
+            classifiers = (
+                ("heuristic", heuristic()),
+                ("gru", model),
+                (
+                    "hybrid",
+                    HybridActivityClassifier(heuristic(), model, settings.activity_confidence_threshold),
+                ),
+            )
+            for name, classifier in classifiers:
+                score = replay(held, truth[held.path.with_suffix(".mp4").name], classifier)
+                totals[name] += score.correct
+                if name == "heuristic":
+                    count += score.total
+            print(f"Scored held-out {held.path.name}", flush=True)
+        if not count:
+            raise ValueError("No labeled predictions in the LOCO holdouts")
+        # Stage the final fit and the promotion evidence together before publishing the checkpoint.
+        candidate = Path(tmp) / "candidate.pt"
+        fit(clips + training, validation, [], candidate, epochs, seed)
+        checkpoint = torch.load(candidate, weights_only=True, map_location="cpu")
+        checkpoint["metrics"]["loco"] = {
+            "clips": len(clips),
+            "predictions": count,
+            "heuristic_version": HeuristicActivityClassifier.name,
+            "threshold": settings.activity_confidence_threshold,
+            "window": settings.activity_window_frames,
+            "stride": settings.activity_stride_frames,
+            **{k: v / count for k, v in totals.items()},
+        }
+        temporary = out.with_suffix(f".{uuid4().hex}.tmp")
+        try:
+            torch.save(checkpoint, temporary)
+            temporary.replace(out)
+        finally:
+            temporary.unlink(missing_ok=True)
+        print(checkpoint["metrics"]["loco"])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data", type=Path, default=Path("data/training/activities"))
+    parser.add_argument("--data", type=Path)
+    parser.add_argument(
+        "--clips", action="store_true", help="Train real + synthetic with leave-one-clip-out validation"
+    )
+    parser.add_argument("--labels", type=Path, default=Path("data/sample_videos/labels.csv"))
     parser.add_argument("--epochs", type=int, default=50)
-    parser.add_argument("--out", type=Path, default=Path("models/activity_gru.pt"))
+    parser.add_argument("--out", type=Path)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--synthetic", action="store_true")
     args = parser.parse_args()
+    args.out = args.out or get_settings().models_dir / (
+        "activity_gru_loco.pt" if args.clips else "activity_gru.pt"
+    )
+    if args.clips:
+        train_clips(args.data or Path("data/training/clips"), args.labels, args.out, args.epochs, args.seed)
+        return
     if args.synthetic:
         with TemporaryDirectory(dir=get_settings().data_dir) as tmp:
             synthetic_recordings(Path(tmp), args.seed)
             score = train(Path(tmp), args.out, args.epochs, args.seed)
     else:
-        score = train(args.data, args.out, args.epochs, args.seed)
+        score = train(args.data or Path("data/training/activities"), args.out, args.epochs, args.seed)
     print(f"{args.out}  validation macro-F1 {score:.4f}")
 
 
