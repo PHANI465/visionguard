@@ -1,0 +1,1 @@
+"""VisionGuard command-line tooling."""
