@@ -62,7 +62,6 @@ dev = [
   "pytest-timeout>=2.3",
   "ruff>=0.6",
   "mypy>=1.11",
-  "types-redis",
   "fakeredis>=2.24",
   "aiosqlite>=0.20",
 ]
@@ -107,4 +106,5 @@ addopts = "-m 'not camera'"
 
 [tool.coverage.run]
 source = ["backend"]
+concurrency = ["thread", "greenlet"]  # SQLAlchemy asyncio runs DB awaits in greenlets
 omit = ["backend/db/migrations/*"]

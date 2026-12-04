@@ -1,0 +1,315 @@
+"""Request/response models for /api/v1 (exact shapes from docs/plan/02-CONTRACTS.md)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Generic, Literal, TypeVar
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from backend.core.types import SourceType
+
+Role = Literal["admin", "monitor", "viewer"]
+LevelName = Literal["low", "medium", "high"]
+T = TypeVar("T")
+
+
+class Page(BaseModel, Generic[T]):
+    items: list[T]
+    total: int
+    page: int
+    page_size: int
+
+
+# --------------------------------------------------------------------------- auth / users
+
+
+class RegisterIn(BaseModel):
+    username: str = Field(min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
+    email: EmailStr
+    password: str = Field(min_length=10, max_length=72)
+
+
+class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=255)  # username or email
+    password: str = Field(min_length=1, max_length=200)
+
+
+class RefreshIn(BaseModel):
+    refresh_token: str
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: Literal["bearer"] = "bearer"  # noqa: S105  # OAuth2 token type name, not a secret
+    expires_in: int
+
+
+class AuthConfigOut(BaseModel):
+    allow_registration: bool
+    needs_admin: bool
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    username: str
+    email: str
+    role: Role
+    is_active: bool
+    created_at: datetime
+
+
+class UserCreateIn(RegisterIn):
+    role: Role = "viewer"
+
+
+class UserPatchIn(BaseModel):
+    role: Role | None = None
+    is_active: bool | None = None
+    password: str | None = Field(default=None, min_length=10, max_length=72)
+
+
+class UserDirectoryItem(BaseModel):
+    id: UUID
+    username: str
+
+
+# --------------------------------------------------------------------------- sessions
+
+
+class SessionSummaryOut(BaseModel):
+    session_id: UUID
+    total_duration_s: float
+    activity_breakdown: dict[str, float]
+    activity_seconds: dict[str, float]
+    anomaly_count: int
+    anomaly_count_by_level: dict[str, int]
+    max_severity: float
+    avg_severity: float
+    focus_score: float | None
+    top_flags: list[dict[str, Any]]
+    generated_at: datetime
+
+
+class SessionCreateIn(BaseModel):
+    source_type: SourceType
+    source_id: str = Field(default="0", max_length=500)
+    rules_profile: str = Field(default="workspace_balanced", max_length=50)
+    target_fps: float = Field(default=5.0, ge=1, le=30)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("metadata")
+    @classmethod
+    def _small_metadata(cls, v: dict[str, Any]) -> dict[str, Any]:
+        if len(v) > 50:
+            raise ValueError("metadata may have at most 50 keys")
+        return v
+
+
+class SessionPatchIn(BaseModel):
+    status: Literal["completed"] | None = None
+    notes: str | None = Field(default=None, max_length=10_000)
+    metadata: dict[str, Any] | None = None
+
+
+class SessionOut(BaseModel):
+    id: UUID
+    user_id: UUID | None
+    source_type: SourceType
+    source_id: str
+    rules_profile: str
+    target_fps: float
+    status: Literal["active", "completed", "error"]
+    started_at: datetime
+    ended_at: datetime | None
+    total_frames: int
+    notes: str | None
+    error_message: str | None
+    metadata: dict[str, Any]
+    websocket_url: str
+    ingest_url: str | None
+    duration_s: float
+    focus_score: float | None
+    anomaly_count: int
+    max_severity: float
+    summary: SessionSummaryOut | None
+
+
+class TimelineSegment(BaseModel):
+    start: datetime
+    end: datetime
+    label: str
+    confidence: float
+
+
+class TimelineAnomaly(BaseModel):
+    id: UUID
+    timestamp: datetime
+    severity: float
+    level: str
+    flags: list[str]
+
+
+class TimelineOut(BaseModel):
+    session_id: UUID
+    started_at: datetime
+    ended_at: datetime | None
+    segments: list[TimelineSegment]
+    anomalies: list[TimelineAnomaly]
+
+
+# --------------------------------------------------------------------------- uploads / events
+
+
+class UploadOut(BaseModel):
+    upload_id: UUID
+    filename: str
+    size_bytes: int
+    duration_s: float
+    fps: float
+    width: int
+    height: int
+
+
+class AnomalyEventOut(BaseModel):
+    id: UUID
+    session_id: UUID
+    timestamp: datetime
+    severity: float
+    level: str
+    flags: list[str]
+    rule_score: float | None
+    deviation_score: float | None
+    activity_label: str | None
+    frame_number: int | None
+    snapshot_url: str | None
+    metadata: dict[str, Any]
+
+
+# --------------------------------------------------------------------------- analytics
+
+
+class AnalyticsSummaryOut(BaseModel):
+    sessions: int
+    total_duration_s: float
+    avg_focus_score: float | None
+    anomaly_count: int
+    high_severity_count: int
+    most_common_activity: str | None
+
+
+class ActivityBreakdownOut(BaseModel):
+    seconds: dict[str, float]
+    fractions: dict[str, float]
+
+
+class AnomalyBucket(BaseModel):
+    bucket_start: datetime
+    low: int = 0
+    medium: int = 0
+    high: int = 0
+
+
+class AnomalyTrendOut(BaseModel):
+    buckets: list[AnomalyBucket]
+
+
+class FocusPoint(BaseModel):
+    bucket_start: datetime
+    avg_focus_score: float | None
+    sessions: int
+
+
+class FocusTrendOut(BaseModel):
+    points: list[FocusPoint]
+
+
+class HeatCell(BaseModel):
+    weekday: int
+    hour: int
+    count: int
+
+
+class HeatmapOut(BaseModel):
+    cells: list[HeatCell]
+
+
+class CompareItem(BaseModel):
+    id: UUID
+    name: str
+    focus_score: float | None
+    activity_breakdown: dict[str, float]
+    anomaly_count: int
+    max_severity: float
+    total_duration_s: float
+
+
+class CompareOut(BaseModel):
+    items: list[CompareItem]
+
+
+# --------------------------------------------------------------------------- config / webhooks
+
+
+class ProfileListItem(BaseModel):
+    name: str
+    description: str
+    is_builtin: bool
+    rule_count: int
+
+
+class RetentionConfig(BaseModel):
+    retention_days: int = Field(ge=1, le=3650)
+    save_flagged_frames: bool
+    blur_faces: bool
+
+
+class SignalInfo(BaseModel):
+    name: str
+    type: Literal["bool", "number", "string"]
+
+
+class SignalsOut(BaseModel):
+    signals: list[SignalInfo]
+    activity_labels: list[str]
+
+
+class WebhookCreateIn(BaseModel):
+    url: str = Field(max_length=500, pattern=r"^https?://")
+    event_types: list[Literal["anomaly", "activity", "session"]] = Field(min_length=1)
+    min_level: LevelName = "low"
+
+
+class WebhookPatchIn(BaseModel):
+    is_active: bool | None = None
+    event_types: list[Literal["anomaly", "activity", "session"]] | None = Field(default=None, min_length=1)
+    min_level: LevelName | None = None
+
+
+class WebhookOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    url: str
+    event_types: list[str]
+    min_level: str
+    is_active: bool
+    created_at: datetime
+    failure_count: int
+    last_status: int | None
+    last_delivery_at: datetime | None
+
+
+class WebhookCreatedOut(WebhookOut):
+    secret: str
+
+
+class WebhookTestOut(BaseModel):
+    delivered: bool
+    status_code: int | None
+    latency_ms: float
+    error: str | None
