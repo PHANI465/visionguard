@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
@@ -107,18 +106,24 @@ class RateLimits:
 
 
 async def _hit(state: AppState, key: str, limit: int, window: int) -> None:
-    bucket = int(time.time() // window)
-    redis_key = f"vg:rl:{key}:{bucket}"
+    """Count a request in a window that starts at the client's first hit.
+
+    A clock-aligned bucket would reset mid-burst at the minute boundary (and allow 2x the
+    limit across it), so the window is anchored by SET NX + EX and only INCR'd afterwards.
+    The pipeline is a MULTI transaction, so the key cannot expire between the two.
+    """
+    redis_key = f"vg:rl:{key}"
     try:
         pipe = state.redis.pipeline()
+        pipe.set(redis_key, 0, ex=window, nx=True)
         pipe.incr(redis_key)
-        pipe.expire(redis_key, window)
-        count, _ = await pipe.execute()
+        pipe.ttl(redis_key)
+        _, count, ttl = await pipe.execute()
     except RedisError:
         log.warning("rate_limit_unavailable", key=key)  # fail open: Redis outage must not lock users out
         return
     if int(count) > limit:
-        retry = window - int(time.time()) % window
+        retry = int(ttl) if int(ttl) > 0 else window
         raise APIError(429, "rate_limited", "Too many requests", {"Retry-After": str(retry)})
 
 

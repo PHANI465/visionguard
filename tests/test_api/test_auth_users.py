@@ -1,7 +1,17 @@
 from __future__ import annotations
 
+import itertools
+import time
 from collections.abc import Callable
+from types import SimpleNamespace
+from typing import cast
 
+import fakeredis
+import pytest
+
+from backend.api.deps import _hit
+from backend.api.errors import APIError
+from backend.api.state import AppState
 from tests.test_api.conftest import PASSWORD, Harness
 
 
@@ -119,6 +129,21 @@ def test_auth_rate_limit(make_harness: Callable[..., Harness]) -> None:
     assert r.status_code == 429
     assert r.json()["code"] == "rate_limited"
     assert int(r.headers["Retry-After"]) > 0
+
+
+async def test_rate_limit_window_does_not_reset_at_minute_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The burst straddles a wall-clock minute: the count must carry over (it used to reset)."""
+    ticks = itertools.count()
+    monkeypatch.setattr(time, "time", lambda: 119.5 + 0.1 * next(ticks))  # crosses t=120 s mid-burst
+    state = cast(AppState, SimpleNamespace(redis=fakeredis.aioredis.FakeRedis()))
+    for _ in range(3):
+        await _hit(state, "auth:1.2.3.4", limit=3, window=60)
+    with pytest.raises(APIError) as caught:
+        await _hit(state, "auth:1.2.3.4", limit=3, window=60)
+    assert caught.value.status_code == 429
+    assert caught.value.headers is not None
+    assert 0 < int(caught.value.headers["Retry-After"]) <= 60
+    await _hit(state, "auth:5.6.7.8", limit=3, window=60)  # other clients have their own window
 
 
 def test_user_admin_crud_and_roles(make_harness: Callable[..., Harness]) -> None:
