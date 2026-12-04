@@ -53,10 +53,12 @@ class Settings(BaseSettings):
     pose_model: Literal["lite", "full", "heavy"] = "full"
     pose_max_persons: int = 2
     face_max_faces: int = 2
-    object_model: str = "yolov8n"  # base name in models_dir; *_openvino_model/ preferred if present
+    # Base name in models_dir; *_openvino_model/ preferred if present. The default is the
+    # INT8 YOLOv8s IR exported at 480 px by scripts/download_models.py (A2 detector matrix).
+    object_model: str = "yolov8s_480_int8"
     object_backend: Literal["auto", "openvino", "onnx", "torch"] = "auto"
     object_confidence: float = 0.35
-    object_imgsz: int = 640
+    object_imgsz: int = 480  # must match the size the IR was exported at
     activity_window_frames: int = 30
     activity_stride_frames: int = 5
     activity_confidence_threshold: float = 0.6

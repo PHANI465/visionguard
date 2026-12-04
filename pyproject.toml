@@ -34,6 +34,7 @@ ml = [
   "mediapipe==0.10.21",
   "ultralytics==8.3.217",
   "openvino==2025.3.0",
+  "nncf==2.19.0",
   "torch==2.8.0",
   "torchvision==0.23.0",
   "onnx>=1.16,<1.18",
