@@ -47,3 +47,12 @@ Template:
 - **Why:** Analytics compare-by-user needs `{id, username}` options, but viewers/monitors (who may use Analytics) cannot call `/users`, so their user picker is empty.
 - **Proposed change:** either allow `GET /users` (id + username only) for any authenticated role, or add `GET /analytics/users → [{id, name}]`.
 - **Workaround in place:** the picker is populated from `/users` and degrades to an empty list for non-admins; session compare works for every role.
+
+---
+## Lead decisions (2026-12-03, W1 merge)
+- **A · make_fused typing**: accepted.
+- **B · face boxes**: accepted. `GazeResult.face_boxes` added, and A's estimator now fills it.
+- **B · drop counter / browser idle**: accepted. `FrameSource.frames_dropped` and `BrowserFrameSource` (`push_jpeg`, `last_frame_age_s`) are added to `protocols.py`. A's `dropped_frames` was renamed to match.
+- **C · session stats on single session**: accepted. `Session` now always carries `duration_s, focus_score, anomaly_count, max_severity`.
+- **C · registration flag**: accepted as `GET /api/v1/auth/config → {allow_registration, needs_admin}`.
+- **C · user directory**: accepted as `GET /api/v1/users/directory → [{id, username}]` for any role.

@@ -1,0 +1,94 @@
+{
+  "activity_accuracy": 0.629156010230179,
+  "clips": {
+    "book.mp4": {
+      "activity_accuracy": 0.37254901960784315,
+      "focused_max_level": "none",
+      "signal_recall": {
+        "book_visible": 0.0
+      },
+      "false_positive": {
+        "phone_visible": 0.0,
+        "person_count>=2": 0.0,
+        "gaze_off_screen": 0.0,
+        "no_pose": 0.0
+      }
+    },
+    "focused.mp4": {
+      "activity_accuracy": 0.9578947368421052,
+      "focused_max_level": "high",
+      "signal_recall": {},
+      "false_positive": {
+        "phone_visible": 0.0,
+        "person_count>=2": 0.0,
+        "gaze_off_screen": 0.0,
+        "no_pose": 0.0
+      }
+    },
+    "idle.mp4": {
+      "activity_accuracy": 0.22727272727272727,
+      "focused_max_level": "none",
+      "signal_recall": {
+        "phone_visible": 0.0
+      },
+      "false_positive": {
+        "phone_visible": 0.0,
+        "person_count>=2": 0.0,
+        "gaze_off_screen": 0.05454545454545454,
+        "no_pose": 0.0
+      }
+    },
+    "look_away.mp4": {
+      "activity_accuracy": 0.2857142857142857,
+      "focused_max_level": "none",
+      "signal_recall": {
+        "gaze_off_screen": 0.370242214532872
+      },
+      "false_positive": {
+        "phone_visible": 0.0,
+        "person_count>=2": 0.0,
+        "gaze_off_screen": 0.13333333333333333,
+        "no_pose": 0.0
+      }
+    },
+    "phone.mp4": {
+      "activity_accuracy": 0.66,
+      "focused_max_level": "none",
+      "signal_recall": {
+        "phone_visible": 0.36633663366336633
+      },
+      "false_positive": {
+        "phone_visible": 0.0,
+        "person_count>=2": 0.0,
+        "gaze_off_screen": 0.0,
+        "no_pose": 0.0
+      }
+    },
+    "second_person.mp4": {
+      "activity_accuracy": 0.9259259259259259,
+      "focused_max_level": "none",
+      "signal_recall": {
+        "person_count>=2": 0.9538461538461539
+      },
+      "false_positive": {
+        "phone_visible": 0.0,
+        "person_count>=2": 0.0,
+        "gaze_off_screen": 0.0,
+        "no_pose": 0.0
+      }
+    },
+    "talking.mp4": {
+      "activity_accuracy": 0.7352941176470589,
+      "focused_max_level": "none",
+      "signal_recall": {
+        "person_count>=2": 1.0
+      },
+      "false_positive": {
+        "phone_visible": 0.0,
+        "person_count>=2": 0.30434782608695654,
+        "gaze_off_screen": 0.043478260869565216,
+        "no_pose": 0.0
+      }
+    }
+  }
+}

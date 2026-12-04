@@ -21,7 +21,8 @@ Decisions referenced as D#/C# are in `00-ANALYSIS.md`.
 | **A Perception** | Codex chat #1 | `backend/capture/ backend/pose/ backend/gaze/ backend/objects/ backend/perception/ scripts/download_models.py scripts/benchmark_pipeline.py tests/test_capture/ tests/test_pose/ tests/test_gaze/ tests/test_objects/ tests/test_perception/` | `briefs/A-perception.md` |
 | **B Intelligence** | Codex chat #2 | `backend/activity/ backend/anomaly/ backend/pipeline/ data/rules/ scripts/train_activity_model.py scripts/collect_training_data.py tests/test_activity/ tests/test_anomaly/ tests/test_pipeline/` | `briefs/B-intelligence.md` |
 | **C Frontend** | Cursor CLI | `frontend/**` | `briefs/C-frontend.md` |
-| **D Platform** | Claude | `backend/main.py backend/config.py backend/api/ backend/db/ backend/events/ backend/workers/ alembic.ini docker-compose*.yml Dockerfile.* .github/ docs/ tests/test_api/ tests/test_events/ tests/test_db/` | `briefs/D-platform.md` |
+| **D Platform** | Claude | `backend/main.py backend/config.py backend/api/ backend/db/ backend/events/ backend/workers/ alembic.ini alembic/ docker-compose.yml docs/plan/ tests/test_api/ tests/test_events/ tests/test_db/` | `briefs/D-platform.md` |
+| **E Infra + docs** (W2) | Cursor CLI | `Dockerfile.* .dockerignore docker-compose.prod.yml deploy/ .github/ mkdocs.yml docs/ (except docs/plan/ and the spec) README.md LICENSE CONTRIBUTING.md` | `briefs/E-infra-docs.md` |
 
 **Shared contracts** live in `backend/core/` (pipeline dataclasses, feature schema, event/WS models, rule schema, protocols) and in `docs/plan/02-CONTRACTS.md` (REST + WS JSON). Only the lead edits them. If an agent needs a change, it appends a request to `docs/plan/CONTRACT_REQUESTS.md` and continues with a local adapter. The lead merges the request into the contracts.
 

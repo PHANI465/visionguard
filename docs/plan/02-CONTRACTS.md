@@ -19,12 +19,13 @@ OWNED BY THE LEAD. Stream D implements it, and stream C builds against it (MSW m
 | POST | `/auth/refresh` | `{refresh_token}` | same as login (refresh token rotated) |
 | POST | `/auth/logout` | `{refresh_token}` | 204 (refresh token revoked) |
 | GET | `/auth/me` | — | `User` |
+| GET | `/auth/config` | — (public, no token) | `{allow_registration: bool, needs_admin: bool}`. `needs_admin` is true while no users exist (first-run admin bootstrap). *(added 2026-12-03, C request)* |
 
 `User = {id, username, email, role: "admin"|"monitor"|"viewer", is_active, created_at}`
 
 ## Users (admin)
 
-`GET /users` (paginated) · `POST /users {username,email,password,role}` → 201 `User` · `PATCH /users/{id} {role?, is_active?, password?}` · `DELETE /users/{id}` → 204 (an admin can't delete themself)
+`GET /users` (paginated) · `GET /users/directory` → `[{id, username}]` for **any authenticated role** (pickers, e.g. Analytics compare; added 2026-12-03, C request) · `POST /users {username,email,password,role}` → 201 `User` · `PATCH /users/{id} {role?, is_active?, password?}` · `DELETE /users/{id}` → 204 (an admin can't delete themself)
 
 ## Sessions
 
@@ -44,6 +45,10 @@ OWNED BY THE LEAD. Stream D implements it, and stream C builds against it (MSW m
   "metadata": {"exam_name": "CS301 Midterm", "student_id": "stu_12345"},
   "websocket_url": "ws://host/ws/session/{id}",
   "ingest_url": "ws://host/ws/ingest/{id}" ,   // only for source_type=browser
+  "duration_s": 0.0,                    // live: now - started_at while active
+  "focus_score": null,                  // 0–100, live-computed while active; null before any activity
+  "anomaly_count": 0,
+  "max_severity": 0.0,
   "summary": SessionSummary | null       // present once completed
 }
 ```
@@ -51,7 +56,7 @@ OWNED BY THE LEAD. Stream D implements it, and stream C builds against it (MSW m
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/sessions` | body `{source_type, source_id, rules_profile, target_fps (1–30), metadata}` → 201 `Session`; starts the pipeline. 409 if `max_concurrent_sessions` reached. 422 if the profile doesn't exist |
-| GET | `/sessions` | filters: `status`, `from`, `to`, `q` (searches metadata values), `min_anomalies`, `user_id`, `sort` (`-started_at` default, `started_at`, `-focus_score`, `-anomaly_count`) → paginated `SessionListItem = Session + {duration_s, focus_score, anomaly_count, max_severity}` |
+| GET | `/sessions` | filters: `status`, `from`, `to`, `q` (searches metadata values), `min_anomalies`, `user_id`, `sort` (`-started_at` default, `started_at`, `-focus_score`, `-anomaly_count`) → paginated `Session` (the four stats fields are on every `Session`; `SessionListItem` = `Session`, added 2026-12-03, C request) |
 | GET | `/sessions/{id}` | `Session` |
 | PATCH | `/sessions/{id}` | `{status?: "completed" (= stop), notes?, metadata?}` |
 | DELETE | `/sessions/{id}` | 204; deletes rows + snapshots (admin) |
