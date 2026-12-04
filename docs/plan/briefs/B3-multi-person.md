@@ -61,7 +61,8 @@
    * `OverlayPerson` carries `person_id`, `seat`, `state` and `phone`. Box-only tracks send `keypoints: []`.
    * With `people_tracking_enabled=false` the pipeline behaves exactly as in B2.
 7. **Rules.** Add a `subject_changed` rule (`subject_mismatch == true`) to `exam_strict` and `security_strict`. Choose its duration and severity from the tune split and justify them. Propose `phone_interaction` rules for `workspace_balanced` and `self_track` (for example, long texting). The lead decides at merge. Profile tests cover every changed profile.
-8. **Evaluator** `scripts/evaluate_tracking.py`. It scores identity, presence and episodes against the CSVs. Replay the cached perception where possible so it runs in seconds. Flags: `--oep --split tune|test`, `--embedder <name>`, `--out <md>`.
+8. **Stale clip caches must fail loudly** (lead finding at the A3 review, 2026-12-04). `tests/test_activity/test_clip_quality.py` silently reused a perception worktree's cache from before B2, and three tests failed for reasons unrelated to the code under test. Stamp each cache with a perception fingerprint (for example a hash of `Settings` perception fields, the model file names and the perception package version). Rebuild or refuse a cache whose fingerprint differs, in both the tests and `evaluate_activity_model.py --clips`. Your tracking replay cache needs the same fingerprint.
+9. **Evaluator** `scripts/evaluate_tracking.py`. It scores identity, presence and episodes against the CSVs. Replay the cached perception where possible so it runs in seconds. Flags: `--oep --split tune|test`, `--embedder <name>`, `--out <md>`.
 
 ## Acceptance (the lead runs these on your branch)
 1. **Re-ID on the OEP test split** (never tuned on): at the shipped threshold, the false-match rate is **≤ 1%**. Report the true-match rate (aim for ≥ 80%) for every embedder, including any research-weights reference.
