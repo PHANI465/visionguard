@@ -27,3 +27,6 @@ data/sample_videos/*
 .idea/
 !data/sample_videos/labels.csv
 data/external/
+
+# Intel GPU compiler dumps written when OpenVINO probes the iGPU
+*.errors.txt
