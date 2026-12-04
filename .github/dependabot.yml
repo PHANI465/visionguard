@@ -1,0 +1,50 @@
+version: 2
+
+updates:
+  # Python. Dependabot's uv support updates uv.lock from pyproject.toml.
+  - package-ecosystem: uv
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      python-minor-and-patch:
+        update-types: ["minor", "patch"]
+    ignore:
+      # The ml extra is pinned exactly on purpose: the exported OpenVINO IRs, the
+      # MediaPipe task files and the trained GRU checkpoint are all tied to these
+      # versions. Bump them deliberately, with the models job green.
+      - dependency-name: mediapipe
+      - dependency-name: ultralytics
+      - dependency-name: openvino
+      - dependency-name: nncf
+      - dependency-name: torch
+      - dependency-name: torchvision
+
+  - package-ecosystem: npm
+    directory: "/frontend"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      npm-dev:
+        dependency-type: development
+        update-types: ["minor", "patch"]
+      npm-prod:
+        dependency-type: production
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+
+  # Base images in Dockerfile.backend, Dockerfile.frontend and both compose files.
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday

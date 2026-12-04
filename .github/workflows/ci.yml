@@ -1,0 +1,240 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Nightly, for the real-model job only; the rest of CI skips scheduled runs.
+    - cron: "17 3 * * *"
+
+# A new push to the same ref makes the previous run pointless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.9.26"
+
+jobs:
+  backend:
+    name: Backend (lint, types, tests)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+
+    services:
+      # Published on 55432, not 5432: tests/test_api/conftest.py connects to
+      # localhost:55432 (the dev compose port), and that file belongs to the lead.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: visionguard
+          POSTGRES_PASSWORD: visionguard
+          POSTGRES_DB: visionguard
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U visionguard -d visionguard"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://visionguard:visionguard@localhost:55432/visionguard
+      REDIS_URL: redis://localhost:6379/0
+      JWT_SECRET: ci-only-secret-not-used-outside-github-actions
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Sync environment
+        run: uv sync --extra ml --group dev
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format
+        run: uv run ruff format --check .
+
+      - name: Type check
+        run: uv run mypy backend scripts
+
+      # Not "models" (weights are downloaded in the nightly job) and not "camera"
+      # (no webcam on a runner). The "integration" tests do run: Postgres and Redis
+      # are up as service containers above.
+      - name: Tests
+        run: >-
+          uv run pytest -m "not models and not camera"
+          --cov=backend --cov-report=xml --cov-report=term-missing
+          --cov-fail-under=85
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: coverage.xml
+          if-no-files-found: error
+
+  models:
+    name: Real-model tests
+    # Weights are ~500 MB and the INT8 export takes minutes, so this runs nightly
+    # or on demand instead of on every push.
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      # The whole models/ tree: MediaPipe .task files, the CLIP ONNX encoders and
+      # prompt embeddings, and the exported YOLO IRs.
+      - name: Cache models
+        id: models-cache
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: models-${{ runner.os }}-${{ hashFiles('scripts/download_models.py') }}
+
+      - name: Sync environment
+        run: uv sync --extra ml --group dev
+
+      # Needs the ml extra: the INT8 OpenVINO export runs through nncf.
+      - name: Download and verify weights
+        run: uv run python scripts/download_models.py
+
+      - name: Real-model tests
+        run: uv run pytest -m models -ra
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## Real-model tests"
+            echo
+            echo "- models cache hit: \`${{ steps.models-cache.outputs.cache-hit || 'false' }}\`"
+            echo "- Weights are rebuilt by \`scripts/download_models.py\`; the default"
+            echo "  detector is \`yolov8s_480_int8\` plus CLIP ViT-B/32 in \`models/clip/\`."
+            echo "- **The sample clips in \`data/sample_videos/\` are not in git**, so the"
+            echo "  clip-scenario tests (perception quality, activity quality) skip here."
+            echo "  Run them locally after recording the clips listed in \`docs/plan/03-DATA.md\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  frontend:
+    name: Frontend (lint, types, tests, build)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test -- --run --coverage
+
+      - name: Build
+        run: npm run build
+
+      - name: Upload dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          if-no-files-found: error
+
+  docker:
+    name: Docker images
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Built one at a time (the backend image carries the whole ml extra) and
+      # never pushed: this job only proves the Dockerfiles still build.
+      - name: Build backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.backend
+          push: false
+          tags: visionguard-backend:ci
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.frontend
+          push: false
+          tags: visionguard-web:ci
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+  docs:
+    name: Docs site
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      # No ml extra: docs/hooks.py only imports backend.config and backend.core.
+      - name: Sync environment
+        run: uv sync --group docs
+
+      - name: Build site
+        run: uv run mkdocs build --strict
