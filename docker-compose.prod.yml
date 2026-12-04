@@ -14,6 +14,11 @@
 # Use source_type "browser" (the dashboard captures the camera with getUserMedia),
 # "file" (uploads) or "rtsp" instead.
 
+# A fixed project name. Without it compose names the project after the directory, so
+# in a dev checkout this stack would share the dev stack's project ("ycic"), take over
+# its postgres container and pgdata volume, and `down -v` would delete the dev database.
+name: visionguard-prod
+
 x-backend-env: &backend-env
   ENV: prod
   LOG_LEVEL: ${LOG_LEVEL:-INFO}

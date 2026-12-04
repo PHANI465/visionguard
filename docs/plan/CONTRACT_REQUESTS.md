@@ -63,3 +63,7 @@ Template:
 - **C · session stats on single session**: accepted. `Session` now always carries `duration_s, focus_score, anomaly_count, max_severity`.
 - **C · registration flag**: accepted as `GET /api/v1/auth/config → {allow_registration, needs_admin}`.
 - **C · user directory**: accepted as `GET /api/v1/users/directory → [{id, username}]` for any role.
+
+## Lead decisions (2026-12-04, E merge)
+- **E · flaky `test_auth_rate_limit`**: accepted as the sliding-window option. `_hit` now anchors the window at the first hit (`SET NX EX`, then `INCR`, in one MULTI), and `Retry-After` comes from the key's TTL. Regression test `test_rate_limit_window_does_not_reset_at_minute_boundary` fails on the old code. CI needs no workaround.
+- **E · lead fix at merge**: `docker-compose.prod.yml` now sets `name: visionguard-prod`. Without it, running the prod stack from a dev checkout joined the dev project (`ycic`), reused its `pgdata` volume, and `down -v` would have deleted the dev database.
