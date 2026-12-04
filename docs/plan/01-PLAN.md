@@ -39,6 +39,8 @@ W2  [Claude]  merge A+B+D → live end-to-end on webcam; fix integration
      [Codex A2] OpenVINO export, benchmark to p95 ≤150 ms; YOLO fine-tune script + notebook
      [Codex B2] labeled-data collector UX + GRU training/eval report on recorded data
 W3  M2 briefs (written by lead after W2 merges): re-ID/multi-person (Codex), E2E + grid views (Cursor), profiles/retention/docs (Claude)
+     [Codex A3] fine-tune the phone detector on external data (briefs/A3-phone-detector.md), first
+     (security_strict + call_center profiles and the fine-tune script already landed in B2/A2)
 W4  M3 briefs: audio (Codex), VLM via Claude API (Claude), fusion + fatigue UI (Cursor)
 ```
 
