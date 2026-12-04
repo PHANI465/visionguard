@@ -58,7 +58,7 @@ def test_temporal_labels_and_short_window() -> None:
 def test_hybrid_hysteresis_and_overrides(tmp_path: Path) -> None:
     hybrid = HybridActivityClassifier(HeuristicActivityClassifier(), None, 0.9)
     assert not hybrid.predict([make_fused()]).changed
-    partial = [make_fused(phone_visible=i < 3, phone_near_hand=True) for i in range(10)]
+    partial = [make_fused(phone_visible=i < 3, phone_near_hand=i < 3) for i in range(10)]
     held = hybrid.predict(partial)
     assert held.label == Label.FOCUSED_WORK
     assert not held.changed
@@ -99,12 +99,28 @@ def test_gru_schema_shape_and_hybrid(tmp_path: Path) -> None:
     )
     model = TemporalModelClassifier(path)
     assert model.predict([make_fused()]).label == Label.REACHING
+    assert isinstance(build_classifier(Settings(activity_model_path=path)), HeuristicActivityClassifier)
+    checkpoint = torch.load(path, weights_only=True)
+    checkpoint["metrics"]["loco"] = dict(
+        clips=8,
+        predictions=100,
+        heuristic_version=HeuristicActivityClassifier.name,
+        window=30,
+        stride=5,
+        threshold=0.6,
+        heuristic=0.8,
+        hybrid=0.8,
+    )
+    torch.save(checkpoint, path)
+    assert isinstance(build_classifier(Settings(activity_model_path=path)), HeuristicActivityClassifier)
+    checkpoint["metrics"]["loco"]["hybrid"] = 0.81
+    torch.save(checkpoint, path)
     hybrid = build_classifier(Settings(activity_model_path=path))
     assert hybrid.predict([make_fused()]).model == "gru-v1"
     assert hybrid.predict([make_fused(pose_present=False, face_present=False)]).label == Label.ABSENT
     assert (
         HybridActivityClassifier(HeuristicActivityClassifier(), model, 1).predict([make_fused()]).model
-        == "heuristic-v1"
+        == "heuristic-v2"
     )
 
 
@@ -132,3 +148,46 @@ def test_training_and_held_out_evaluation(tmp_path: Path) -> None:
 def test_window_majority_and_gaps() -> None:
     labels = np.array([0] * 20 + [1] * 6 + [2] * 4 + [-1], dtype=np.int64)
     assert window_targets(labels, 30, 1) == [(0, 1)]
+
+
+@pytest.mark.parametrize(
+    ("signals", "slots", "label"),
+    [
+        ({"head_pitch_deg": -24}, {"pose_15_y": 0.6, "pose_16_y": 0.6}, Label.WRITING),
+        ({"head_pitch_deg": -16}, {"pose_15_x": 0.35, "pose_16_x": -0.35, "pose_0_y": -0.7}, Label.READING),
+        ({"head_yaw_deg": 34}, {}, Label.LOOKING_AWAY),
+        ({"head_pitch_deg": 27}, {}, Label.LOOKING_AWAY),
+        (
+            {"gaze_off_screen": False},
+            {"pose_0_x": 0.5, "pose_7_x": -0.2, "pose_8_x": 0.2, "pose_7_z": 0.5},
+            Label.LOOKING_AWAY,
+        ),
+        ({"phone_visible": True, "hand_near_face": True}, {}, Label.PHONE_USE),
+        ({"phone_near_hand": True, "hand_near_face": True}, {}, Label.PHONE_USE),
+        ({"hand_near_face": True}, {}, Label.FOCUSED_WORK),
+    ],
+)
+def test_activity_evidence(signals: dict[str, Any], slots: dict[str, float], label: Label) -> None:
+    classifier = HeuristicActivityClassifier()
+    assert classifier.predict(list(fused_stream(30, slots=slots, **signals))).label == label
+
+
+@pytest.mark.parametrize("phase", range(5))
+def test_transition_within_two_seconds_at_every_stride_phase(phase: int) -> None:
+    classifier = HeuristicActivityClassifier()
+    start = 30 + phase
+    end = start + 30
+    frames = []
+    changes = []
+    for i in range(end + 15):
+        # An isolated phone observation before onset must not flip the window.
+        active = start <= i < end or i == 13
+        frames.append(make_fused(i, i / 5, phone_visible=active, phone_near_hand=active))
+        if (i + 1) % classifier.stride == 0:
+            prediction = classifier.predict(frames[-classifier.window_size :])
+            if prediction.changed:
+                changes.append((i, prediction.label))
+    (on, phone), (off, focus) = changes
+    assert (phone, focus) == (Label.PHONE_USE, Label.FOCUSED_WORK)
+    assert 0 <= (on - start) / 5 <= 2
+    assert 0 <= (off - end) / 5 <= 2
