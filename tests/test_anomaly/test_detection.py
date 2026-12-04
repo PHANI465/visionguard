@@ -158,3 +158,17 @@ def test_per_level_cooldown_and_escalation() -> None:
 
     assert sequence(profile) == [True, True, False, False, True, False, True]
     assert not any(sequence(profile.model_copy(update={"alerts_enabled": False})))
+
+
+def test_sustained_baseline_shift_cannot_raise_medium_without_a_rule() -> None:
+    scorer = HybridAnomalyScorer(RuleProfile(name="test", rules=[phone(0.9)], baseline_window_s=30))
+    for i in range(155):
+        scorer.update(make_fused(i, i / 5), None)
+    for i in range(155, 200):
+        result = scorer.update(make_fused(i, i / 5, slots={"pose_15_x": 5.0}), None)
+        assert result.deviation_score > 0.99
+        assert result.level in (SeverityLevel.NONE, SeverityLevel.LOW)
+    for i in range(200, 210):
+        result = scorer.update(make_fused(i, i / 5, phone_visible=True), None)
+    assert result.level == SeverityLevel.HIGH
+
