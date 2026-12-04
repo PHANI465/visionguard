@@ -21,15 +21,21 @@ export function Roster({
   visibleIds,
   focusedId,
   pinned,
+  alerts,
+  flashing,
   onFocus,
   onTogglePin,
+  onAcknowledge,
 }: {
   sessions: SessionListItem[];
   visibleIds: readonly string[];
   focusedId: string | null;
   pinned: readonly string[];
+  alerts: Record<string, number>;
+  flashing: ReadonlySet<string>;
   onFocus: (id: string) => void;
   onTogglePin: (id: string) => void;
+  onAcknowledge: (id: string) => void;
 }) {
   const visible = new Set(visibleIds);
   return (
@@ -55,7 +61,7 @@ export function Roster({
             return (
               <tr
                 key={session.id}
-                className={`border-b ${focusedId === session.id ? "bg-emerald-50 dark:bg-emerald-950" : ""}`}
+                className={`border-b ${focusedId === session.id ? "bg-emerald-50 dark:bg-emerald-950" : ""} ${flashing.has(session.id) ? "vg-flash" : ""}`}
               >
                 <td className="p-2">
                   <button type="button" className="text-left underline" onClick={() => onFocus(session.id)}>
@@ -68,21 +74,29 @@ export function Roster({
                 </td>
                 <td className="p-2">
                   <Badge level={level}>{level}</Badge>
+                  {session.id in alerts && <span className="ml-1 text-xs font-semibold text-red-700 dark:text-red-300">new</span>}
                 </td>
                 <td className="p-2">{session.live?.activity ? labelText(session.live.activity) : "—"}</td>
                 <td className="tnum p-2">{people}</td>
                 <td className="tnum p-2">{session.anomaly_count}</td>
                 <td className="p-2">{connectionText(session)}</td>
                 <td className="p-2">
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    aria-pressed={isPinned}
-                    onClick={() => onTogglePin(session.id)}
-                    aria-label={isPinned ? `Unpin ${sessionTitle(session)}` : `Pin ${sessionTitle(session)}`}
-                  >
-                    {isPinned ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />}
-                  </button>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      aria-pressed={isPinned}
+                      onClick={() => onTogglePin(session.id)}
+                      aria-label={isPinned ? `Unpin ${sessionTitle(session)}` : `Pin ${sessionTitle(session)}`}
+                    >
+                      {isPinned ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />}
+                    </button>
+                    {session.id in alerts && (
+                      <button type="button" className="btn-secondary" onClick={() => onAcknowledge(session.id)}>
+                        Ack
+                      </button>
+                    )}
+                  </div>
                 </td>
               </tr>
             );

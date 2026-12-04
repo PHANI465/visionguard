@@ -35,6 +35,8 @@ export const useUiStore = create<UiState>()(
 interface ProctorPrefs {
   pinned: string[];
   togglePin: (id: string) => void;
+  alertSound: boolean;
+  setAlertSound: (on: boolean) => void;
 }
 export const useProctorPrefs = create<ProctorPrefs>()(
   persist(
@@ -42,6 +44,8 @@ export const useProctorPrefs = create<ProctorPrefs>()(
       pinned: [],
       togglePin: (id) =>
         set({ pinned: get().pinned.includes(id) ? get().pinned.filter((p) => p !== id) : [...get().pinned, id] }),
+      alertSound: false,
+      setAlertSound: (alertSound) => set({ alertSound }),
     }),
     { name: "vg-proctor" },
   ),

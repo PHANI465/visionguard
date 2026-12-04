@@ -1,5 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { errorMessage } from "../api/client";
@@ -8,6 +9,7 @@ import { OverlayCanvas, type OverlayLayers, DEFAULT_LAYERS } from "../components
 import { SnapshotImage } from "../components/SnapshotImage";
 import { ActivityBadge, Badge, Empty, ErrorState, Loading, SeverityGauge } from "../components/ui";
 import { useBrowserCamera } from "../hooks/useBrowserCamera";
+import { useHighAlerts } from "../hooks/useHighAlerts";
 import { useLiveSession } from "../hooks/useLiveSession";
 import { useAuthStore } from "../store/auth";
 import { liveStoreFor } from "../store/live";
@@ -49,13 +51,19 @@ export function LiveTile({
   enableCamera,
   wsEnabled,
   previewFps,
+  alerted,
+  flashing,
   onSelect,
+  onAcknowledge,
 }: {
   session: SessionListItem;
   enableCamera: boolean;
   wsEnabled: boolean;
   previewFps: number;
+  alerted?: boolean;
+  flashing?: boolean;
   onSelect?: () => void;
+  onAcknowledge?: () => void;
 }) {
   const { connection } = useLiveSession(session.id, wsEnabled, session.websocket_url);
   const [previewFailed, setPreviewFailed] = useState(false);
@@ -84,7 +92,7 @@ export function LiveTile({
   const toggleLayer = (key: keyof OverlayLayers) => setLayers((l) => ({ ...l, [key]: !l[key] }));
 
   return (
-    <article className="card overflow-hidden" aria-label={`Live session ${session.id}`}>
+    <article className={`card overflow-hidden ${flashing ? "vg-flash" : ""}`} aria-label={`Live session ${session.id}`}>
       <div className="sr-only" aria-live="assertive" aria-atomic="true">{announce}</div>
       <div className="relative aspect-video bg-slate-900">
         {isBrowser ? (
@@ -113,6 +121,12 @@ export function LiveTile({
         </div>
       </div>
       <div className="space-y-3 p-4">
+        {alerted && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100">
+            <strong>New high-severity alert.</strong>
+            {onAcknowledge && <button type="button" className="btn-secondary" onClick={onAcknowledge}>Acknowledge</button>}
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-semibold">{String(session.metadata.exam_name ?? "Live session")}</h3>
@@ -329,6 +343,9 @@ export default function Monitor() {
   const [order, setOrder] = useState<string[]>([]);
 
   const items = useMemo(() => data ?? [], [data]);
+  const alertSound = useProctorPrefs((s) => s.alertSound);
+  const setAlertSound = useProctorPrefs((s) => s.setAlertSound);
+  const highAlerts = useHighAlerts(items, alertSound);
 
   useEffect(() => {
     if (!proctor) {
@@ -369,6 +386,12 @@ export default function Monitor() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">Live Monitoring</h1>
+        {highAlerts.count > 0 && (
+          <p role="status" className="text-sm font-semibold text-red-700 dark:text-red-300">
+            <span className="tnum">{highAlerts.count}</span> unacknowledged high alert{highAlerts.count === 1 ? "" : "s"}{" "}
+            <button type="button" className="btn-secondary" onClick={highAlerts.acknowledgeAll}>Acknowledge all</button>
+          </p>
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <label className="text-sm" htmlFor="grid-size">Grid</label>
           <select id="grid-size" className="input w-auto" value={grid} onChange={(e) => { setGrid(Number(e.target.value) as 1 | 4 | 9); setPage(0); setFocused(null); }}>
@@ -379,6 +402,10 @@ export default function Monitor() {
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={proctor} onChange={(e) => setProctor(e.target.checked)} /> Proctor view (worst first)
           </label>
+          <button type="button" className="btn-secondary" aria-pressed={alertSound} onClick={() => setAlertSound(!alertSound)}>
+            {alertSound ? <Volume2 size={16} aria-hidden="true" /> : <VolumeX size={16} aria-hidden="true" />}
+            Alert sound {alertSound ? "on" : "off"}
+          </button>
           {focused && <button type="button" className="btn-secondary" onClick={() => setFocused(null)}>Show grid</button>}
           {canCreate && <NewSessionDialog onCreated={(id) => setFocused(id)} />}
         </div>
@@ -424,8 +451,11 @@ export default function Monitor() {
               visibleIds={visibleIds}
               focusedId={focused}
               pinned={pinned}
+              alerts={highAlerts.alerts}
+              flashing={highAlerts.flashing}
               onFocus={setFocused}
               onTogglePin={togglePin}
+              onAcknowledge={highAlerts.acknowledge}
             />
           </div>
         </section>
@@ -438,7 +468,10 @@ export default function Monitor() {
             enableCamera={i === 0}
             wsEnabled
             previewFps={focused === s.id ? s.target_fps : Math.min(GRID_PREVIEW_FPS, s.target_fps)}
+            alerted={s.id in highAlerts.alerts}
+            flashing={highAlerts.flashing.has(s.id)}
             onSelect={() => setFocused(s.id)}
+            onAcknowledge={() => highAlerts.acknowledge(s.id)}
           />
         ))}
       </div>
