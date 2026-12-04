@@ -42,6 +42,16 @@ Your A/A2 paths (`backend/capture/ pose/ gaze/ objects/ perception/`, your test 
   * learning rate and optimizer too aggressive for a fine-tune;
   * too little COCO replay.
 
+**Lead decision 2026-12-04: A3 closes as a documented negative result.**
+* Item 3 for Version 1, on 248 clip frames: phone 4/17 (base PyTorch 3/17, deployed INT8 4/17), book 0/11, and still no phones on idle.mp4. Open Images does not teach the webcam failure mode, so Version 2 is not run.
+* The deployed detector stays `yolov8s_480_int8` plus the A2 CLIP region stage. Nothing is installed or hosted.
+* The tooling merges with the forgetting fixes applied as defaults, so the next run starts from a known-good recipe:
+  * drop images that contain group boxes;
+  * pseudo-labels per instance, never over a human box;
+  * AdamW with lr0 5e-4 and zero warm-up bias learning rate;
+  * about 4:1 COCO replay.
+* Domain-matched data (consented webcam recordings of phone backs at chest height, kept separate from the test clips) is collected later, alongside the GRU recording session, as a future brief.
+
 `scripts/prepare_detector_data.py` builds all of the above into one YOLO-format directory (`<root>/handheld_phone/data.yaml` with images/labels per split and the manifest). `--root` defaults to `data/external/` locally and is `/kaggle/working` in the notebook. It is deterministic (seeded) and idempotent: a re-run with the same arguments reuses what was downloaded.
 
 ## Training and export (`scripts/finetune_detector.py`)
