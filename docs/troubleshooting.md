@@ -296,5 +296,8 @@ uv run mkdocs build --strict
 - **nginx exits with `host not found in upstream "api"`.** `web` started before
   `api` was healthy. The compose file already orders them with
   `depends_on: condition: service_healthy`; check whether an override removed it.
+- **Everything returns 502 after a change.** nginx resolves `api:8000` once at
+  startup, so recreating the `api` container leaves it pointing at an address
+  that no longer exists. `docker compose -f docker-compose.prod.yml restart web`.
 - **`JWT_SECRET must be set`.** The production compose file requires it. Create
   `.env` from `deploy/prod.env.example`.

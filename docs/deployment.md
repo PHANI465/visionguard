@@ -46,6 +46,13 @@ healthchecks: `migrate` waits for Postgres to be healthy, `api`/`worker`/`beat`
 wait for `migrate` to exit 0, and `web` waits for `api` to report healthy — nginx
 resolves `api:8000` once at startup, so it must not start early.
 
+!!! warning "Restart `web` whenever `api` is recreated"
+    Because that name is resolved once, replacing the `api` container gives it a
+    new address that nginx does not learn about, and every request returns
+    **502**. `docker compose -f docker-compose.prod.yml restart web` fixes it in
+    a second. This is the price of upstream keepalive, and it shows up in
+    practice when you change an environment variable or add a bind mount.
+
 ## First deployment
 
 ```bash
@@ -95,21 +102,21 @@ sessions fail to start. Pick one of two ways.
 === "Bind-mount weights you already have (recommended)"
 
     If you have already run `scripts/download_models.py` on a machine, mount that
-    directory instead of the named volume. Add an override file:
+    directory instead of the named volume. `deploy/models-host.yml` does exactly
+    that, so there is nothing to write:
 
-    ```yaml title="docker-compose.override.yml"
-    services:
-      api:
-        volumes:
-          - ./models:/app/models:ro
-      worker:
-        volumes:
-          - ./models:/app/models:ro
+    ```bash
+    docker compose -f docker-compose.prod.yml -f deploy/models-host.yml up -d
     ```
 
-    Docker Compose merges `docker-compose.override.yml` automatically when you
-    pass `-f docker-compose.prod.yml -f docker-compose.override.yml`. This is
-    fast, reproducible, and keeps the weights under your control.
+    Pass **both** `-f` flags on every later command for that stack — `ps`,
+    `logs`, `down` — or Compose will fall back to the named volume and the
+    containers will be recreated.
+
+    This is the fast, reproducible option, and it keeps the weights under your
+    control. Note the file is not called `docker-compose.override.yml` on
+    purpose: that name is merged automatically into *every* `docker compose`
+    command run in the directory, including the development stack.
 
 === "Download inside the backend image"
 
