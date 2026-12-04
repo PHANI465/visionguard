@@ -14,27 +14,40 @@ Your A/A2 paths (`backend/capture/ pose/ gaze/ objects/ perception/`, your test 
 1. **Test data stays test data.** Never train, calibrate, pick checkpoints or pick thresholds on `data/sample_videos/**` or `data/external/oep/**`. `finetune_detector.py` already refuses those paths; keep that guard and extend it to the new script. Choose the checkpoint and confidence on the external validation split only. Then score each finished candidate (at most 3) once on the clips, and report every candidate you scored, not only the best.
 2. **Keep the 80-class head.** `person`, `book`, `laptop` and `tv` feed `person_count`, `no_person`, `book_visible` and `second_screen_visible`. Train the full COCO-80 model with the external labels mapped onto COCO class ids. Do **not** train a phone-only head, and don't add a second detector (latency).
 3. **License first.** Use only data whose license allows training and publishing the derived weights (CC BY, CC0, MIT, Apache). Reject non-commercial, research-only or unknown licenses. Put a license table (source, license, image count, attribution method) in the report. Never commit images or labels: everything goes in `data/external/<name>/`, which is git-ignored. Write an attribution manifest (image IDs plus source) next to the data and summarize it in the report.
-4. **Everything on E:.** Data, caches and runs go under the repo (`data/external/`, `models/finetunes/`) or `E:\.devcache`. Budget about 15 GB of disk for data. RAM is 16 GB: `workers=0`, a small batch, and no training while a Docker build is running (Cursor is building images for stream E). Check `docker ps` / Task Manager first.
-5. **No CUDA.** Training runs on the CPU. Read "Compute budget" below.
+4. **The laptop is the bottleneck (lead amendment 2026-12-04).** 16 GB RAM, and Docker/WSL alone can take 8 GB; the machine already hung once from memory pressure. Data download and training run **on Kaggle**, not here (see "Where things run"). On the laptop: no full-dataset downloads, `workers=0`. Don't run anything heavy (`pytest -m models`, the evaluators, the benchmark, INT8 export) while a Docker build or the prod stack is running: check `docker ps` and free RAM first. Anything stored locally goes on E: (`data/external/`, `models/finetunes/`).
+5. **No CUDA locally.** Kaggle's GPU trains; this CPU only runs export, evaluation and latency.
 
 ## Data
 **Primary source: Open Images V7, class "Mobile phone"** (images CC BY 2.0, boxes CC BY 4.0; check both on the official site and cite it). Images where a phone box overlaps a `Person`/`Man`/`Woman`/`Boy`/`Girl` box are handheld phones; those are the images that matter.
-* Take train images from OI's own train split, and validation/test from OI's validation/test splits, so no image lands in two splits. Target about 3,000 handheld-phone train images, plus OI val/test handheld subsets of a few hundred each. You pick the download method (FiftyOne zoo with a class filter, or the official box CSVs plus image IDs), but it must not pull the full dataset. Put any new dependency in a new `data` dependency group in `pyproject.toml` (not the `ml` extra) and list it in the report.
+* Take train images from OI's own train split, and validation/test from OI's validation/test splits, so no image lands in two splits. Target about 3,000 handheld-phone train images, plus OI val/test handheld subsets of a few hundred each. You pick the download method (the official box CSVs plus image IDs, or FiftyOne zoo with a class filter), but it must not pull the full dataset, and it has to work inside a Kaggle notebook with internet on. Put any new dependency in a new `data` dependency group in `pyproject.toml` (not the `ml` extra) and list it in the report.
 * **Class mapping onto COCO ids:** `Mobile phone`→`cell phone`; `Person/Man/Woman/Boy/Girl`→`person`; `Book`→`book`; `Laptop`→`laptop`; `Television`/`Computer monitor`→`tv`. Add any other mapping you need and justify it in the report.
 * **Missing labels.** OI images are not labeled for all 80 COCO classes. An unlabeled person or laptop would teach the model that those are background. Pseudo-label the COCO classes that OI did not annotate in that image with the *base* yolov8s at confidence ≥ 0.5 (make it a named constant). **Never pseudo-label `cell phone`**: that is the class being fixed.
 * **Replay against forgetting:** add about 2,000 COCO train2017 images that contain person, book, laptop, tv or cell phone, with their original labels (annotations CC BY 4.0; record the per-image Flickr licenses in the manifest). Tune the mix ratio on the validation split.
 * Optional, only if OI handheld recall stalls: one Roboflow Universe project with a **CC BY 4.0** license that labels the phone *and* the person (e.g. "personandphone"). It needs a Roboflow key from the human; ask in the report instead of blocking.
 
-`scripts/prepare_detector_data.py` builds all of the above into one YOLO-format directory (`data/external/handheld_phone/data.yaml` with images/labels per split and the manifest). It is deterministic (seeded) and idempotent: a re-run with the same arguments reuses what was downloaded.
+`scripts/prepare_detector_data.py` builds all of the above into one YOLO-format directory (`<root>/handheld_phone/data.yaml` with images/labels per split and the manifest). `--root` defaults to `data/external/` locally and is `/kaggle/working` in the notebook. It is deterministic (seeded) and idempotent: a re-run with the same arguments reuses what was downloaded.
 
 ## Training and export (`scripts/finetune_detector.py`)
-* Base: `yolov8s.pt` (the deployed default), `imgsz=480` (the deployed input size). Keep augmentations on (mosaic and translate produce the frame-edge cut-off phones we need). You may freeze the backbone if it improves the validation score per CPU hour; report what you chose.
+* Base: `yolov8s.pt` (the deployed default), `imgsz=480` (the deployed input size). Keep augmentations on (mosaic and translate produce the frame-edge cut-off phones we need). Pick epochs and freezing on the validation split; report what you chose.
 * **Export INT8, not FP16.** FP16 yolov8s at 480 measured 336 ms p95 against the 150 ms budget (`A2-detector-matrix.md`). Export INT8 OpenVINO via NNCF, calibrated on the external **validation** split, with the same settings `download_models.py` uses for the default.
 * `--install` copies the result to `models/yolov8s_phone_480_int8_openvino_model` (and `models/yolov8s_phone.pt`), so `OBJECT_MODEL=yolov8s_phone_480_int8` selects it through the existing `model_path()`. **`Settings.object_model` stays `yolov8s_480_int8`.** Fine-tuned weights can't be downloaded by a fresh clone yet. Hosting them (GitHub release or Hugging Face) and switching the default are lead/human decisions made after this brief. Fine-tuned Ultralytics weights are AGPL-3.0 derivatives; say so in the report.
-* Replace the current comparison with **per-class** precision, recall and mAP50 for cell phone, person, book, laptop and tv, base vs fine-tuned, on (a) the OI handheld test subset and (b) a COCO val2017 subset with the same five classes. Report wall time per epoch.
+* Replace the current comparison with **per-class** precision, recall and mAP50 for cell phone, person, book, laptop and tv, base vs fine-tuned, on (a) the OI handheld test subset and (b) a COCO val2017 subset with the same five classes. On Kaggle, compare the PyTorch weights. On the laptop, re-run (a) on the INT8 IR to show INT8 costs ≤ 2 points of phone recall. Report wall time per epoch.
 
-## Compute budget
-Measure one epoch first. Size the dataset and epochs so a full run is **≤ 8 h on this CPU** (run it in the background, overnight is fine). If that budget can't reach the targets, stop and report the measured numbers, and leave `notebooks/finetune_detector.ipynb` working. **You don't push anything to Kaggle**; the human decides whether to run the notebook there on a free GPU. The notebook runs the same `prepare_detector_data.py` and `finetune_detector.py` commands on Kaggle or Colab (GPU if available), then downloads `yolov8s_phone.pt` so INT8 export and evaluation happen on this laptop. Keep logic in the scripts and only glue in the notebook.
+## Where things run (lead amendment 2026-12-04: Kaggle is the main path)
+**Kaggle (free GPU, run by the human):** data preparation, training and the PyTorch comparison.
+* `notebooks/finetune_detector.ipynb` must run on Kaggle **self-contained**. The repo is not public, so the notebook can't clone it. Generate the notebook from the scripts (for example `scripts/build_kaggle_notebook.py` inlines the modules it needs into `%%writefile` cells), and add a test that fails when the committed notebook is out of date with the scripts. Logic lives in the scripts, never hand-copied into cells. The Kaggle-side code must not need `backend/` (so no `Settings`, no MediaPipe). Move anything it shares, such as the class mapping and the sample_videos/OEP guard, into a dependency-light module both sides import.
+* Its first cell checks for a GPU and internet and fails with a clear message otherwise.
+* It finishes by writing **one** zip under `/kaggle/working/` for the human to download. The zip holds:
+  * `best.pt`, `last.pt` and `results.csv`;
+  * the PyTorch comparison report;
+  * the attribution manifest;
+  * the OI handheld **val** and **test** subsets (at most 500 images each, with labels), so INT8 calibration and the INT8 check run on the laptop without a dataset download.
+* Size it to finish well inside one Kaggle GPU session (Kaggle limits sessions to about 12 h; aim for ≤ 3 h).
+* **You don't push anything to Kaggle and don't need Kaggle credentials.** Put the human's steps at the top of the notebook and in the report: import the notebook, turn on GPU and Internet, Run All, download the zip into `models/finetunes/`.
+
+**Laptop (after the zip comes back):** `finetune_detector.py --from-run models/finetunes/<zip>` unpacks the zip, exports INT8 calibrated on the bundled val subset, runs the INT8 check on the bundled test subset, and with `--install` places the IR (see above). Acceptance items 3–7 run here.
+
+**Before the human has run Kaggle:** finish everything else and test it locally on `coco8` (CPU, 1 epoch, through the same zip format). Then hand over with the report marked "waiting for the Kaggle run": the lead asks the human to run it and you finish items 1–7 afterwards in the same chat.
 
 ## Acceptance (the lead runs these on your branch)
 Everything below runs with `OBJECT_MODEL=yolov8s_phone_480_int8`, unless it is a base-vs-fine-tuned comparison.
@@ -52,7 +65,8 @@ Everything below runs with `OBJECT_MODEL=yolov8s_phone_480_int8`, unless it is a
 7. **Latency:** `uv run python scripts/benchmark_pipeline.py` with the fine-tuned IR: p95 ≤ 150 ms, ≥ 4.8 FPS.
 8. Gates: `uv run ruff check . ; uv run ruff format --check . ; uv run mypy backend scripts ; uv run pytest` and `uv run pytest -m models` green, ≥ 90% coverage on owned packages.
    * Unit tests (synthetic, no downloads): class mapping, pseudo-label merge (never `cell phone`, never overwriting a human label), the split-leakage guard, the sample_videos/OEP guard, manifest writing.
-   * A `models`-marked end-to-end smoke test on `coco8.yaml` (1 epoch, INT8 export, `--install` into a temp `models_dir`).
+   * The notebook-in-sync test.
+   * A `models`-marked end-to-end smoke test on `coco8.yaml` (1 CPU epoch, writing the same zip format Kaggle produces, then `--from-run` INT8 export and `--install` into a temp `models_dir`).
 
 If item 1 or 4 misses after an honest run, don't fit to the clips. Report the numbers, the per-epoch curve and what you would try next.
 
