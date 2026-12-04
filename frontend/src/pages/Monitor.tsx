@@ -133,8 +133,8 @@ export function LiveTile({ session, enableCamera, onSelect }: { session: Session
           </div>
         )}
         <p className="text-sm">
-          <span className="tnum">{status?.fps ?? session.target_fps} fps</span> · latency p50{" "}
-          <span className="tnum">{status?.latency_ms_p50 ?? 0} ms</span> · frames{" "}
+          <span className="tnum">{(status?.fps ?? session.target_fps).toFixed(1)} fps</span> · latency p50{" "}
+          <span className="tnum">{Math.round(status?.latency_ms_p50 ?? 0)} ms</span> · frames{" "}
           <span className="tnum">{status?.frames_processed ?? session.total_frames}</span>
         </p>
         <fieldset className="flex flex-wrap gap-3 text-sm">

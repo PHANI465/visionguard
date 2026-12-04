@@ -15,6 +15,7 @@
     "gen:api": "openapi-typescript http://localhost:8000/openapi.json -o src/types/openapi.d.ts",
     "check:api": "node scripts/check-api.mjs",
     "e2e": "playwright test",
+    "screenshots": "node scripts/capture-screenshots.mjs",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"*.{ts,js,json,html}\""
   },
   "dependencies": {
