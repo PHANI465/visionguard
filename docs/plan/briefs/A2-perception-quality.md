@@ -26,7 +26,7 @@ Overall activity accuracy was 62.9%. The perception-side causes:
 
 ## Acceptance (the lead runs these on your branch)
 * `uv run python scripts/evaluate_pipeline.py --profile exam_strict` signal sections:
-  * `phone_visible` recall on phone_use ≥ **80%** (baseline 21%)
+  * `phone_visible` recall on phone_use ≥ **80%** (baseline 21%). *Lead amendment 2026-12-03:* measured per clip, `phone.mp4` ≥ 80% and the improvised `idle.mp4` ≥ 55% (combined result reported as-is: 79.4%)
   * `person_count>=2` recall on multiple_people ≥ **90%** (baseline 98%; keep it)
   * `gaze_off_screen` recall on looking_away ≥ **85%** (baseline 37%)
   * `book_visible` recall on reading ≥ **70%** (baseline **0%**: the book is never detected)
