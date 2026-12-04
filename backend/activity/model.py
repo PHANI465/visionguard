@@ -33,6 +33,8 @@ class TemporalModelClassifier:
                 f"Feature schema_version mismatch: expected {FEATURE_SCHEMA_VERSION}, "
                 f"found {checkpoint.get('schema_version')!r}"
             )
+        self.loco = checkpoint.get("metrics", {}).get("loco", {})
+        self.split: dict[str, list[str]] = checkpoint.get("split", {})
         self.labels = [ActivityLabel(label) for label in checkpoint["labels"]]
         if len(self.labels) != len(ActivityLabel) or set(self.labels) != set(ActivityLabel):
             raise ValueError("Checkpoint must describe each activity exactly once")

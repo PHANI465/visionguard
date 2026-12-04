@@ -1,0 +1,61 @@
+{
+  "name": "security_strict",
+  "description": "Rapid room occupancy and unauthorized device alerts.",
+  "rules": [
+    {
+      "id": "second_person",
+      "description": "second person",
+      "signal": "person_count",
+      "op": ">=",
+      "value": 2,
+      "min_duration_s": 0.4,
+      "severity": 0.95,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "multiple_faces",
+      "description": "multiple faces",
+      "signal": "face_count",
+      "op": ">=",
+      "value": 2,
+      "min_duration_s": 0.4,
+      "severity": 0.95,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "unauthorized_device",
+      "description": "unauthorized device",
+      "signal": "unauthorized_device_visible",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 0.4,
+      "severity": 0.95,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "absent",
+      "description": "absent",
+      "signal": "activity",
+      "op": "==",
+      "value": "absent",
+      "min_duration_s": 5,
+      "severity": 0.75,
+      "cooldown_s": 10,
+      "enabled": true
+    }
+  ],
+  "thresholds": {
+    "low": 0.3,
+    "medium": 0.6,
+    "high": 0.8
+  },
+  "baseline_enabled": false,
+  "baseline_window_s": 60,
+  "ema_alpha": 0.65,
+  "alerts_enabled": true,
+  "severity_enabled": true,
+  "event_cooldown_s": 10
+}

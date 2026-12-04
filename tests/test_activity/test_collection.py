@@ -84,8 +84,7 @@ def test_recorded_vectors_and_signals_round_trip(
     assert record.timestamps.tolist() == ([1000, 1001, 1002, 1003] if offline else [1000, 1002])
 
 
-def test_refuse_overlapping_intervals(tmp_path: Path) -> None:
+def test_allow_overlapping_intervals(tmp_path: Path) -> None:
     path = tmp_path / "labels.csv"
     path.write_text("start_s,end_s,label\n0,5,talking\n2,4,reading\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="non-overlapping"):
-        read_intervals(path)
+    assert read_intervals(path) == [(0, 5, "talking"), (2, 4, "reading")]

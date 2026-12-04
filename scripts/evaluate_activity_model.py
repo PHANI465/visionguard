@@ -9,8 +9,9 @@ from tempfile import TemporaryDirectory
 import torch
 from sklearn.metrics import confusion_matrix, precision_recall_fscore_support, roc_auc_score
 
+from backend.activity.clips import clip_labels, replay
 from backend.activity.heuristic import HeuristicActivityClassifier
-from backend.activity.hybrid import HybridActivityClassifier
+from backend.activity.hybrid import HybridActivityClassifier, build_classifier
 from backend.activity.model import TemporalModelClassifier
 from backend.activity.recordings import (
     LABELS,
@@ -135,16 +136,131 @@ def evaluate(
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def evaluate_clips(
+    directory: Path, labels: Path, model_path: Path, profile_name: str, folds: Path | None = None
+) -> str:
+    """Compare candidates and the deployed decision against the same timestamp labels as the pipeline."""
+    settings = get_settings()
+    segments = clip_labels(labels)
+    cached = {r.path.stem: r for r in recordings(directory)}
+    profile = load_builtin_profiles(settings.rules_dir)[profile_name]
+    torch.set_num_threads(min(torch.get_num_threads(), 2))
+    default_folds = model_path.parent / f"{model_path.stem}.loco"
+    if folds is None and default_folds.is_dir():
+        folds = default_folds
+    source = "held-out clip checkpoints" if folds else str(model_path)
+    rows = [
+        f"GRU and hybrid evaluation uses {source}. Deployed uses the session classifier factory.",
+        "",
+        "| Clip | Heuristic | GRU | Hybrid | Deployed | Focused max |",
+        "|---|---:|---:|---:|---:|---|",
+    ]
+    totals: dict[str, int] = {}
+    events = []
+    count = 0
+    for clip, truth in sorted(segments.items()):
+        stem = Path(clip).stem
+        if stem not in cached:
+            raise ValueError(f"Missing cache for {clip} in {directory}")
+        record = cached[stem]
+        path = folds / f"{stem}.pt" if folds else model_path
+        classifiers: dict[str, ActivityClassifier] = {
+            "heuristic": HeuristicActivityClassifier(
+                settings.activity_window_frames, settings.activity_stride_frames
+            )
+        }
+        if path.exists():
+            model = TemporalModelClassifier(path)
+            if folds is not None and (
+                model.split.get("test") != [record.path.name]
+                or record.path.name in model.split.get("train", []) + model.split.get("validation", [])
+            ):
+                raise ValueError(f"{path} does not hold out {record.path.name}")
+            classifiers["gru"] = model
+            classifiers["hybrid"] = HybridActivityClassifier(
+                HeuristicActivityClassifier(settings.activity_window_frames, settings.activity_stride_frames),
+                model,
+                settings.activity_confidence_threshold,
+            )
+        elif folds is not None:
+            raise FileNotFoundError(path)
+        classifiers["deployed"] = build_classifier(settings)
+        cells = {}
+        for name, classifier in classifiers.items():
+            result = replay(
+                record,
+                truth,
+                classifier,
+                HybridAnomalyScorer(profile, settings.target_fps) if name == "deployed" else None,
+            )
+            cells[name] = f"{result.correct / max(1, result.total):.1%} ({result.correct}/{result.total})"
+            totals[name] = totals.get(name, 0) + result.correct
+            if name == "deployed":
+                count += result.total
+                cells["focused"] = result.focused_max.value
+                for ts, event in result.events:
+                    flags = ", ".join(event.flags) or "baseline"
+                    events.append(f"| {clip} | {ts:.1f} | {event.level.value} | {flags} |")
+        rows.append(
+            "| "
+            + " | ".join(
+                [
+                    clip,
+                    *(
+                        cells.get(k, "unavailable")
+                        for k in ("heuristic", "gru", "hybrid", "deployed", "focused")
+                    ),
+                ]
+            )
+            + " |"
+        )
+    rows.append(
+        "| Overall | "
+        + " | ".join(
+            f"{totals[k] / max(1, count):.1%} ({totals[k]}/{count})" if k in totals else "unavailable"
+            for k in ("heuristic", "gru", "hybrid", "deployed")
+        )
+        + " | |"
+    )
+    if events:
+        rows.extend(
+            [
+                "",
+                "### Deployed anomaly events",
+                "",
+                "| Clip | Seconds | Level | Flags |",
+                "|---|---:|---|---|",
+                *events,
+            ]
+        )
+    return "\n".join(rows)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data", type=Path, default=Path("data/training/activities"))
-    parser.add_argument("--model", type=Path, default=Path("models/activity_gru.pt"))
-    parser.add_argument(
-        "--out", type=Path, default=Path(f"docs/plan/reports/activity-eval-{datetime.now(UTC):%Y-%m-%d}.md")
-    )
+    parser.add_argument("--data", type=Path)
+    parser.add_argument("--clips", action="store_true", help="Replay cached clips at the pipeline cadence")
+    parser.add_argument("--labels", type=Path, default=Path("data/sample_videos/labels.csv"))
+    parser.add_argument("--folds", type=Path, help="Evaluate each clip with its held-out checkpoint")
+    parser.add_argument("--model", type=Path)
+    parser.add_argument("--out", type=Path)
     parser.add_argument("--profile", default="exam_strict")
     parser.add_argument("--synthetic", action="store_true")
     args = parser.parse_args()
+    args.model = args.model or get_settings().models_dir / (
+        "activity_gru_loco.pt" if args.clips else "activity_gru.pt"
+    )
+    if args.clips:
+        report = evaluate_clips(
+            args.data or Path("data/training/clips"), args.labels, args.model, args.profile, args.folds
+        )
+        print(report)
+        if args.out:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(report + "\n", encoding="utf-8")
+        return
+    args.data = args.data or Path("data/training/activities")
+    args.out = args.out or Path(f"docs/plan/reports/activity-eval-{datetime.now(UTC):%Y-%m-%d}.md")
     if args.synthetic:
         seed = torch.load(args.model, weights_only=True, map_location="cpu").get("seed", 7)
         with TemporaryDirectory(dir=get_settings().data_dir) as tmp:

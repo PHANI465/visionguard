@@ -170,12 +170,12 @@ def test_golden_three_minute_file() -> None:
         expected.append(("overlay", i))
         if i % 5 == 4:
             expected.append(
-                ("activity", i, "phone_use" if 459 <= i <= 499 else "focused_work", i in (459, 504))
+                ("activity", i, "phone_use" if 454 <= i <= 484 else "focused_work", i in (454, 489))
             )
         if i in (450, 452, 455):
             level = {450: "low", 452: "medium", 455: "high"}[i]
-            flags = ("phone_in_hand",) if i < 453 else ("phone_detected", "phone_in_hand")
-            expected.append(("anomaly", i, level, flags))
+            # phone_detected needs 2 s of visibility, so the hand contact alone carries every step.
+            expected.append(("anomaly", i, level, ("phone_in_hand",)))
         if i % 10 == 0:
             expected.append(("status", "calibrating" if i < 300 else "running", i + 1))
     expected.extend([("status", "stopped", 900), ("session", "ended", "completed")])

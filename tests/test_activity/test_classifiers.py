@@ -58,7 +58,7 @@ def test_temporal_labels_and_short_window() -> None:
 def test_hybrid_hysteresis_and_overrides(tmp_path: Path) -> None:
     hybrid = HybridActivityClassifier(HeuristicActivityClassifier(), None, 0.9)
     assert not hybrid.predict([make_fused()]).changed
-    partial = [make_fused(phone_visible=i < 3, phone_near_hand=True) for i in range(10)]
+    partial = [make_fused(phone_visible=i < 3, phone_near_hand=i < 3) for i in range(10)]
     held = hybrid.predict(partial)
     assert held.label == Label.FOCUSED_WORK
     assert not held.changed
@@ -99,12 +99,28 @@ def test_gru_schema_shape_and_hybrid(tmp_path: Path) -> None:
     )
     model = TemporalModelClassifier(path)
     assert model.predict([make_fused()]).label == Label.REACHING
+    assert isinstance(build_classifier(Settings(activity_model_path=path)), HeuristicActivityClassifier)
+    checkpoint = torch.load(path, weights_only=True)
+    checkpoint["metrics"]["loco"] = dict(
+        clips=8,
+        predictions=100,
+        heuristic_version=HeuristicActivityClassifier.name,
+        window=30,
+        stride=5,
+        threshold=0.6,
+        heuristic=0.8,
+        hybrid=0.8,
+    )
+    torch.save(checkpoint, path)
+    assert isinstance(build_classifier(Settings(activity_model_path=path)), HeuristicActivityClassifier)
+    checkpoint["metrics"]["loco"]["hybrid"] = 0.81
+    torch.save(checkpoint, path)
     hybrid = build_classifier(Settings(activity_model_path=path))
     assert hybrid.predict([make_fused()]).model == "gru-v1"
     assert hybrid.predict([make_fused(pose_present=False, face_present=False)]).label == Label.ABSENT
     assert (
         HybridActivityClassifier(HeuristicActivityClassifier(), model, 1).predict([make_fused()]).model
-        == "heuristic-v1"
+        == "heuristic-v2"
     )
 
 
@@ -132,3 +148,106 @@ def test_training_and_held_out_evaluation(tmp_path: Path) -> None:
 def test_window_majority_and_gaps() -> None:
     labels = np.array([0] * 20 + [1] * 6 + [2] * 4 + [-1], dtype=np.int64)
     assert window_targets(labels, 30, 1) == [(0, 1)]
+
+
+@pytest.mark.parametrize(
+    ("signals", "slots", "label"),
+    [
+        ({"head_pitch_deg": -24}, {"pose_15_y": 0.6, "pose_16_y": 0.6}, Label.WRITING),
+        ({"head_pitch_deg": -16}, {"pose_15_x": 0.35, "pose_16_x": -0.35, "pose_0_y": -0.7}, Label.READING),
+        ({"head_yaw_deg": 34}, {}, Label.LOOKING_AWAY),
+        ({"head_pitch_deg": 27}, {}, Label.LOOKING_AWAY),
+        (
+            {"gaze_off_screen": False},
+            {"pose_0_x": 0.5, "pose_7_x": -0.2, "pose_8_x": 0.2, "pose_7_z": 0.5},
+            Label.LOOKING_AWAY,
+        ),
+        ({"phone_visible": True, "hand_near_face": True}, {}, Label.PHONE_USE),
+        ({"phone_near_hand": True, "hand_near_face": True}, {}, Label.PHONE_USE),
+        ({"hand_near_face": True}, {}, Label.FOCUSED_WORK),
+    ],
+)
+def test_activity_evidence(signals: dict[str, Any], slots: dict[str, float], label: Label) -> None:
+    classifier = HeuristicActivityClassifier()
+    assert classifier.predict(list(fused_stream(30, slots=slots, **signals))).label == label
+
+
+@pytest.mark.parametrize(("seen", "label"), [(7, Label.PHONE_USE), (4, Label.FOCUSED_WORK)])
+def test_sustained_phone_without_hand_link(seen: int, label: Label) -> None:
+    # The last 7 frames (1.2 s at 5 FPS) form the evidence window; no hand is ever linked.
+    start = 1_700_000_000.0
+    window = [
+        *fused_stream(30 - seen, start_ts=start),
+        *fused_stream(seen, start_ts=start + (30 - seen) / 5, start_seq=30 - seen, phone_visible=True),
+    ]
+    assert HeuristicActivityClassifier().predict(window).label == label
+
+
+@pytest.mark.parametrize("phase", range(5))
+def test_transition_within_two_seconds_at_every_stride_phase(phase: int) -> None:
+    classifier = HeuristicActivityClassifier()
+    start = 30 + phase
+    end = start + 30
+    frames = []
+    changes = []
+    for i in range(end + 15):
+        # An isolated phone observation before onset must not flip the window.
+        active = start <= i < end or i == 13
+        frames.append(make_fused(i, i / 5, phone_visible=active, phone_near_hand=active))
+        if (i + 1) % classifier.stride == 0:
+            prediction = classifier.predict(frames[-classifier.window_size :])
+            if prediction.changed:
+                changes.append((i, prediction.label))
+    (on, phone), (off, focus) = changes
+    assert (phone, focus) == (Label.PHONE_USE, Label.FOCUSED_WORK)
+    assert 0 <= (on - start) / 5 <= 2
+    assert 0 <= (off - end) / 5 <= 2
+
+
+def test_clip_training_holds_out_the_whole_recording(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    from backend.activity.clips import validate_duration
+    from scripts import train_activity_model
+    from scripts.evaluate_activity_model import evaluate_clips
+
+    def record(directory: Path, name: str, label: Label) -> None:
+        directory.mkdir(parents=True, exist_ok=True)
+        frames = list(fused_stream(35, book_visible=label == Label.READING))
+        np.savez(
+            directory / f"{name}.npz",
+            vectors=np.stack([f.vector for f in frames]),
+            labels=[label.value] * len(frames),
+            timestamps=[f.timestamp for f in frames],
+            schema_version=FEATURE_SCHEMA_VERSION,
+        )
+        with (directory / f"{name}.jsonl").open("w", encoding="utf-8") as handle:
+            for f in frames:
+                handle.write(json.dumps({"timestamp": f.timestamp, "signals": f.signals.to_dict()}) + "\n")
+
+    def small_synthetic(directory: Path, seed: int) -> None:
+        record(directory, "sim_train", Label.READING)
+        record(directory, "sim_val", Label.FOCUSED_WORK)
+
+    cache = tmp_path / "clips"
+    record(cache, "one", Label.READING)
+    record(cache, "two", Label.FOCUSED_WORK)
+    with pytest.raises(ValueError, match="incomplete clip cache"):
+        validate_duration(recordings(cache)[0], [(0, 20, Label.READING)])
+    labels = tmp_path / "labels.csv"
+    labels.write_text(
+        "file,start_s,end_s,label\none.mp4,0,7,reading\ntwo.mp4,0,7,focused_work\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(train_activity_model, "synthetic_recordings", small_synthetic)
+    path = tmp_path / "model.pt"
+    train_activity_model.train_clips(cache, labels, path, 1, 7)
+    final = torch.load(path, weights_only=True)
+    assert sorted(final["split"]["train"]) == ["one.npz", "sim_train.npz", "two.npz"]
+    assert final["metrics"]["loco"]["predictions"] == 14
+    report = evaluate_clips(cache, labels, path, "self_track")
+    assert "held-out clip checkpoints" in report
+    assert "100.0% (14/14)" in report
+    wrong = tmp_path / "model.loco" / "one.pt"
+    torch.save(final, wrong)
+    with pytest.raises(ValueError, match=r"does not hold out one\.npz"):
+        evaluate_clips(cache, labels, path, "self_track")

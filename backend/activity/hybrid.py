@@ -51,11 +51,21 @@ class HybridActivityClassifier:
 
 def build_classifier(settings: Settings) -> ActivityClassifier:
     heuristic = HeuristicActivityClassifier(settings.activity_window_frames, settings.activity_stride_frames)
-    model = None
-    path = settings.activity_model_path
-    if path is not None:
-        if path.is_file():
-            model = TemporalModelClassifier(path)
-        else:
+    path = settings.activity_model_path or (settings.models_dir / "activity_gru_loco.pt")
+    if not path.is_file():
+        if settings.activity_model_path is not None:
             structlog.get_logger().warning("activity_checkpoint_missing", path=str(path))
-    return HybridActivityClassifier(heuristic, model, settings.activity_confidence_threshold)
+        return heuristic
+    model = TemporalModelClassifier(path)
+    metrics = model.loco
+    if (
+        metrics.get("clips", 0) >= 2
+        and metrics.get("predictions", 0) > 0
+        and metrics.get("heuristic_version") == heuristic.name
+        and metrics.get("window") == heuristic.window_size
+        and metrics.get("stride") == heuristic.stride
+        and metrics.get("threshold") == settings.activity_confidence_threshold
+        and 0 <= metrics.get("heuristic", 2) < metrics.get("hybrid", -1) <= 1
+    ):
+        return HybridActivityClassifier(heuristic, model, settings.activity_confidence_threshold)
+    return heuristic

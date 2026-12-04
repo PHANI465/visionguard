@@ -1,0 +1,61 @@
+{
+  "name": "call_center",
+  "description": "Flag sustained absence, extra people, inactivity and closed eyes during calls.",
+  "rules": [
+    {
+      "id": "absent",
+      "description": "absent",
+      "signal": "activity",
+      "op": "==",
+      "value": "absent",
+      "min_duration_s": 120,
+      "severity": 0.7,
+      "cooldown_s": 60,
+      "enabled": true
+    },
+    {
+      "id": "multiple_people",
+      "description": "multiple people",
+      "signal": "activity",
+      "op": "==",
+      "value": "multiple_people",
+      "min_duration_s": 3,
+      "severity": 0.7,
+      "cooldown_s": 60,
+      "enabled": true
+    },
+    {
+      "id": "idle",
+      "description": "idle",
+      "signal": "activity",
+      "op": "==",
+      "value": "idle",
+      "min_duration_s": 120,
+      "severity": 0.55,
+      "cooldown_s": 60,
+      "enabled": true
+    },
+    {
+      "id": "eyes_closed",
+      "description": "eyes closed",
+      "signal": "eyes_closed",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 20,
+      "severity": 0.65,
+      "cooldown_s": 60,
+      "enabled": true
+    }
+  ],
+  "thresholds": {
+    "low": 0.3,
+    "medium": 0.6,
+    "high": 0.8
+  },
+  "baseline_enabled": true,
+  "baseline_window_s": 60,
+  "ema_alpha": 0.4,
+  "alerts_enabled": true,
+  "severity_enabled": true,
+  "event_cooldown_s": 60
+}

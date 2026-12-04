@@ -1,4 +1,5 @@
 from dataclasses import replace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -95,7 +96,13 @@ def test_baseline_failure_and_profiles() -> None:
     assert not baseline.ready
     assert "0 of 3" in str(baseline.reason)
     profiles = load_builtin_profiles(Settings().rules_dir)
-    assert set(profiles) == {"exam_strict", "workspace_balanced", "self_track"}
+    assert set(profiles) == {
+        "exam_strict",
+        "workspace_balanced",
+        "self_track",
+        "security_strict",
+        "call_center",
+    }
     personal = HybridAnomalyScorer(profiles["self_track"])
     for ts in (0, 25):
         result = personal.update(make_fused(timestamp=ts, eyes_closed=True), None)
@@ -158,3 +165,79 @@ def test_per_level_cooldown_and_escalation() -> None:
 
     assert sequence(profile) == [True, True, False, False, True, False, True]
     assert not any(sequence(profile.model_copy(update={"alerts_enabled": False})))
+
+
+def test_sustained_baseline_shift_cannot_raise_medium_without_a_rule() -> None:
+    scorer = HybridAnomalyScorer(RuleProfile(name="test", rules=[phone(0.9)], baseline_window_s=30))
+    for i in range(155):
+        scorer.update(make_fused(i, i / 5), None)
+    for i in range(155, 200):
+        result = scorer.update(make_fused(i, i / 5, slots={"pose_15_x": 5.0}), None)
+        assert result.deviation_score > 0.99
+        assert result.level in (SeverityLevel.NONE, SeverityLevel.LOW)
+    for i in range(200, 210):
+        result = scorer.update(make_fused(i, i / 5, phone_visible=True), None)
+    assert result.level == SeverityLevel.HIGH
+
+
+@pytest.mark.parametrize(
+    ("name", "label", "signal", "duration", "flag", "level"),
+    [
+        ("exam_strict", "phone_use", "phone_visible", 4, "phone_detected", SeverityLevel.HIGH),
+        ("workspace_balanced", "phone_use", "phone_visible", 62, "phone_use", SeverityLevel.LOW),
+        ("self_track", "phone_use", "phone_visible", 62, "phone_use", SeverityLevel.NONE),
+        (
+            "security_strict",
+            "focused_work",
+            "unauthorized_device_visible",
+            1,
+            "unauthorized_device",
+            SeverityLevel.HIGH,
+        ),
+        ("security_strict", "multiple_people", "person_count", 1, "second_person", SeverityLevel.HIGH),
+        ("security_strict", "absent", "eyes_closed", 7, "absent", SeverityLevel.MEDIUM),
+        ("call_center", "idle", "pose_present", 123, "idle", SeverityLevel.LOW),
+        ("call_center", "absent", "eyes_closed", 123, "absent", SeverityLevel.MEDIUM),
+        ("call_center", "multiple_people", "pose_present", 5, "multiple_people", SeverityLevel.MEDIUM),
+        ("call_center", "focused_work", "eyes_closed", 22, "eyes_closed", SeverityLevel.MEDIUM),
+    ],
+)
+def test_profile_streams(
+    name: str, label: str, signal: str, duration: int, flag: str, level: SeverityLevel
+) -> None:
+    from backend.core.types import ActivityPrediction
+
+    profile = load_builtin_profiles(Settings().rules_dir)[name]
+    scorer = HybridAnomalyScorer(profile)
+    prediction = ActivityPrediction(ActivityLabel(label), 1, {}, 0, 0, "test")
+    seen = []
+    override: dict[str, Any] = {signal: 2 if signal == "person_count" else True}
+    for i in range(duration * 5 + 1):
+        result = scorer.update(make_fused(i, i / 5, **override), prediction)
+        if result.is_event:
+            seen.append(result.level)
+    assert flag in result.flags
+    assert result.level == level
+    assert bool(seen) == profile.alerts_enabled
+
+
+def test_calls_and_security_gaze_are_normal() -> None:
+    from backend.core.types import ActivityPrediction
+
+    profiles = load_builtin_profiles(Settings().rules_dir)
+    for name in ("security_strict", "call_center"):
+        scorer = HybridAnomalyScorer(profiles[name])
+        prediction = ActivityPrediction(ActivityLabel.TALKING, 1, {}, 0, 0, "test")
+        for ts in (0, 10, 60, 125):
+            result = scorer.update(
+                make_fused(
+                    timestamp=ts,
+                    gaze_off_screen=True,
+                    phone_visible=True,
+                    phone_near_face=True,
+                    hand_near_ear=True,
+                ),
+                prediction,
+            )
+            assert result.flags == []
+            assert not result.is_event

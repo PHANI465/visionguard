@@ -14,6 +14,7 @@ from backend.core.types import ActivityPrediction, AnomalyResult, FusedFeatures,
 class ScoringThresholds:
     release_margin: float = 0.05
     nominal_fps: float = 5.0
+    deviation_low_band_fraction: float = 0.5
 
 
 _LEVELS = tuple(SeverityLevel)
@@ -45,12 +46,14 @@ class HybridAnomalyScorer:
         ts = features.timestamp
         evaluated = self.engine.update(features.signals, activity.label if activity else None, ts)
         deviation = self.baseline.update(features, bool(evaluated.active)) if self.baseline else 0.0
-        raw = max(evaluated.score, deviation) if self.profile.severity_enabled else 0.0
+        levels = self.profile.thresholds
+        # Calibrated distance alone can support a low alert. Higher levels require rule evidence.
+        cap = levels.low + ScoringThresholds.deviation_low_band_fraction * (levels.medium - levels.low)
+        raw = max(evaluated.score, min(deviation, cap)) if self.profile.severity_enabled else 0.0
         ticks = 1.0 if self._last_ts is None else max(0.0, (ts - self._last_ts) * self.nominal_fps)
         alpha = 1 - (1 - self.profile.ema_alpha) ** ticks
         self._score += alpha * (raw - self._score)
         self._last_ts = ts
-        levels = self.profile.thresholds
         previous = self._rank
         self._rank = 0
         for rank, threshold in enumerate((levels.low, levels.medium, levels.high), 1):

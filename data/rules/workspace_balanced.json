@@ -16,9 +16,9 @@
     {
       "id": "absent",
       "description": "absent",
-      "signal": "face_present",
+      "signal": "activity",
       "op": "==",
-      "value": false,
+      "value": "absent",
       "min_duration_s": 300,
       "severity": 0.3,
       "cooldown_s": 10,
