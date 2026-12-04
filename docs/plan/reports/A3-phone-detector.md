@@ -128,12 +128,25 @@ The selected trial's official validation curve and final learning rates per epoc
 | Gate | Result |
 |---|---|
 | Ruff lint, Ruff format and `mypy backend scripts` | Pass after the Windows export fix. |
-| Synthetic detector tests | 37 passed, including notebook sync, group exclusion, per-instance pseudo-labels, recipe defaults and retention/leakage checks. |
-| Full `pytest` | 213 passed, 4 failed, 1 deselected. Three activity failures came from the existing clip replay tests. The COCO8 smoke trained one CPU epoch, wrote and read its ZIP, exported INT8 and produced the comparison, then failed publishing the IR on Windows. |
-| Standalone COCO8 CPU smoke after the fix | Blocked at preflight. Free RAM was 2.666 GiB against the 3 GiB minimum. |
-| `pytest -m models` and owned-package coverage ≥90% | Pending after the smoke preflight stopped the sequence. |
+| Synthetic detector tests | 47 passed, including notebook sync, group exclusion, per-instance pseudo-labels, frozen IDs, data preparation, checkpoint selection, leakage checks, bundle round trips and IR publication order. |
+| Full `pytest`, initial run | 213 passed, 4 failed, 1 deselected. Three activity tests used the stale A2 clip cache. The COCO8 smoke initially failed on Windows when moving the already-open IR. |
+| Activity clip quality after the cache refresh | 13 passed in the model gate using the B2 cache. The retired, git-ignored `clips.a2-stale` directory was removed. |
+| Standalone COCO8 CPU smoke after the fix | 1 passed. It trained one CPU epoch, reopened the bundle, published the INT8 IR, and ran inference from the published path. |
+| `pytest -m models --cov=scripts` | 24 passed. |
+| Non-model pytest with coverage appended | 203 passed. Together the model and non-model runs passed all 227 default non-camera tests. |
 
-The activity failures were medium alerts during the focused spans of `absent.mp4` and `phone.mp4`, and a missing `absent` event in the required window. Their assertions are in `tests/test_activity/test_clip_quality.py`. All ten deployed-perception tests passed in the same run. The export fix publishes the complete IR directory before loading the OpenVINO model so Windows can keep the `.bin` memory-mapped at its final path. The real-model verification of that fix remains pending. The heavy-job lock was released after full pytest.
+The initial activity failures were medium alerts during the focused spans of `absent.mp4` and `phone.mp4`, and a missing `absent` event in the required window. The standalone CPU smoke verified that publishing the complete IR before opening it resolves the Windows `.bin` file-lock error. Heavy jobs use the shared lock and the lead's 3 GiB preflight.
+
+The 47 offline tests alone clear 90% in each targeted script. Statement coverage from the combined model and non-model runs with `--cov=scripts`:
+
+| Script | Coverage |
+|---|---:|
+| `finetune_detector.py` | 90.31% |
+| `prepare_detector_data.py` | 93.09% |
+| `detector_data.py` | 93.13% |
+| `build_kaggle_notebook.py` | 96.00% |
+
+The four targeted scripts have 91.91% statement coverage in aggregate. The repository-wide `scripts` total is 65.22%. The combined JSON is saved locally as `models/finetunes/a3-merge-gates/scripts-combined.json`. All heavy-job locks were released.
 
 ## Reproduce
 
@@ -156,10 +169,10 @@ Before each heavy local job, check Docker builds, the production stack, and avai
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy backend scripts
-uv run pytest --basetemp=models/finetunes/pytest-merge-full
-uv run pytest tests/test_scripts/test_finetune_detector.py -m models --basetemp=models/finetunes/pytest-merge-smoke
-uv run pytest -m models --basetemp=models/finetunes/pytest-merge-models
-uv run pytest --cov=backend --cov-report=json:models/finetunes/a3-merge-gates/coverage.json --cov-report=term-missing --basetemp=models/finetunes/pytest-merge-coverage
+uv run pytest tests/test_scripts/test_finetune_detector.py -m models --basetemp=models/finetunes/pytest-review-smoke
+$env:COVERAGE_FILE = Join-Path (Get-Location) 'models/finetunes/a3-merge-gates/.coverage'
+uv run pytest -m models --cov=scripts --basetemp=models/finetunes/pytest-review-models
+uv run pytest -m 'not models and not camera' --cov=scripts --cov-append --cov-report=term-missing --cov-report=json:models/finetunes/a3-merge-gates/scripts-combined.json --basetemp=models/finetunes/pytest-review-coverage
 ```
 
 The isolated COCO8 smoke uses one CPU epoch at 160 px. It partitions COCO8's four validation photos into two calibration and two comparison photos. It checks the archive and INT8 files in its temporary output directory. The tiny fixture provides a toolchain check, and its weights are for local testing only.

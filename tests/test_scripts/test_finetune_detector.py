@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from scripts import finetune_detector
+from scripts import build_kaggle_notebook, finetune_detector
 from scripts.build_kaggle_notebook import NOTEBOOK, notebook_text
 from scripts.detector_data import (
     BASE_WEIGHTS,
@@ -22,6 +22,7 @@ from scripts.detector_data import (
 )
 from scripts.finetune_detector import (
     BUNDLE_FILES,
+    OI_EXPANDED,
     OI_OFFICIAL,
     OI_RESERVED,
     Detections,
@@ -40,6 +41,15 @@ from scripts.finetune_detector import (
 
 def test_notebook_matches_sources() -> None:
     assert NOTEBOOK.read_text(encoding="utf-8") == notebook_text()
+
+
+def test_notebook_generator_writes_to_a_fresh_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "notebooks/finetune_detector.ipynb"
+    monkeypatch.setattr(build_kaggle_notebook, "NOTEBOOK", output)
+    build_kaggle_notebook.main()
+    assert output.read_text(encoding="utf-8") == notebook_text()
 
 
 def test_holdout_checks_all_pairs_and_renamed_copies(tmp_path: Path) -> None:
@@ -181,6 +191,230 @@ def test_bundle_round_trip_and_unexpected_entries(tmp_path: Path) -> None:
         archive.writestr("../sample_videos/bad", "unexpected")
     with pytest.raises(ValueError, match="Unexpected"):
         unpack(bundle, tmp_path / "rejected")
+
+
+def test_training_cli_bundles_retained_checkpoint_and_publishes_ir_before_inference(
+    prepared_detector: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    offline_yolo: list[tuple[str, Path]],
+) -> None:
+    data, weights = prepared_detector
+    bundle = tmp_path / "run.zip"
+    work = tmp_path / "work"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "finetune_detector",
+            "--data",
+            str(data),
+            "--weights",
+            str(weights),
+            "--work",
+            str(work),
+            "--device",
+            "0",
+            "--out",
+            str(bundle),
+        ],
+    )
+    finetune_detector.main()
+    with ZipFile(bundle) as archive:
+        assert archive.read("best.pt") == b"epoch 0"
+        assert archive.read("last.pt") == b"last checkpoint"
+        assert set(archive.namelist()) >= finetune_detector.BUNDLE_FILES
+        run = json.loads(archive.read("run.json"))
+        assert run["checkpoint_selection"]["selected_checkpoint"] == "epoch0.pt"
+        assert len(run["checkpoint_selection"]["epochs"]) == 6
+        assert run["dataset"]["coco/coco_val/train2017"]["images"] == 2
+
+    output = tmp_path / "export"
+    monkeypatch.setattr(sys, "argv", ["finetune_detector", "--from-run", str(bundle), "--out", str(output)])
+    finetune_detector.main()
+    report = json.loads((output / "int8-comparison.json").read_text(encoding="utf-8"))
+    assert set(report) == {OI_EXPANDED, OI_OFFICIAL, OI_RESERVED}
+    published = output / "best_int8_openvino_model"
+    assert (published / "best.xml").is_file()
+    assert (published / "best.bin").read_bytes() == b"synthetic weights"
+    assert [path for kind, path in offline_yolo if kind == "predict" and path.is_dir()] == [published] * 4
+    assert {path.name for path in output.iterdir()} == {
+        "bundle.sha256",
+        "best_int8_openvino_model",
+        "int8-comparison.md",
+        "int8-comparison.json",
+    }
+    assert finetune_detector.from_run(bundle, output).is_file()
+
+
+def test_offline_coco8_zip_keeps_calibration_and_test_images_disjoint(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    offline_yolo: list[tuple[str, Path]],
+) -> None:
+    root = tmp_path / "data/external/coco8"
+    for split, names in (("train", ["fit"]), ("val", ["calibration", "test"])):
+        for name in names:
+            image = root / "images" / split / f"{name}.jpg"
+            label = label_path(image)
+            image.parent.mkdir(parents=True, exist_ok=True)
+            label.parent.mkdir(parents=True, exist_ok=True)
+            image.write_bytes(name.encode())
+            label.write_text(f"{PHONE} 0.5 0.5 0.5 0.5\n", encoding="ascii")
+    monkeypatch.setattr(finetune_detector, "ROOT", tmp_path)
+    weights = tmp_path / "base.pt"
+    weights.write_bytes(b"synthetic base")
+    bundle = finetune_detector.train_run(
+        Path("coco8.yaml"), weights, tmp_path / "smoke.zip", tmp_path / "fit", "cpu", 160
+    )
+    with ZipFile(bundle) as archive:
+        assets = set(archive.namelist())
+        assert "images/val/calibration.jpg" in assets
+        assert "images/test/test.jpg" in assets
+        assert "images/test/calibration.jpg" not in assets
+        run = json.loads(archive.read("run.json"))
+        assert run["smoke"] is True
+        assert run["trials"][0]["epochs"] == 1
+    report = finetune_detector.from_run(bundle, tmp_path / "export")
+    assert "COCO8 smoke test phone recall loss +0.00 points" in report.read_text(encoding="utf-8")
+
+
+def test_legacy_bundle_uses_only_official_images_and_keeps_output_bound_to_the_run(
+    prepared_detector: tuple[Path, Path],
+    tmp_path: Path,
+) -> None:
+    data, weights = prepared_detector
+    expanded = finetune_detector.train_run(data, weights, tmp_path / "expanded.zip", tmp_path / "fit", "0")
+    official_images = {"oi_0000000000000001", "oi_0000000000000002"}
+    legacy = tmp_path / "legacy.zip"
+    with ZipFile(expanded) as source, ZipFile(legacy, "w") as target:
+        for name in source.namelist():
+            if name.startswith(("images/", "labels/")) and Path(name).stem not in official_images:
+                continue
+            if name == "run.json":
+                run = json.loads(source.read(name))
+                run.update(version=1, test_section=OI_OFFICIAL)
+                target.writestr(name, json.dumps(run))
+            else:
+                target.writestr(name, source.read(name))
+
+    output = tmp_path / "legacy-export"
+    report = finetune_detector.from_run(legacy, output)
+    sections = json.loads(report.with_suffix(".json").read_text(encoding="utf-8"))
+    assert list(sections) == [OI_OFFICIAL]
+    assert sections[OI_OFFICIAL]["Fine-tuned OpenVINO INT8"]["cell phone"]["truth"] == 1
+    with pytest.raises(ValueError, match="belongs to another bundle"):
+        finetune_detector.from_run(expanded, output)
+    busy = tmp_path / "other-output"
+    busy.mkdir()
+    (busy / "unrelated.txt").write_text("keep", encoding="ascii")
+    with pytest.raises(ValueError, match="must be empty"):
+        finetune_detector.from_run(legacy, busy)
+
+
+def test_failed_retention_writes_diagnostics_without_a_run_bundle(
+    prepared_detector: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    offline_yolo: list[tuple[str, Path]],
+) -> None:
+    data, weights = prepared_detector
+    work = tmp_path / "failed-fit"
+    output = tmp_path / "failed.zip"
+    original_evaluate = finetune_detector.evaluate
+
+    def evaluate(checkpoint: Path, paths: list[Path], size: int, device: str) -> Score:
+        assert all(path.parent.name == "coco_val" for path in paths)
+        score = original_evaluate(checkpoint, paths, size, device)
+        if checkpoint != weights:
+            score["person"] = Metric(10, 0, 0, 0.0)
+        return score
+
+    monkeypatch.setattr(finetune_detector, "evaluate", evaluate)
+    with pytest.raises(ValueError, match="No checkpoint passed COCO retention"):
+        finetune_detector.train_run(data, weights, output, work, "0")
+    evidence = json.loads((work / "checkpoint-selection.json").read_text(encoding="utf-8"))
+    assert evidence["base_coco_ap50"]["person"] == 1.0
+    assert len(evidence["epochs"]) == 6
+    assert all(not row["retained"] for row in evidence["epochs"].values())
+    assert not output.exists()
+
+
+def test_train_cli_refuses_unavailable_weights_and_nonempty_workdir(
+    prepared_detector: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    data, weights = prepared_detector
+    work = tmp_path / "existing-work"
+    work.mkdir()
+    previous = work / "results.csv"
+    previous.write_text("previous run", encoding="ascii")
+    with pytest.raises(ValueError, match="must be empty"):
+        finetune_detector.train_run(data, weights, tmp_path / "run.zip", work, "0")
+    assert previous.read_text(encoding="ascii") == "previous run"
+    monkeypatch.setattr(
+        sys, "argv", ["finetune_detector", "--data", str(data), "--weights", str(tmp_path / "absent.pt")]
+    )
+    with pytest.raises(SystemExit) as error:
+        finetune_detector.main()
+    assert error.value.code == 2
+    assert "Missing base weights" in capsys.readouterr().err
+
+
+def test_misclassified_or_missing_retention_attribution_cannot_reach_training(
+    prepared_detector: tuple[Path, Path],
+    tmp_path: Path,
+    offline_yolo: list[tuple[str, Path]],
+) -> None:
+    data, weights = prepared_detector
+    path = data.with_name("attribution.jsonl")
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    invalid = next(row for row in rows if row["split"] == "coco_val")
+    invalid["source_split"] = "val2017"
+    path.write_text("".join(f"{json.dumps(row)}\n" for row in rows), encoding="utf-8")
+    with pytest.raises(ValueError, match="reserved from train2017"):
+        finetune_detector.train_run(data, weights, tmp_path / "first.zip", tmp_path / "first", "0")
+    path.write_text("".join(f"{json.dumps(row)}\n" for row in rows if row is not invalid), encoding="utf-8")
+    with pytest.raises(ValueError, match="Missing or incorrect coco_val attribution"):
+        finetune_detector.train_run(data, weights, tmp_path / "second.zip", tmp_path / "second", "0")
+    path.write_text("".join(f"{json.dumps(row)}\n" for row in [*rows, invalid]), encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate attribution path"):
+        finetune_detector.read_manifest(data.parent)
+    assert all(kind != "train" for kind, _ in offline_yolo)
+
+
+def test_returned_bundle_with_changed_checkpoint_does_not_reach_export(
+    prepared_detector: tuple[Path, Path],
+    tmp_path: Path,
+    offline_yolo: list[tuple[str, Path]],
+) -> None:
+    data, weights = prepared_detector
+    bundle = finetune_detector.train_run(data, weights, tmp_path / "original.zip", tmp_path / "fit", "0")
+    amended = tmp_path / "amended.zip"
+    with ZipFile(bundle) as source, ZipFile(amended, "w") as target:
+        for name in source.namelist():
+            target.writestr(name, b"different checkpoint" if name == "best.pt" else source.read(name))
+    with pytest.raises(ValueError, match="checkpoint checksum mismatch"):
+        finetune_detector.from_run(amended, tmp_path / "export")
+    assert all(kind != "export" for kind, _ in offline_yolo)
+
+
+def test_training_checks_frozen_membership_even_when_holdout_size_matches(
+    prepared_detector: tuple[Path, Path],
+    tmp_path: Path,
+    offline_yolo: list[tuple[str, Path]],
+) -> None:
+    data, weights = prepared_detector
+    path = data.with_name("attribution.jsonl")
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    reserved = next(row for row in rows if row["split"] == "val" and row["source_split"] == "train")
+    reserved["image_id"] = "0000000000000999"
+    path.write_text("".join(f"{json.dumps(row)}\n" for row in rows), encoding="utf-8")
+    with pytest.raises(ValueError, match="differs from the frozen IDs"):
+        finetune_detector.train_run(data, weights, tmp_path / "rejected.zip", tmp_path / "fit", "0")
+    assert all(kind != "train" for kind, _ in offline_yolo)
 
 
 @pytest.mark.models

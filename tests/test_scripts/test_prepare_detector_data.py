@@ -1,10 +1,13 @@
 import json
+import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from zipfile import ZipFile
 
 import pytest
 
+from scripts import prepare_detector_data
 from scripts.detector_data import (
     COCO_IDS,
     COCO_NAMES,
@@ -13,6 +16,8 @@ from scripts.detector_data import (
     PHONE,
     Box,
     label_path,
+    read_boxes,
+    read_dataset,
     read_oi_holdouts,
 )
 from scripts.prepare_detector_data import (
@@ -199,8 +204,6 @@ def test_coco_retention_is_reserved_before_default_four_to_one_replay(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from scripts import prepare_detector_data
-
     def fake_download(url: str, path: Path) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(url.encode())
@@ -246,3 +249,43 @@ def test_coco_replay_keeps_original_classes_and_filters_unlicensed_images(tmp_pa
     assert chosen.image_license == CC_BY_4
     assert chosen.original.endswith("?id=999991")
     assert {box.cls for box in chosen.boxes} == {PERSON, COCO_IDS["cat"]}
+
+
+def test_prepare_cli_reuses_cached_artifacts_and_keeps_holdouts_out_of_replay(
+    prepared_detector: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    offline_yolo: list[tuple[str, Path]],
+) -> None:
+    data, weights = prepared_detector
+    splits = read_dataset(data, ("train", "val", "test", "coco_val", "coco_test"))
+    oi_train = [path for path in splits["train"] if path.name.startswith("oi_")]
+    assert [path.name for path in oi_train] == ["oi_0000000000000005.jpg"]
+    assert sorted(box.cls for box in read_boxes(oi_train[0])) == [PERSON, PERSON, PHONE]
+    assert {path.stem for path in splits["val"]} == {"oi_0000000000000001", "oi_0000000000000003"}
+    assert {path.stem for path in splits["test"]} == {"oi_0000000000000002", "oi_0000000000000004"}
+    assert len(splits["train"]) == 5
+    assert len(splits["coco_val"]) == 2
+    assert set(path.name for path in splits["coco_val"]).isdisjoint(path.name for path in splits["train"])
+    manifest = data.with_name("attribution.jsonl")
+    before = manifest.read_bytes()
+    monkeypatch.setattr(prepare_detector_data, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "prepare_detector_data",
+            "--root",
+            str(data.parent.parent),
+            "--weights",
+            str(weights),
+            "--device",
+            "0",
+            "--oi-train",
+            "2",
+            "--coco-test",
+            "1",
+        ],
+    )
+    prepare_detector_data.main()
+    assert manifest.read_bytes() == before
+    assert offline_yolo.count(("pseudo", weights)) == 1
