@@ -13,7 +13,9 @@ import { useHighAlerts } from "../hooks/useHighAlerts";
 import { useLiveSession } from "../hooks/useLiveSession";
 import { useAuthStore } from "../store/auth";
 import { liveStoreFor } from "../store/live";
+import { KeyboardHelp } from "../components/KeyboardHelp";
 import { Roster, sessionTitle } from "../components/Roster";
+import { nextTileIndex } from "./monitorKeyboard";
 import { advanceOrder, applyOrder, emptyOrderState, rankedSessions } from "../utils/ranking";
 import { useCameraDefaults, useCameraOwner, useProctorPrefs, useUiStore } from "../store/ui";
 import type { AnomalyMessage, SessionListItem } from "../types/api";
@@ -78,6 +80,8 @@ export function LiveTile({
   flashing,
   onSelect,
   onAcknowledge,
+  tabIndex,
+  tileRef,
 }: {
   session: SessionListItem;
   enableCamera: boolean;
@@ -87,6 +91,8 @@ export function LiveTile({
   flashing?: boolean;
   onSelect?: () => void;
   onAcknowledge?: () => void;
+  tabIndex?: number;
+  tileRef?: (el: HTMLElement | null) => void;
 }) {
   const { connection } = useLiveSession(session.id, wsEnabled, session.websocket_url);
   const [previewFailed, setPreviewFailed] = useState(false);
@@ -115,7 +121,12 @@ export function LiveTile({
   const toggleLayer = (key: keyof OverlayLayers) => setLayers((l) => ({ ...l, [key]: !l[key] }));
 
   return (
-    <article className={`card overflow-hidden ${flashing ? "vg-flash" : ""}`} aria-label={`Live session ${session.id}`}>
+    <article
+      ref={tileRef}
+      tabIndex={tabIndex}
+      className={`card overflow-hidden ${flashing ? "vg-flash" : ""}`}
+      aria-label={`Live session ${session.id}`}
+    >
       <div className="sr-only" aria-live="assertive" aria-atomic="true">{announce}</div>
       <div className="relative aspect-video bg-slate-900">
         {isBrowser ? (
@@ -362,6 +373,8 @@ export default function Monitor() {
   const [focused, setFocused] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [announce, setAnnounce] = useState("");
+  const [cursor, setCursor] = useState<string | null>(null);
+  const tileRefs = useRef(new Map<string, HTMLElement>());
   const pinned = useProctorPrefs((s) => s.pinned);
   const togglePin = useProctorPrefs((s) => s.togglePin);
   const orderRef = useRef(emptyOrderState());
@@ -410,6 +423,44 @@ export default function Monitor() {
   const visible = gridTiles(sessions, { page: currentPage, grid, focusedId: focused, ownedId: ownedCameraId });
   const visibleIds = visible.map((s) => s.id);
   const cols = focused || grid === 1 ? "md:grid-cols-1" : grid === 4 ? "md:grid-cols-2" : "md:grid-cols-3";
+  const colCount = focused || grid === 1 ? 1 : grid === 4 ? 2 : 3;
+
+  useEffect(() => {
+    if (cursor && visibleIds.includes(cursor)) return;
+    setCursor(visibleIds[0] ?? null);
+  }, [cursor, visibleIds]);
+
+  const focusTile = useCallback((id: string) => {
+    setCursor(id);
+    tileRefs.current.get(id)?.focus();
+  }, []);
+
+  const onGridKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const tag = (event.target as HTMLElement).tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    const ids = visible.map((s) => s.id);
+    if (ids.length === 0) return;
+    const at = Math.max(0, ids.indexOf(cursor ?? ids[0]!));
+    if (event.key === "Enter") {
+      event.preventDefault();
+      setFocused(ids[at]!);
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setFocused(null);
+      return;
+    }
+    if (event.key === "p" || event.key === "P") {
+      event.preventDefault();
+      togglePin(ids[at]!);
+      return;
+    }
+    const next = nextTileIndex(event.key, at, ids.length, colCount);
+    if (next === null || next === at) return;
+    event.preventDefault();
+    focusTile(ids[next]!);
+  };
 
   return (
     <div className="space-y-4">
@@ -435,8 +486,9 @@ export default function Monitor() {
             {alertSound ? <Volume2 size={16} aria-hidden="true" /> : <VolumeX size={16} aria-hidden="true" />}
             Alert sound {alertSound ? "on" : "off"}
           </button>
+          <KeyboardHelp />
           {focused && <button type="button" className="btn-secondary" onClick={() => setFocused(null)}>Show grid</button>}
-          {canCreate && <NewSessionDialog onCreated={(id) => setFocused(id)} />}
+          {canCreate && <NewSessionDialog onCreated={(id) => { setFocused(id); focusTile(id); }} />}
         </div>
       </div>
       <p aria-live="polite" className="sr-only">{announce}</p>
@@ -489,7 +541,13 @@ export default function Monitor() {
           </div>
         </section>
       )}
-      <div className={`grid gap-4 ${cols}`}>
+      <div
+        className={`grid gap-4 ${cols}`}
+        role="toolbar"
+        tabIndex={0}
+        aria-label="Session grid keyboard shortcuts"
+        onKeyDown={onGridKeyDown}
+      >
         {visible.map((s) => (
           <LiveTile
             key={s.id}
@@ -499,6 +557,11 @@ export default function Monitor() {
             previewFps={focused === s.id ? s.target_fps : Math.min(GRID_PREVIEW_FPS, s.target_fps)}
             alerted={s.id in highAlerts.alerts}
             flashing={highAlerts.flashing.has(s.id)}
+            tabIndex={cursor === s.id ? 0 : -1}
+            tileRef={(el) => {
+              if (el) tileRefs.current.set(s.id, el);
+              else tileRefs.current.delete(s.id);
+            }}
             onSelect={() => setFocused(s.id)}
             onAcknowledge={() => highAlerts.acknowledge(s.id)}
           />
