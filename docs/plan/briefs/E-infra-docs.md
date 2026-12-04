@@ -51,6 +51,14 @@ Written for a developer new to the project. Every page must be accurate to the c
 * `troubleshooting.md`: the port 5433 vs 55432 conflict, OpenVINO/iGPU notes (the IGC `*.errors.txt` dumps), webcam permissions, `--pool=solo` on Windows, C: drive caches (the `UV_CACHE_DIR` etc. env vars).
 * `README.md` (root): concise pitch, feature list, screenshot, a 5-command quickstart, links to the docs, a license note (**Ultralytics is AGPL-3.0**, see `00-ANALYSIS.md`; state the implication).
 
+## Lead amendment 2026-12-04 (read before starting)
+* Streams D, C2, A2 and B2 are all merged; your branch starts from that `main`. The fixed names above exist. Acceptance item 4 is not pending: do it.
+* **Behind nginx:** the `api` service runs uvicorn with `--proxy-headers --forwarded-allow-ips="*"` (safe only because `api` is not published). Set `PUBLIC_BASE_URL` to the external URL (`http://localhost:8080` by default) and `CORS_ORIGINS` to match. Add both to the env table in `deployment.md`.
+* **Models changed in A2:** the default object model is `yolov8s_480_int8` (OpenVINO IR at 480 px), and object recognition also needs CLIP ViT-B/32 ONNX in `models/clip/`. `scripts/download_models.py` produces all of them; it needs the `ml` extra (it uses `nncf` for the INT8 export). Images must **not** contain weights. Document both ways to fill the `models` volume: bind-mounting a host `models/` that was already downloaded, or a one-shot `download_models.py` run in the backend image. The **models** CI job caches the whole `models/` directory.
+* **Don't touch the dev stack:** Postgres on 55432 and Redis on 6379 are in use by the lead's dev stack. Don't run `docker compose up` on `docker-compose.yml`, and don't start other containers on those ports. The prod compose publishes only 8080.
+* **Machine limits:** 16 GB RAM and no GPU. Build one image at a time. Docker's disk is on E: (`E:\Docker\DockerDesktopWSL`), so building is allowed.
+* `docs/plan/reports/` contains the A2/B2 results. `pipeline/perception.md` and `pipeline/activity.md` must describe the code as it is now: the CLIP region stage, the evidence hold, heuristic-v2, and the LOCO gate that keeps the GRU out unless it wins.
+
 ## Acceptance (the lead runs these)
 1. `uv run mkdocs build --strict` passes with no warnings. The generated signal/env tables match the code.
 2. `docker build -f Dockerfile.backend .` and `docker build -f Dockerfile.frontend .` succeed locally. Report the image sizes. Docker data must stay on E:. Check Docker Desktop's disk image location first; if it is on C:, stop and tell the human instead of building.
