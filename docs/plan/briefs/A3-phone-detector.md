@@ -31,6 +31,17 @@ Your A/A2 paths (`backend/capture/ pose/ gaze/ objects/ perception/`, your test 
 * Draw the reserved images only from images whose phone and person boxes are all manually drawn (`xclick`). OI train is not exhaustively box-annotated, so an unlabelled phone there turns a correct detection into a false positive. Report **precision on the reserved sets as indicative only**; the precision gate (item 1) is judged on the official test subset plus COCO.
 * Use expanded val for checkpoint selection and INT8 calibration. Report the official 68-image test subset separately, so Version 1 and Version 2 compare like for like. Version 1 trained on some of the newly reserved images, so it may only be scored on the official subsets.
 
+**Lead amendment 2026-12-04: Version 1 result, item 1 restated, Version 2 on hold.**
+* **Version 1 result** (trial 1: replay 1800, 8 epochs, freeze 10; about 20 s per epoch on a T4):
+  * Open Images handheld test: base phone recall is already **98.6%**, so the "+15 points" gate cannot be met and does not measure our failure mode. Base finds 4 of 17 phones on our clip frames.
+  * The fine-tuned model lost precision (89.0% → 68.9%) and forgot on COCO: person AP50 77.7 → 68.9, phone 45 → 27, book 20 → 16, laptop 62 → 53, tv 71 → 62.
+* **Item 1 restated:** on the official OI test subset, phone recall ≥ base − 2 points and precision ≥ base − 5 points (do no harm). The improvement gate moves to item 3 (raw detector on clip frames, PyTorch weights allowed) and item 4 (end to end).
+* **Version 2 is not launched** until (a) item 3 has been measured once for Version 1 and (b) the cause of the forgetting is found and fixed. Candidate causes:
+  * people inside OI `IsGroupOf` boxes left unlabelled, so they are learned as background (mask those regions or drop those images);
+  * classes that OI annotated only partly, which are not pseudo-labelled;
+  * learning rate and optimizer too aggressive for a fine-tune;
+  * too little COCO replay.
+
 `scripts/prepare_detector_data.py` builds all of the above into one YOLO-format directory (`<root>/handheld_phone/data.yaml` with images/labels per split and the manifest). `--root` defaults to `data/external/` locally and is `/kaggle/working` in the notebook. It is deterministic (seeded) and idempotent: a re-run with the same arguments reuses what was downloaded.
 
 ## Training and export (`scripts/finetune_detector.py`)
