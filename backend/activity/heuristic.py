@@ -25,6 +25,9 @@ class HeuristicThresholds:
     multiple: float = 0.4
     multiple_count: int = 2
     phone: float = 0.3
+    # A phone seen on most of the evidence window is phone use even when no hand can be linked
+    # to it (hands below the frame, or region-level evidence without a box).
+    phone_sustained: float = 0.8
     ear: float = 0.5
     away: float = 0.5
     mar_std: float = 0.08
@@ -106,6 +109,7 @@ class HeuristicActivityClassifier:
             for s in signals
         )
         ear = _fraction(s.hand_near_ear for s in signals)
+        phone_seen = _fraction(s.phone_visible for s in signals)
         down = _fraction(s.head_pitch_deg is not None and s.head_pitch_deg < t.read_pitch for s in signals)
         writing_down = _fraction(
             (f.signals.head_pitch_deg is not None and f.signals.head_pitch_deg < t.write_pitch)
@@ -179,6 +183,7 @@ class HeuristicActivityClassifier:
             ),
             (Label.PHONE_USE, phone, t.phone),
             (Label.PHONE_USE, ear, t.ear),
+            (Label.PHONE_USE, phone_seen, t.phone_sustained),
             (Label.LOOKING_AWAY, away, t.away),
             (Label.TALKING, talking, 0.0),
             (Label.REACHING, _fraction(s.reaching for s in signals), t.reaching),

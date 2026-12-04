@@ -172,6 +172,17 @@ def test_activity_evidence(signals: dict[str, Any], slots: dict[str, float], lab
     assert classifier.predict(list(fused_stream(30, slots=slots, **signals))).label == label
 
 
+@pytest.mark.parametrize(("seen", "label"), [(7, Label.PHONE_USE), (4, Label.FOCUSED_WORK)])
+def test_sustained_phone_without_hand_link(seen: int, label: Label) -> None:
+    # The last 7 frames (1.2 s at 5 FPS) form the evidence window; no hand is ever linked.
+    start = 1_700_000_000.0
+    window = [
+        *fused_stream(30 - seen, start_ts=start),
+        *fused_stream(seen, start_ts=start + (30 - seen) / 5, start_seq=30 - seen, phone_visible=True),
+    ]
+    assert HeuristicActivityClassifier().predict(window).label == label
+
+
 @pytest.mark.parametrize("phase", range(5))
 def test_transition_within_two_seconds_at_every_stride_phase(phase: int) -> None:
     classifier = HeuristicActivityClassifier()
