@@ -1,6 +1,7 @@
 """Fetch versioned upstream weights, export locally, and exercise each CPU runtime."""
 
 import argparse
+import json
 import shutil
 from contextlib import closing
 from pathlib import Path
@@ -8,16 +9,19 @@ from tempfile import TemporaryDirectory
 from typing import Literal
 from urllib.request import urlopen
 
+import numpy as np
+import onnxruntime as ort
 from ultralytics.models.yolo.model import YOLO
 
 from backend.config import ROOT_DIR, Settings
 from backend.core.testing import make_frame
 from backend.gaze.face import MediaPipeFaceBackend
-from backend.objects.detector import YoloObjectDetector
+from backend.objects.detector import RECOMMENDED_MODEL, RECOMMENDED_SIZE, YoloObjectDetector
 from backend.pose.backend import MediaPipePoseBackend
 
 GOOGLE = "https://storage.googleapis.com/mediapipe-models"
-YOLO_URL = "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8n.pt"
+YOLO_RELEASE = "https://github.com/ultralytics/assets/releases/download/v8.3.0"
+CANDIDATES = ("yolov8n", "yolov8s", "yolo11n", "yolo11s")
 README = """# Perception model weights
 
 Prepare and verify the weights with `uv run python scripts/download_models.py`.
@@ -30,7 +34,10 @@ Use `--only pose`, `--only face`, or `--only objects` for one model family.
 * MediaPipe software uses Apache-2.0.
   [License](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE).
   See the upstream model cards for the individual components.
-* Ultralytics YOLOv8n, COCO pretrained. The script derives ONNX and OpenVINO files from the same weights.
+* Truncated phone and book recognition uses frozen CLIP ViT-B/32 text and image encoders.
+  [MIT-licensed ONNX weights](https://huggingface.co/Xenova/clip-vit-base-patch32).
+* Ultralytics YOLOv8s, 480 px INT8 OpenVINO, calibrated on COCO128. YOLOv8n remains available.
+  The script derives ONNX and OpenVINO files from the same weights.
   [Original weights](https://github.com/ultralytics/assets/releases/tag/v8.3.0).
   [Ultralytics AGPL-3.0 and enterprise licenses](https://www.ultralytics.com/license).
 """
@@ -47,9 +54,12 @@ def download(path: Path, url: str) -> None:
         staged.replace(path)
 
 
+FALLBACK_SIZE = 640  # yolov8n fallback exports; select them with OBJECT_MODEL=yolov8n OBJECT_IMGSZ=640
+
+
 def prepare_objects(settings: Settings) -> None:
     weights = settings.models_dir / "yolov8n.pt"
-    download(weights, YOLO_URL)
+    download(weights, f"{YOLO_RELEASE}/{weights.name}")
     for fmt, name in (("openvino", "yolov8n_openvino_model"), ("onnx", "yolov8n.onnx")):
         destination = weights.parent / name
         if not destination.exists():
@@ -57,22 +67,101 @@ def prepare_objects(settings: Settings) -> None:
                 staged = Path(temp) / weights.name
                 shutil.copyfile(weights, staged)
                 exported = YOLO(str(staged)).export(
-                    format=fmt, imgsz=settings.object_imgsz, device="cpu", simplify=False
+                    format=fmt, imgsz=FALLBACK_SIZE, device="cpu", simplify=False
                 )
                 Path(exported).replace(destination)
     for backend in ("torch", "openvino", "onnx"):
-        config = settings.model_copy(update={"object_backend": backend, "object_model": "yolov8n"})
+        config = settings.model_copy(
+            update={"object_backend": backend, "object_model": "yolov8n", "object_imgsz": FALLBACK_SIZE}
+        )
         with closing(YoloObjectDetector(config)) as detector:
             detector.detect(make_frame())
         print(f"Verified {backend}", flush=True)
 
 
+CLIP_REVISION = "6b7c523703ae26e39be4b03774966f8571c7f523"
+
+
+def prepare_region(directory: Path) -> None:
+    from backend.objects.region import PATCH_PROMPTS, PROMPTS
+
+    directory.mkdir(parents=True, exist_ok=True)
+    base = f"https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/{CLIP_REVISION}"
+    for asset in ("tokenizer.json", "onnx/text_model_quantized.onnx", "onnx/vision_model_quantized.onnx"):
+        download(directory / Path(asset).name, f"{base}/{asset}")
+    vocab = json.loads((directory / "tokenizer.json").read_text(encoding="utf-8"))["model"]["vocab"]
+    # The fixed English prompt words each have a complete end-of-word entry in CLIP's BPE vocabulary.
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 2
+    session = ort.InferenceSession(
+        str(directory / "text_model_quantized.onnx"), options, providers=["CPUExecutionProvider"]
+    )
+    for vocabulary, filename in ((PROMPTS, "prompts.npy"), (PATCH_PROMPTS, "camera-prompts.npy")):
+        embeddings = []
+        for prompts in vocabulary:
+            group = []
+            for text in prompts:
+                ids = [
+                    vocab["<|startoftext|>"],
+                    *(vocab[w + "</w>"] for w in text.split()),
+                    vocab["<|endoftext|>"],
+                ]
+                vec = np.asarray(
+                    session.run(
+                        ["text_embeds"],
+                        {"input_ids": np.array([ids], dtype=np.int64)},
+                    )[0]
+                ).ravel()
+                group.append(vec / np.linalg.norm(vec))
+            centroid = np.mean(group, axis=0)
+            embeddings.append(centroid / np.linalg.norm(centroid))
+        with TemporaryDirectory(dir=directory) as temp:
+            staged = Path(temp) / filename
+            np.save(staged, np.stack(embeddings))
+            staged.replace(directory / staged.name)
+
+
+def export_candidate(directory: Path, model: str, size: int, precision: str, calibration: str) -> Path:
+    """Stage a shape-specific IR so a 480 run cannot silently load a 640 graph."""
+    weights = directory / f"{model}.pt"
+    download(weights, f"{YOLO_RELEASE}/{weights.name}")
+    destination = directory / f"{model}_{size}_{precision}_openvino_model"
+    if not destination.exists():
+        with TemporaryDirectory(dir=directory) as temp:
+            staged = Path(temp) / weights.name
+            shutil.copyfile(weights, staged)
+            exported = YOLO(str(staged)).export(
+                format="openvino",
+                imgsz=size,
+                device="cpu",
+                half=precision == "fp16",
+                int8=precision == "int8",
+                data=calibration,
+                workers=0,
+            )
+            Path(exported).replace(destination)
+    return destination
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", choices=("pose", "face", "objects"))
-    only = parser.parse_args().only
+    parser.add_argument(
+        "--matrix", choices=("fp16", "int8"), help="export all detector candidates at 480 and 640"
+    )
+    parser.add_argument("--calibration", default="coco128.yaml", help="independent INT8 calibration dataset")
+    args = parser.parse_args()
+    only = args.only
     settings = Settings()
     settings.models_dir.mkdir(parents=True, exist_ok=True)
+    if args.matrix:
+        for model in CANDIDATES:
+            for size in (480, 640):
+                print(
+                    export_candidate(settings.models_dir, model, size, args.matrix, args.calibration),
+                    flush=True,
+                )
+        return
     (ROOT_DIR / "models" / "README.md").write_text(README, encoding="utf-8")
     if only in (None, "pose"):
         variants: tuple[Literal["lite", "full", "heavy"], ...] = ("lite", "full", "heavy")
@@ -93,7 +182,15 @@ def main() -> None:
             face.detect(make_frame())
         print("Verified face_landmarker", flush=True)
     if only in (None, "objects"):
+        prepare_region(settings.models_dir / "clip")
         prepare_objects(settings)
+        default = export_candidate(
+            settings.models_dir, RECOMMENDED_MODEL, RECOMMENDED_SIZE, "int8", args.calibration
+        )
+        if default.name != f"{settings.object_model}_openvino_model":
+            raise SystemExit(f"Settings.object_model={settings.object_model!r} does not name {default.name}")
+        with closing(YoloObjectDetector(settings)) as recommended:
+            recommended.detect(make_frame())
 
 
 if __name__ == "__main__":

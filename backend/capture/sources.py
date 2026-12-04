@@ -21,6 +21,7 @@ class CaptureLimits:
     initial_backoff: float = 0.5
     max_backoff: float = 8.0
     network_timeout_ms: int = 3000
+    seek_stride: int = 60
 
 
 LIMITS = CaptureLimits()
@@ -88,6 +89,10 @@ class FileSource(_Source):
         if cap is None:
             raise SourceError("File is closed")
         target = round(self._sample * max(1.0, self.period * self._native_fps))
+        if target - self._index >= LIMITS.seek_stride and cap.set(cv2.CAP_PROP_POS_FRAMES, target):
+            position_index = int(cap.get(cv2.CAP_PROP_POS_FRAMES))
+            self.frames_dropped += max(0, position_index - self._index)
+            self._index = position_index
         while self._index < target and cap.grab():
             self._index += 1
             self.frames_dropped += 1

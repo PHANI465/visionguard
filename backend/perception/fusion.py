@@ -16,6 +16,7 @@ from backend.core.types import (
     Signals,
 )
 from backend.core.types import PoseLandmark as L
+from backend.objects.region import RegionObjects
 from backend.pose.features import THRESHOLDS as POSE
 
 
@@ -24,6 +25,9 @@ class FusionThresholds:
     phone_padding: float = 0.25
     phone_face_heights: float = 1.0
     mouth_open: float = 0.5
+    # A screen narrower than this fraction of the frame is far behind the subject (room
+    # furniture, ~3 m away). A readable second screen or laptop near the desk spans more.
+    min_screen_width: float = 0.2
 
 
 def _near_face(phone: BBox, face: BBox, t: FusionThresholds) -> bool:
@@ -46,11 +50,17 @@ def fuse(
     v = np.zeros(FEATURE_DIM, np.float32)
     phones = []
     scores: dict[ObjectClass, float] = {}
+    if isinstance(objects, RegionObjects):
+        scores.update(objects.visible_scores)
     for obj in objects.detections:
+        if obj.label == ObjectClass.SECOND_SCREEN and obj.bbox.width < thresholds.min_screen_width:
+            continue
         scores[obj.label] = max(scores.get(obj.label, 0.0), obj.confidence)
         if obj.label == ObjectClass.PHONE and obj.confidence >= confidence:
             phones.append(obj.bbox)
     visible = {label for label, score in scores.items() if score >= confidence}
+    if not (gaze.face_detected or objects.person_count):
+        pose = PoseResult(frame.sequence, [], None)
     near_hand = False
     if pose.persons:
         kp = pose.persons[0].keypoints
@@ -67,17 +77,17 @@ def fuse(
             inside = (xy >= (box.x1 - dx, box.y1 - dy)) & (xy <= (box.x2 + dx, box.y2 + dy))
             near_hand |= bool(inside.all(axis=1).any())
     f = pose.primary_features
-    count = max(objects.person_count, len(pose.persons))
+    count = max(objects.person_count, gaze.face_count, len(pose.persons))
     signals = Signals(
         person_count=count,
-        pose_present=bool(pose.persons),
+        pose_present=count > 0,
         face_present=gaze.face_detected,
         face_count=gaze.face_count,
         head_yaw_deg=gaze.yaw_deg,
         head_pitch_deg=gaze.pitch_deg,
         head_roll_deg=gaze.roll_deg,
         gaze_region=gaze.gaze_region,
-        gaze_off_screen=gaze.off_screen,
+        gaze_off_screen=count > 0 and gaze.off_screen,
         gaze_stability=gaze.stability,
         eyes_closed=gaze.eyes_closed,
         ear=gaze.ear,
@@ -99,7 +109,7 @@ def fuse(
     )
     if f:
         signals.posture = f.posture.value
-    v[FEATURE_INDEX["pose_present"]] = signals.pose_present
+    v[FEATURE_INDEX["pose_present"]] = bool(pose.persons)
     v[FEATURE_INDEX["face_present"]] = gaze.face_detected
     for name, angle in (
         ("head_yaw", gaze.yaw_deg),
