@@ -4,6 +4,7 @@ import { useParams } from "react-router-dom";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { errorMessage } from "../api/client";
 import { sessionsApi, useEvents, useReport, useSession, useTimeline } from "../api/endpoints";
+import { SnapshotImage } from "../components/SnapshotImage";
 import { Badge, Empty, ErrorState, Loading, Stat } from "../components/ui";
 import { useAuthStore } from "../store/auth";
 import { useUiStore } from "../store/ui";
@@ -174,10 +175,11 @@ export default function SessionDetail() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Duration" value={fmtDuration(summary?.total_duration_s ?? durationS)} />
-        <Stat label="Focus" value={`${Math.round(summary?.focus_score ?? 0)}%`} />
-        <Stat label="Anomalies" value={summary?.anomaly_count ?? events.data?.total ?? 0} />
-        <Stat label="Max severity" value={`${Math.round((summary?.max_severity ?? 0) * 100)} / 100`} />
+        {/* Session carries these stats directly (lead decision 2026-12-03); the report is the fallback. */}
+        <Stat label="Duration" value={fmtDuration(s.duration_s || (summary?.total_duration_s ?? durationS))} />
+        <Stat label="Focus" value={s.focus_score === null && !summary ? "—" : `${Math.round(s.focus_score ?? summary?.focus_score ?? 0)}%`} />
+        <Stat label="Anomalies" value={s.anomaly_count || (summary?.anomaly_count ?? events.data?.total ?? 0)} />
+        <Stat label="Max severity" value={`${Math.round((s.max_severity || (summary?.max_severity ?? 0)) * 100)} / 100`} />
       </div>
 
       {s.source_type === "file" && (
@@ -281,7 +283,7 @@ export default function SessionDetail() {
                     <td className="p-2">
                       {e.snapshot_url ? (
                         <button type="button" onClick={() => seekTo(e.id, Math.max(0, (new Date(e.timestamp).getTime() - new Date(s.started_at).getTime()) / 1000))}>
-                          <img src={e.snapshot_url} alt={`Snapshot for ${e.flags.join(", ")} event`} className="h-10 w-16 rounded border object-cover" />
+                          <SnapshotImage url={e.snapshot_url} alt={`Snapshot for ${e.flags.join(", ")} event`} className="h-10 w-16 rounded border object-cover" />
                         </button>
                       ) : "—"}
                     </td>

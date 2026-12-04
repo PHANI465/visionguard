@@ -4,7 +4,7 @@ import { handlers } from "./handlers";
 import { liveMessage } from "./live";
 
 function liveWsHandlers() {
-  const base = (import.meta.env.VITE_WS_BASE as string | undefined) ?? `ws://${window.location.host}`;
+  const base = `ws://${window.location.host}`;
   const clean = base.replace(/\/$/, "");
   const link = ws.link(`${clean}/ws/session/:sessionId`);
   const ingest = ws.link(`${clean}/ws/ingest/:sessionId`);

@@ -1,4 +1,8 @@
-import { ACTIVITY_LABELS, type AnomalyEventOut, type RuleProfile, type SessionListItem, type SessionSummary, type Timeline, type User, type Webhook } from "../types/api";
+import { ACTIVITY_LABELS, type AnomalyEventOut, type RuleProfile, type SessionListItem, type SessionSummary, type User, type Webhook } from "../types/api";
+import type { components } from "../types/openapi";
+
+/** Raw timeline exactly as the API sends it (ISO datetimes). */
+export type RawTimeline = components["schemas"]["TimelineOut"];
 
 // Deterministic PRNG (mulberry32) so mocks and tests are stable.
 export function rng(seed: number): () => number {
@@ -78,7 +82,7 @@ function summaryFor(seed: number, sessionId: string, durationS: number, started:
 export interface MockDb {
   sessions: SessionListItem[];
   eventsBySession: Map<string, AnomalyEventOut[]>;
-  timelines: Map<string, Timeline>;
+  timelines: Map<string, RawTimeline>;
   users: User[];
   webhooks: Webhook[];
   profiles: RuleProfile[];
@@ -88,7 +92,7 @@ export interface MockDb {
 function buildDb(): MockDb {
   const sessions: SessionListItem[] = [];
   const eventsBySession = new Map<string, AnomalyEventOut[]>();
-  const timelines = new Map<string, Timeline>();
+  const timelines = new Map<string, RawTimeline>();
   const now = Date.now();
   const r = rng(42);
   for (let i = 0; i < 40; i++) {
@@ -114,7 +118,7 @@ function buildDb(): MockDb {
       error_message: status === "error" ? "Camera disconnected" : null,
       metadata: { exam_name: `CS30${i % 5} Midterm`, student_id: `stu_${10000 + i}` },
       websocket_url: `ws://localhost:5173/ws/session/${id}`,
-      ingest_url: `ws://localhost:5173/ws/ingest/${id}`,
+      ingest_url: (active ? "browser" : SOURCES[i % SOURCES.length]!) === "browser" ? `ws://localhost:5173/ws/ingest/${id}` : null,
       summary,
       duration_s: durationS,
       focus_score: summary?.focus_score ?? 72,
@@ -147,16 +151,17 @@ function buildDb(): MockDb {
     events.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
     eventsBySession.set(id, events);
 
-    // Timeline: 12–20 segments, run-length labels
+    // Timeline as the real API sends it: ISO datetimes (the API layer in
+    // endpoints.timeline converts them to seconds-since-start for the UI).
     const tr = rng(7000 + i);
-    const segments: Timeline["segments"] = [];
+    const segments: RawTimeline["segments"] = [];
     let cursor = 0;
     while (cursor < durationS) {
       const len = 120 + Math.floor(tr() * 600);
       const end = Math.min(durationS, cursor + len);
       segments.push({
-        start: cursor,
-        end,
+        start: iso(new Date(started.getTime() + cursor * 1000)),
+        end: iso(new Date(started.getTime() + end * 1000)),
         label: ACTIVITY_LABELS[Math.floor(tr() * ACTIVITY_LABELS.length)]!,
         confidence: Number((0.6 + tr() * 0.39).toFixed(2)),
       });
@@ -169,7 +174,7 @@ function buildDb(): MockDb {
       segments,
       anomalies: events.map((ev) => ({
         id: ev.id,
-        timestamp: (new Date(ev.timestamp).getTime() - started.getTime()) / 1000,
+        timestamp: ev.timestamp,
         severity: ev.severity,
         level: ev.level,
         flags: ev.flags,
@@ -183,7 +188,7 @@ function buildDb(): MockDb {
     timelines,
     users: [...mockUsers],
     webhooks: [
-      { id: uuid(21), url: "https://hooks.example.com/visionguard", event_types: ["anomaly"], min_level: "medium", is_active: true, created_at: "2026-11-10T10:00:00Z" },
+      { id: uuid(21), url: "https://hooks.example.com/visionguard", event_types: ["anomaly"], min_level: "medium", is_active: true, created_at: "2026-11-10T10:00:00Z", failure_count: 0, last_status: 200, last_delivery_at: null },
     ],
     profiles: PROFILES.map((name, idx) => defaultProfile(name, idx)),
     retention: { retention_days: 30, save_flagged_frames: true, blur_faces: true },

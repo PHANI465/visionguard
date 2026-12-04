@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import type {
+  ActivityLabel,
   AnomalyEventOut,
   AnalyticsSummary,
+  AuthConfig,
   CompareItem,
   Paginated,
   ProfileInfo,
@@ -15,8 +17,11 @@ import type {
   TokenResponse,
   UploadResult,
   User,
+  UserDirectoryItem,
   Webhook,
+  WebhookCreated,
 } from "../types/api";
+import type { components } from "../types/openapi";
 
 export const keys = {
   sessions: (p: Record<string, unknown> = {}) => ["sessions", p] as const,
@@ -26,7 +31,9 @@ export const keys = {
   events: (id: string, p: Record<string, unknown> = {}) => ["events", id, p] as const,
   event: (id: string) => ["event", id] as const,
   me: ["me"] as const,
+  authConfig: ["auth-config"] as const,
   users: (p: Record<string, unknown> = {}) => ["users", p] as const,
+  userDirectory: ["user-directory"] as const,
   profiles: ["profiles"] as const,
   rules: (name: string) => ["rules", name] as const,
   signals: ["signals"] as const,
@@ -43,6 +50,7 @@ async function send<T>(method: "post" | "put" | "patch" | "delete", url: string,
 }
 
 export const authApi = {
+  config: () => get<AuthConfig>("/auth/config"),
   login: (username: string, password: string) => send<TokenResponse>("post", "/auth/login", { username, password }),
   register: (b: { username: string; email: string; password: string }) => send<User>("post", "/auth/register", b),
   logout: (refresh_token: string) => send<void>("post", "/auth/logout", { refresh_token }),
@@ -54,7 +62,30 @@ export const sessionsApi = {
   create: (b: Record<string, unknown>) => send<Session>("post", "/sessions", b),
   patch: (id: string, b: Record<string, unknown>) => send<Session>("patch", `/sessions/${id}`, b),
   remove: (id: string) => send<void>("delete", `/sessions/${id}`),
-  timeline: (id: string) => get<Timeline>(`/sessions/${id}/timeline`),
+  timeline: async (id: string): Promise<Timeline> => {
+    // The API sends ISO datetimes; the UI works in seconds since session start.
+    const raw = await get<components["schemas"]["TimelineOut"]>(`/sessions/${id}/timeline`);
+    const t0 = Date.parse(raw.started_at);
+    const secs = (iso: string) => Math.max(0, (Date.parse(iso) - t0) / 1000);
+    return {
+      session_id: raw.session_id,
+      started_at: raw.started_at,
+      ended_at: raw.ended_at,
+      segments: raw.segments.map((s) => ({
+        start: secs(s.start),
+        end: secs(s.end),
+        label: s.label as ActivityLabel,
+        confidence: s.confidence,
+      })),
+      anomalies: raw.anomalies.map((a) => ({
+        id: a.id,
+        timestamp: secs(a.timestamp),
+        severity: a.severity,
+        level: a.level as Timeline["anomalies"][number]["level"],
+        flags: a.flags,
+      })),
+    };
+  },
   report: (id: string, live = false) => get<SessionSummary>(`/sessions/${id}/report`, live ? { live: true } : undefined),
   events: (id: string, p: Record<string, unknown>) => get<Paginated<AnomalyEventOut>>(`/sessions/${id}/events`, p),
 };
@@ -79,7 +110,7 @@ export const analyticsApi = {
   anomalyTrend: (p: Record<string, unknown>) =>
     get<{ buckets: { bucket_start: string; low: number; medium: number; high: number }[] }>("/analytics/anomaly-trend", p),
   focusTrend: (p: Record<string, unknown>) =>
-    get<{ points: { bucket_start: string; avg_focus_score: number; sessions: number }[] }>("/analytics/focus-trend", p),
+    get<{ points: { bucket_start: string; avg_focus_score: number | null; sessions: number }[] }>("/analytics/focus-trend", p),
   heatmap: (p: Record<string, unknown>) =>
     get<{ cells: { weekday: number; hour: number; count: number }[] }>("/analytics/distraction-heatmap", p),
   compare: (p: Record<string, unknown>) => get<{ items: CompareItem[] }>("/analytics/compare", p),
@@ -96,6 +127,7 @@ export const configApi = {
   signals: () => get<{ signals: { name: string; type: string }[]; activity_labels: string[] }>("/config/signals"),
 };
 export const usersApi = {
+  directory: () => get<UserDirectoryItem[]>("/users/directory"),
   list: (p: Record<string, unknown>) => get<Paginated<User>>("/users", p),
   create: (b: Record<string, unknown>) => send<User>("post", "/users", b),
   patch: (id: string, b: Record<string, unknown>) => send<User>("patch", `/users/${id}`, b),
@@ -103,7 +135,7 @@ export const usersApi = {
 };
 export const webhooksApi = {
   list: () => get<Webhook[]>("/webhooks"),
-  create: (b: Record<string, unknown>) => send<Webhook>("post", "/webhooks", b),
+  create: (b: Record<string, unknown>) => send<WebhookCreated>("post", "/webhooks", b),
   patch: (id: string, b: Record<string, unknown>) => send<Webhook>("patch", `/webhooks/${id}`, b),
   remove: (id: string) => send<void>("delete", `/webhooks/${id}`),
   test: (id: string) => send<{ delivered: boolean; status_code: number | null; latency_ms: number; error: string | null }>("post", `/webhooks/${id}/test`),
@@ -112,6 +144,12 @@ export const webhooksApi = {
 // ---- React Query hooks ----
 export function useMe(enabled = true) {
   return useQuery({ queryKey: keys.me, queryFn: authApi.me, enabled, retry: false });
+}
+export function useAuthConfig(enabled = true) {
+  return useQuery({ queryKey: keys.authConfig, queryFn: authApi.config, enabled, retry: false });
+}
+export function useUserDirectory(enabled = true) {
+  return useQuery({ queryKey: keys.userDirectory, queryFn: usersApi.directory, enabled, retry: false });
 }
 export function useSessions(params: Record<string, unknown>) {
   return useQuery({ queryKey: keys.sessions(params), queryFn: () => sessionsApi.list(params) });

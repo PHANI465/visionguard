@@ -6,7 +6,8 @@ import App from "./App";
 import "./index.css";
 
 async function boot() {
-  if (import.meta.env.VITE_USE_MOCKS !== "false") {
+  // Mocks are opt-in (wave 2): only `npm run dev:mock` / VITE_USE_MOCKS=true enables MSW.
+  if (import.meta.env.VITE_USE_MOCKS === "true") {
     const { startMocks } = await import("./mocks/browser");
     await startMocks();
   }

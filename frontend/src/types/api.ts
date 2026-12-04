@@ -1,7 +1,8 @@
 import { z } from "zod";
+import type { components } from "./openapi";
 
 export type Role = "admin" | "monitor" | "viewer";
-export type SourceType = "webcam" | "rtsp" | "file" | "browser";
+export type SourceType = components["schemas"]["SourceType"];
 export type SessionStatus = "active" | "completed" | "error";
 export type SeverityLevel = "none" | "low" | "medium" | "high";
 
@@ -26,63 +27,43 @@ export const SEVERITY_COLORS: Record<SeverityLevel, string> = {
   high: "#dc2626",
 };
 
-export interface User {
-  id: string;
-  username: string;
-  email: string;
-  role: Role;
-  is_active: boolean;
-  created_at: string;
-}
-export interface TokenResponse {
-  access_token: string;
-  refresh_token: string;
-  token_type: "bearer";
-  expires_in: number;
-}
+// ---- REST types: aliases to the generated OpenAPI schemas (02-CONTRACTS) ----
+type Schemas = components["schemas"];
+export type User = Schemas["UserOut"];
+export type TokenResponse = Schemas["TokenOut"];
+export type AuthConfig = Schemas["AuthConfigOut"];
+export type UserDirectoryItem = Schemas["UserDirectoryItem"];
+export type SessionSummary = Schemas["SessionSummaryOut"];
+export type Session = Schemas["SessionOut"];
+/** Session list items are the same Session shape (lead decision 2026-12-03). */
+export type SessionListItem = Schemas["SessionOut"];
+export type UploadResult = Schemas["UploadOut"];
+export type AnalyticsSummary = Schemas["AnalyticsSummaryOut"];
+export type CompareItem = Schemas["CompareItem"];
+export type Rule = Schemas["Rule"];
+export type RuleProfile = Omit<Schemas["RuleProfile"], "thresholds"> & {
+  thresholds: NonNullable<Schemas["RuleProfile"]["thresholds"]>;
+};
+export type ProfileInfo = Schemas["ProfileListItem"];
+export type Retention = Schemas["RetentionConfig"];
+export type Webhook = Schemas["WebhookOut"] & { secret?: string };
+export type WebhookCreated = Schemas["WebhookCreatedOut"];
+export type AnomalyEventOut = Omit<Schemas["AnomalyEventOut"], "level" | "activity_label"> & {
+  level: Exclude<SeverityLevel, "none">;
+  activity_label: ActivityLabel | null;
+};
+
 export interface Paginated<T> {
   items: T[];
   total: number;
   page: number;
   page_size: number;
 }
-export interface SessionSummary {
-  session_id: string;
-  total_duration_s: number;
-  activity_breakdown: Record<string, number>;
-  activity_seconds: Record<string, number>;
-  anomaly_count: number;
-  anomaly_count_by_level: { low: number; medium: number; high: number };
-  max_severity: number;
-  avg_severity: number;
-  focus_score: number;
-  top_flags: { flag: string; count: number }[];
-  generated_at: string;
-}
-export interface Session {
-  id: string;
-  user_id: string;
-  source_type: SourceType;
-  source_id: string;
-  rules_profile: string;
-  target_fps: number;
-  status: SessionStatus;
-  started_at: string;
-  ended_at: string | null;
-  total_frames: number;
-  notes: string | null;
-  error_message: string | null;
-  metadata: Record<string, string>;
-  websocket_url: string;
-  ingest_url?: string;
-  summary: SessionSummary | null;
-}
-export interface SessionListItem extends Session {
-  duration_s: number;
-  focus_score: number;
-  anomaly_count: number;
-  max_severity: number;
-}
+
+/**
+ * Timeline as the UI consumes it: the API sends ISO datetimes, the API layer
+ * converts them to seconds since session start (see endpoints.timeline).
+ */
 export interface TimelineSegment {
   start: number;
   end: number;
@@ -102,89 +83,6 @@ export interface Timeline {
   ended_at: string | null;
   segments: TimelineSegment[];
   anomalies: TimelineAnomaly[];
-}
-export interface AnomalyEventOut {
-  id: string;
-  session_id: string;
-  timestamp: string;
-  severity: number;
-  level: Exclude<SeverityLevel, "none">;
-  flags: string[];
-  rule_score: number;
-  deviation_score: number;
-  activity_label: ActivityLabel | null;
-  frame_number: number;
-  snapshot_url: string | null;
-  metadata: Record<string, unknown>;
-}
-export interface UploadResult {
-  upload_id: string;
-  filename: string;
-  size_bytes: number;
-  duration_s: number;
-  fps: number;
-  width: number;
-  height: number;
-}
-export interface AnalyticsSummary {
-  sessions: number;
-  total_duration_s: number;
-  avg_focus_score: number;
-  anomaly_count: number;
-  high_severity_count: number;
-  most_common_activity: string | null;
-}
-export interface CompareItem {
-  id: string;
-  name: string;
-  focus_score: number;
-  activity_breakdown: Record<string, number>;
-  anomaly_count: number;
-  max_severity: number;
-  total_duration_s: number;
-}
-export interface Rule {
-  id: string;
-  description: string;
-  signal: string;
-  op: string;
-  value: boolean | number | string;
-  min_duration_s: number;
-  severity: number;
-  cooldown_s: number;
-  enabled: boolean;
-}
-export interface RuleProfile {
-  name: string;
-  description: string;
-  rules: Rule[];
-  thresholds: { low: number; medium: number; high: number };
-  baseline_enabled: boolean;
-  baseline_window_s: number;
-  ema_alpha: number;
-  alerts_enabled: boolean;
-  severity_enabled: boolean;
-  event_cooldown_s: number;
-}
-export interface ProfileInfo {
-  name: string;
-  description: string;
-  is_builtin: boolean;
-  rule_count: number;
-}
-export interface Retention {
-  retention_days: number;
-  save_flagged_frames: boolean;
-  blur_faces: boolean;
-}
-export interface Webhook {
-  id: string;
-  url: string;
-  event_types: string[];
-  min_level: Exclude<SeverityLevel, "none"> | null;
-  is_active: boolean;
-  created_at: string;
-  secret?: string;
 }
 export interface ApiErrorBody {
   detail: string | unknown;

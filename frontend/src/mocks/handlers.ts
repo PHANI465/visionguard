@@ -39,7 +39,7 @@ function filteredSessions(params: URLSearchParams) {
   const sort = params.get("sort") ?? "-started_at";
   out.sort((a, b) => {
     if (sort === "started_at") return a.started_at.localeCompare(b.started_at);
-    if (sort === "-focus_score") return b.focus_score - a.focus_score;
+    if (sort === "-focus_score") return (b.focus_score ?? 0) - (a.focus_score ?? 0);
     if (sort === "-anomaly_count") return b.anomaly_count - a.anomaly_count;
     return b.started_at.localeCompare(a.started_at);
   });
@@ -83,11 +83,19 @@ export const handlers = [
     return HttpResponse.json({ access_token: `access-${user.username}-token2`, refresh_token: `refresh-${user.username}-token2`, token_type: "bearer", expires_in: 3600 });
   }),
   http.post(`${B}/auth/logout`, () => new HttpResponse(null, { status: 204 })),
+  http.get(`${B}/auth/config`, () =>
+    HttpResponse.json({ allow_registration: db.users.length === 0, needs_admin: db.users.length === 0 }),
+  ),
   http.get(`${B}/auth/me`, ({ request }) => {
     const u = requireUser(request);
     return u ? HttpResponse.json(u) : err(401, "Unauthorized", "unauthorized");
   }),
 
+  http.get(`${B}/users/directory`, ({ request }) => {
+    const u = requireUser(request);
+    if (!u) return err(401, "Unauthorized");
+    return HttpResponse.json(db.users.filter((x) => x.is_active).map((x) => ({ id: x.id, username: x.username })));
+  }),
   http.get(`${B}/users`, ({ request }) => {
     const u = requireUser(request);
     if (!u) return err(401, "Unauthorized");
@@ -132,7 +140,7 @@ export const handlers = [
       status: "active" as const, started_at: now, ended_at: null, total_frames: 0, notes: null,
       error_message: null, metadata: (body.metadata as Record<string, string>) ?? {},
       websocket_url: `ws://localhost:5173/ws/session/${id}`,
-      ...(body.source_type === "browser" ? { ingest_url: `ws://localhost:5173/ws/ingest/${id}` } : {}),
+      ingest_url: body.source_type === "browser" ? `ws://localhost:5173/ws/ingest/${id}` : null,
       summary: null, duration_s: 0, focus_score: 0, anomaly_count: 0, max_severity: 0,
     };
     db.sessions.unshift(session as never);
@@ -208,7 +216,7 @@ export const handlers = [
     return HttpResponse.json({
       sessions: out.length,
       total_duration_s: out.reduce((a, s) => a + s.duration_s, 0),
-      avg_focus_score: completed.length ? Math.round(completed.reduce((a, s) => a + s.focus_score, 0) / completed.length) : 0,
+      avg_focus_score: completed.length ? Math.round(completed.reduce((a, s) => a + (s.focus_score ?? 0), 0) / completed.length) : 0,
       anomaly_count: out.reduce((a, s) => a + s.anomaly_count, 0),
       high_severity_count: out.reduce((a, s) => a + (s.summary?.anomaly_count_by_level.high ?? 0), 0),
       most_common_activity: "focused_work",
@@ -241,7 +249,7 @@ export const handlers = [
     const byDay = new Map<string, number[]>();
     for (const s of out) {
       const day = s.started_at.slice(0, 10);
-      byDay.set(day, [...(byDay.get(day) ?? []), s.focus_score]);
+      byDay.set(day, [...(byDay.get(day) ?? []), s.focus_score ?? 0]);
     }
     return HttpResponse.json({ points: [...byDay.entries()].sort().map(([bucket_start, v]) => ({ bucket_start, avg_focus_score: Math.round(v.reduce((a, b) => a + b, 0) / v.length), sessions: v.length })) });
   }),
@@ -276,7 +284,7 @@ export const handlers = [
         const user = db.users.find((u) => u.id === id);
         return {
           id, name: user?.username ?? id,
-          focus_score: mine.length ? Math.round(mine.reduce((a, s) => a + s.focus_score, 0) / mine.length) : 0,
+          focus_score: mine.length ? Math.round(mine.reduce((a, s) => a + (s.focus_score ?? 0), 0) / mine.length) : 0,
           activity_breakdown: {}, anomaly_count: mine.reduce((a, s) => a + s.anomaly_count, 0),
           max_severity: Math.max(0, ...mine.map((s) => s.max_severity)), total_duration_s: mine.reduce((a, s) => a + s.duration_s, 0),
         };
@@ -325,7 +333,7 @@ export const handlers = [
   http.get(`${B}/webhooks`, () => HttpResponse.json(db.webhooks)),
   http.post(`${B}/webhooks`, async ({ request }) => {
     const body = (await request.json()) as { url: string; event_types: string[]; min_level?: string };
-    const hook = { id: uuid(400 + db.webhooks.length), url: body.url, event_types: body.event_types, min_level: (body.min_level ?? null) as never, is_active: true, created_at: new Date().toISOString(), secret: `whsec_${uuid(999).replace(/-/g, "")}` };
+    const hook = { id: uuid(400 + db.webhooks.length), url: body.url, event_types: body.event_types, min_level: body.min_level ?? "low", is_active: true, created_at: new Date().toISOString(), failure_count: 0, last_status: null, last_delivery_at: null, secret: `whsec_${uuid(999).replace(/-/g, "")}` };
     db.webhooks.push(hook);
     return HttpResponse.json(hook, { status: 201 });
   }),

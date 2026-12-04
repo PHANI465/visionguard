@@ -113,7 +113,7 @@ export default function Sessions() {
                     <td className="p-2"><Link className="underline" to={`/sessions/${s.id}`}>{fmtDate(s.started_at)}</Link></td>
                     <td className="tnum p-2">{fmtDuration(s.duration_s)}</td>
                     <td className="p-2">{s.rules_profile}</td>
-                    <td className="tnum p-2">{Math.round(s.focus_score)}</td>
+                    <td className="tnum p-2">{s.focus_score === null ? "—" : Math.round(s.focus_score)}</td>
                     <td className="tnum p-2">{s.anomaly_count}</td>
                     <td className="p-2">{s.status}</td>
                   </tr>

@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { errorMessage } from "../api/client";
 import { sessionsApi, uploadsApi, useProfiles, useSessions, useStopSession } from "../api/endpoints";
 import { OverlayCanvas, type OverlayLayers, DEFAULT_LAYERS } from "../components/OverlayCanvas";
+import { SnapshotImage } from "../components/SnapshotImage";
 import { ActivityBadge, Badge, Empty, ErrorState, Loading, SeverityGauge } from "../components/ui";
 import { useBrowserCamera } from "../hooks/useBrowserCamera";
 import { useLiveSession } from "../hooks/useLiveSession";
@@ -30,7 +31,7 @@ function EventDrawer({ event, onClose }: { event: AnomalyMessage | null; onClose
               <p><strong>Activity:</strong> {event.activity_label ? labelText(event.activity_label) : "—"}</p>
               <p><strong>Rule / deviation:</strong> <span className="tnum">{event.rule_score} / {event.deviation_score}</span></p>
               {event.snapshot_url && (
-                <img src={event.snapshot_url} alt="Event snapshot" className="w-full rounded border" />
+                <SnapshotImage url={event.snapshot_url} alt="Event snapshot" className="w-full rounded border" />
               )}
             </div>
           )}
@@ -42,7 +43,8 @@ function EventDrawer({ event, onClose }: { event: AnomalyMessage | null; onClose
 }
 
 export function LiveTile({ session, enableCamera, onSelect }: { session: SessionListItem; enableCamera: boolean; onSelect?: () => void }) {
-  const { connection } = useLiveSession(session.id);
+  const { connection } = useLiveSession(session.id, true, session.websocket_url);
+  const [previewFailed, setPreviewFailed] = useState(false);
   const store = liveStoreFor(session.id);
   const activity = store((s) => s.activity);
   const overlay = store((s) => s.overlay);
@@ -54,7 +56,8 @@ export function LiveTile({ session, enableCamera, onSelect }: { session: Session
   const stop = useStopSession();
   const toast = useUiStore((s) => s.toast);
   const isBrowser = session.source_type === "browser";
-  const camera = useBrowserCamera({ ingestUrl: session.ingest_url, targetFps: session.target_fps, enabled: enableCamera && isBrowser });
+  const ingestFallback = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/ws/ingest/${session.id}`;
+  const camera = useBrowserCamera({ ingestUrl: session.ingest_url ?? ingestFallback, targetFps: session.target_fps, enabled: enableCamera && isBrowser });
   const getOverlay = useCallback(() => liveStoreFor(session.id).getState().overlay, [session.id]);
   const severity = overlay?.severity ?? (anomalies[0]?.severity ?? 0);
   const latestHigh = anomalies.find((a) => a.level === "high");
@@ -75,11 +78,18 @@ export function LiveTile({ session, enableCamera, onSelect }: { session: Session
             <video ref={camera.videoRef} muted playsInline className="h-full w-full object-contain" aria-label="Browser camera preview" />
             <OverlayCanvas getOverlay={getOverlay} layers={layers} />
           </>
+        ) : previewFailed ? (
+          <>
+            {/* MJPEG unavailable: canvas overlay from WS messages as fallback. */}
+            <div className="flex h-full items-center justify-center text-sm text-slate-300">Preview unavailable — showing live overlay</div>
+            <OverlayCanvas getOverlay={getOverlay} layers={layers} />
+          </>
         ) : (
           <img
             src={`/api/v1/sessions/${session.id}/preview.mjpg?token=${encodeURIComponent(useAuthStore.getState().accessToken ?? "")}`}
             alt="Server camera preview with overlay drawn by the server"
             className="h-full w-full object-contain"
+            onError={() => setPreviewFailed(true)}
           />
         )}
         <div className="absolute left-2 top-2 flex gap-2">
@@ -90,7 +100,7 @@ export function LiveTile({ session, enableCamera, onSelect }: { session: Session
       <div className="space-y-3 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="font-semibold">{session.metadata.exam_name ?? "Live session"}</h3>
+            <h3 className="font-semibold">{String(session.metadata.exam_name ?? "Live session")}</h3>
             <p className="text-sm text-slate-600 dark:text-slate-300">
               {session.source_type} · {session.rules_profile} · <span className="tnum">{session.target_fps} fps</span> · {connection}
             </p>
@@ -110,7 +120,7 @@ export function LiveTile({ session, enableCamera, onSelect }: { session: Session
         </div>
         {camera.state === "denied" && (
           <div role="alert" className="rounded border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:bg-amber-950 dark:text-amber-100">
-            {camera.error} The live overlay still updates from the mock stream.
+            {camera.error} The live overlay still updates from the session stream.
           </div>
         )}
         <SeverityGauge value={severity} />

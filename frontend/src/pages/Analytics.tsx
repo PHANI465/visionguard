@@ -4,7 +4,7 @@ import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { analyticsApi, keys, useProfiles, useSessions, useUsers } from "../api/endpoints";
+import { analyticsApi, keys, useProfiles, useSessions, useUserDirectory } from "../api/endpoints";
 import { Empty, ErrorState, Loading, Stat } from "../components/ui";
 import { errorMessage } from "../api/client";
 import { fmtDuration, LABEL_COLORS, labelText } from "../utils/format";
@@ -73,7 +73,7 @@ export default function Analytics() {
   const [pickA, setPickA] = useState("");
   const [pickB, setPickB] = useState("");
   const profiles = useProfiles();
-  const users = useUsers();
+  const users = useUserDirectory();
   const sessionsList = useSessions({ page: 1, page_size: 50 });
 
   const params: Record<string, unknown> = {};
@@ -120,7 +120,7 @@ export default function Analytics() {
           <label className="label" htmlFor="a-user">User</label>
           <select id="a-user" className="input" value={userId} onChange={(e) => setUserId(e.target.value)}>
             <option value="">All users</option>
-            {(users.data?.items ?? []).map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
+            {(users.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
           </select>
         </div>
         <div>
@@ -139,7 +139,7 @@ export default function Analytics() {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label="Sessions" value={summary.data.sessions} />
             <Stat label="Total duration" value={fmtDuration(summary.data.total_duration_s)} />
-            <Stat label="Avg focus score" value={`${Math.round(summary.data.avg_focus_score)}%`} />
+            <Stat label="Avg focus score" value={summary.data.avg_focus_score === null ? "—" : `${Math.round(summary.data.avg_focus_score)}%`} />
             <Stat label="Anomalies (high)" value={`${summary.data.anomaly_count} (${summary.data.high_severity_count})`} />
           </div>
 
@@ -246,14 +246,14 @@ export default function Analytics() {
                     <label className="label" htmlFor="c-a">First session</label>
                     <select id="c-a" className="input" value={pickA} onChange={(e) => setPickA(e.target.value)}>
                       <option value="">Select…</option>
-                      {(sessionsList.data?.items ?? []).map((s) => <option key={s.id} value={s.id}>{s.metadata.exam_name} · {s.started_at.slice(0, 10)}</option>)}
+                      {(sessionsList.data?.items ?? []).map((s) => <option key={s.id} value={s.id}>{String(s.metadata.exam_name ?? "Session")} · {s.started_at.slice(0, 10)}</option>)}
                     </select>
                   </div>
                   <div>
                     <label className="label" htmlFor="c-b">Second session</label>
                     <select id="c-b" className="input" value={pickB} onChange={(e) => setPickB(e.target.value)}>
                       <option value="">Select…</option>
-                      {(sessionsList.data?.items ?? []).map((s) => <option key={s.id} value={s.id}>{s.metadata.exam_name} · {s.started_at.slice(0, 10)}</option>)}
+                      {(sessionsList.data?.items ?? []).map((s) => <option key={s.id} value={s.id}>{String(s.metadata.exam_name ?? "Session")} · {s.started_at.slice(0, 10)}</option>)}
                     </select>
                   </div>
                 </>
@@ -263,14 +263,14 @@ export default function Analytics() {
                     <label className="label" htmlFor="c-a">First user</label>
                     <select id="c-a" className="input" value={pickA} onChange={(e) => setPickA(e.target.value)}>
                       <option value="">Select…</option>
-                      {(users.data?.items ?? []).map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
+                      {(users.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
                     </select>
                   </div>
                   <div>
                     <label className="label" htmlFor="c-b">Second user</label>
                     <select id="c-b" className="input" value={pickB} onChange={(e) => setPickB(e.target.value)}>
                       <option value="">Select…</option>
-                      {(users.data?.items ?? []).map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
+                      {(users.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
                     </select>
                   </div>
                 </>
@@ -285,7 +285,7 @@ export default function Analytics() {
                   {compare.data.items.map((item) => (
                     <div key={item.id} className="rounded border p-3">
                       <h3 className="font-semibold">{item.name}</h3>
-                      <p className="tnum text-sm">Focus {Math.round(item.focus_score)}% · Anomalies {item.anomaly_count} · Max severity {Math.round(item.max_severity * 100)} · {fmtDuration(item.total_duration_s)}</p>
+                      <p className="tnum text-sm">Focus {item.focus_score === null ? "—" : `${Math.round(item.focus_score)}%`} · Anomalies {item.anomaly_count} · Max severity {Math.round(item.max_severity * 100)} · {fmtDuration(item.total_duration_s)}</p>
                     </div>
                   ))}
                 </div>
@@ -307,7 +307,7 @@ export default function Analytics() {
                   <thead><tr><th scope="col">Name</th><th scope="col">Focus</th><th scope="col">Anomalies</th><th scope="col">Duration</th></tr></thead>
                   <tbody>
                     {compare.data.items.map((item) => (
-                      <tr key={item.id}><td>{item.name}</td><td className="tnum">{Math.round(item.focus_score)}%</td><td className="tnum">{item.anomaly_count}</td><td className="tnum">{fmtDuration(item.total_duration_s)}</td></tr>
+                      <tr key={item.id}><td>{item.name}</td><td className="tnum">{item.focus_score === null ? "—" : `${Math.round(item.focus_score)}%`}</td><td className="tnum">{item.anomaly_count}</td><td className="tnum">{fmtDuration(item.total_duration_s)}</td></tr>
                     ))}
                   </tbody>
                 </table>

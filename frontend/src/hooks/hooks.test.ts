@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { liveStoreFor } from "../store/live";
 import { FakeWebSocket } from "../test/render";
 import { scaledSize, useBrowserCamera } from "./useBrowserCamera";
-import { backoffDelay, dispatchRaw, useLiveSession } from "./useLiveSession";
+import { backoffDelay, dispatchRaw, useLiveSession, wsUrlFor } from "./useLiveSession";
 
 describe("useLiveSession helpers", () => {
   it("backoff grows exponentially with jitter and caps at 10s", () => {
@@ -32,6 +32,18 @@ describe("useLiveSession helpers", () => {
       })),
     ).toBe(true);
     expect(store.getState().anomalies).toHaveLength(1);
+  });
+});
+
+describe("wsUrlFor", () => {
+  it("prefers the API-returned websocket_url and appends the token", () => {
+    expect(wsUrlFor("s1", "tok en", "ws://backend:8000/ws/session/s1")).toBe(
+      "ws://backend:8000/ws/session/s1?token=tok%20en",
+    );
+  });
+  it("derives from window.location when the API gave no URL", () => {
+    expect(wsUrlFor("s1", "t")).toContain("/ws/session/s1?token=t");
+    expect(wsUrlFor("s1", "t")).not.toContain("VITE");
   });
 });
 
