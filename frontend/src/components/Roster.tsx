@@ -1,3 +1,4 @@
+import { Pin, PinOff } from "lucide-react";
 import type { SessionListItem } from "../types/api";
 import { labelText } from "../utils/format";
 import { levelOf } from "../utils/ranking";
@@ -19,12 +20,16 @@ export function Roster({
   sessions,
   visibleIds,
   focusedId,
+  pinned,
   onFocus,
+  onTogglePin,
 }: {
   sessions: SessionListItem[];
   visibleIds: readonly string[];
   focusedId: string | null;
+  pinned: readonly string[];
   onFocus: (id: string) => void;
+  onTogglePin: (id: string) => void;
 }) {
   const visible = new Set(visibleIds);
   return (
@@ -39,12 +44,14 @@ export function Roster({
             <th scope="col" className="p-2">People</th>
             <th scope="col" className="p-2">Anomalies</th>
             <th scope="col" className="p-2">State</th>
+            <th scope="col" className="p-2">Pin</th>
           </tr>
         </thead>
         <tbody>
           {sessions.map((session, i) => {
             const level = levelOf(session);
             const people = session.live?.people ?? session.summary?.people_count ?? 0;
+            const isPinned = pinned.includes(session.id);
             return (
               <tr
                 key={session.id}
@@ -66,6 +73,17 @@ export function Roster({
                 <td className="tnum p-2">{people}</td>
                 <td className="tnum p-2">{session.anomaly_count}</td>
                 <td className="p-2">{connectionText(session)}</td>
+                <td className="p-2">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    aria-pressed={isPinned}
+                    onClick={() => onTogglePin(session.id)}
+                    aria-label={isPinned ? `Unpin ${sessionTitle(session)}` : `Pin ${sessionTitle(session)}`}
+                  >
+                    {isPinned ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />}
+                  </button>
+                </td>
               </tr>
             );
           })}

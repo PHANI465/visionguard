@@ -1,10 +1,9 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { errorMessage } from "../api/client";
 import { sessionsApi, uploadsApi, useActiveSessions, useProfiles, useStopSession } from "../api/endpoints";
-import { Roster } from "../components/Roster";
 import { OverlayCanvas, type OverlayLayers, DEFAULT_LAYERS } from "../components/OverlayCanvas";
 import { SnapshotImage } from "../components/SnapshotImage";
 import { ActivityBadge, Badge, Empty, ErrorState, Loading, SeverityGauge } from "../components/ui";
@@ -12,8 +11,9 @@ import { useBrowserCamera } from "../hooks/useBrowserCamera";
 import { useLiveSession } from "../hooks/useLiveSession";
 import { useAuthStore } from "../store/auth";
 import { liveStoreFor } from "../store/live";
-import { rankedSessions } from "../utils/ranking";
-import { useCameraDefaults, useUiStore } from "../store/ui";
+import { Roster, sessionTitle } from "../components/Roster";
+import { advanceOrder, applyOrder, emptyOrderState, rankedSessions } from "../utils/ranking";
+import { useCameraDefaults, useProctorPrefs, useUiStore } from "../store/ui";
 import type { AnomalyMessage, SessionListItem } from "../types/api";
 import { fmtTime, labelText, levelFromSeverity } from "../utils/format";
 
@@ -309,11 +309,40 @@ export default function Monitor() {
   const [proctor, setProctor] = useState(true);
   const [focused, setFocused] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  const [announce, setAnnounce] = useState("");
+  const pinned = useProctorPrefs((s) => s.pinned);
+  const togglePin = useProctorPrefs((s) => s.togglePin);
+  const orderRef = useRef(emptyOrderState());
+  const [order, setOrder] = useState<string[]>([]);
+
+  const items = useMemo(() => data ?? [], [data]);
+
+  useEffect(() => {
+    if (!proctor) {
+      orderRef.current = emptyOrderState();
+      setOrder([...items].sort((a, b) => b.started_at.localeCompare(a.started_at)).map((s) => s.id));
+      return;
+    }
+    const result = advanceOrder(orderRef.current, items, { now: Date.now(), pinned });
+    orderRef.current = result.state;
+    setOrder(result.order);
+    if (result.promoted.length > 0) {
+      const names = result.promoted
+        .map((id) => items.find((s) => s.id === id))
+        .filter((s): s is SessionListItem => Boolean(s))
+        .map(sessionTitle);
+      setAnnounce(`High severity: ${names.join(", ")} moved to the top.`);
+    } else if (result.changed) {
+      setAnnounce("Session order updated.");
+    }
+  }, [items, proctor, pinned]);
 
   const sessions = useMemo(() => {
-    const items = data ?? [];
-    return proctor ? rankedSessions(items) : [...items].sort((a, b) => b.started_at.localeCompare(a.started_at));
-  }, [data, proctor]);
+    if (!proctor) {
+      return [...items].sort((a, b) => b.started_at.localeCompare(a.started_at));
+    }
+    return order.length ? applyOrder(items, order) : rankedSessions(items);
+  }, [items, proctor, order]);
 
   const pages = Math.max(1, Math.ceil(sessions.length / grid));
   const currentPage = Math.min(page, pages - 1);
@@ -341,6 +370,7 @@ export default function Monitor() {
           {canCreate && <NewSessionDialog onCreated={(id) => setFocused(id)} />}
         </div>
       </div>
+      <p aria-live="polite" className="sr-only">{announce}</p>
       {isLoading && <Loading label="Loading active sessions" />}
       {isError && <ErrorState message={errorMessage(error)} onRetry={() => void refetch()} />}
       {!isLoading && !isError && sessions.length === 0 && (
@@ -376,7 +406,14 @@ export default function Monitor() {
             </div>
           </div>
           <div className="mt-2">
-            <Roster sessions={sessions} visibleIds={visibleIds} focusedId={focused} onFocus={setFocused} />
+            <Roster
+              sessions={sessions}
+              visibleIds={visibleIds}
+              focusedId={focused}
+              pinned={pinned}
+              onFocus={setFocused}
+              onTogglePin={togglePin}
+            />
           </div>
         </section>
       )}

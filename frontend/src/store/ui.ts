@@ -32,6 +32,21 @@ export const useUiStore = create<UiState>()(
   ),
 );
 
+interface ProctorPrefs {
+  pinned: string[];
+  togglePin: (id: string) => void;
+}
+export const useProctorPrefs = create<ProctorPrefs>()(
+  persist(
+    (set, get) => ({
+      pinned: [],
+      togglePin: (id) =>
+        set({ pinned: get().pinned.includes(id) ? get().pinned.filter((p) => p !== id) : [...get().pinned, id] }),
+    }),
+    { name: "vg-proctor" },
+  ),
+);
+
 interface CameraDefaults {
   sourceType: string;
   targetFps: number;

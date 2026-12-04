@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionListItem } from "../types/api";
-import { compareSessions, rankedSessions } from "./ranking";
+import { advanceOrder, compareSessions, emptyOrderState, rankedSessions } from "./ranking";
 
 function session(partial: Partial<SessionListItem> & Pick<SessionListItem, "id">): SessionListItem {
   return {
@@ -41,6 +41,38 @@ describe("ranking", () => {
       anomaly_count: 0,
     });
     expect(rankedSessions([low, high]).map((s) => s.id)).toEqual(["b", "a"]);
+  });
+
+  it("holds order for 5s then moves when rank changes", () => {
+    const live = { state: "running" as const, level: "low" as const, severity: 0.2, activity: null, people: 1, fps: 5 };
+    const a = session({ id: "a", live });
+    const b = session({ id: "b", live: { ...live, severity: 0.8 } });
+    const t0 = 1_000_000;
+    let state = emptyOrderState();
+    let r = advanceOrder(state, [a, b], { now: t0 });
+    state = r.state;
+    expect(r.order).toEqual(["b", "a"]);
+
+    const bWeaker = session({ id: "b", live: { ...live, severity: 0.1 } });
+    r = advanceOrder(state, [a, bWeaker], { now: t0 + 1_000 });
+    state = r.state;
+    expect(r.order).toEqual(["b", "a"]);
+    r = advanceOrder(state, [a, bWeaker], { now: t0 + 6_001 });
+    expect(r.order[0]).toBe("a");
+  });
+
+  it("jumps HIGH to top immediately", () => {
+    const low = { state: "running" as const, level: "low" as const, severity: 0.1, activity: null, people: 1, fps: 5 };
+    const a = session({ id: "a", live: low });
+    const b = session({ id: "b", live: low });
+    const t0 = 5_000;
+    let state = emptyOrderState();
+    let r = advanceOrder(state, [a, b], { now: t0 });
+    state = r.state;
+    const bHigh = session({ id: "b", live: { ...low, level: "high", severity: 0.95 } });
+    r = advanceOrder(state, [a, bHigh], { now: t0 + 500 });
+    expect(r.order[0]).toBe("b");
+    expect(r.promoted).toContain("b");
   });
 
   it("uses anomaly_count when live level and severity tie", () => {
