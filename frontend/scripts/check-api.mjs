@@ -17,9 +17,10 @@ try {
   const committed = readFileSync(committedPath, "utf8");
   if (fresh !== committed) {
     console.error("src/types/openapi.d.ts is out of date. Run `npm run gen:api` and commit the result.");
-    process.exit(1);
+    process.exitCode = 1; // not process.exit(): let `finally` remove the temp dir
+  } else {
+    console.log("OpenAPI types are up to date.");
   }
-  console.log("OpenAPI types are up to date.");
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
