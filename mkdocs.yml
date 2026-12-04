@@ -1,0 +1,118 @@
+site_name: VisionGuard
+site_description: >-
+  Real-time video activity monitoring and anomaly detection: pose, gaze and object
+  perception fused into activity labels and rule-plus-baseline anomaly scores.
+site_author: VisionGuard contributors
+# Update both URLs if the repository is published under a different name.
+site_url: https://phani465.github.io/visionguard/
+repo_url: https://github.com/PHANI465/visionguard
+repo_name: PHANI465/visionguard
+edit_uri: edit/main/docs/
+copyright: >-
+  VisionGuard is AGPL-3.0, because Ultralytics YOLO is. See <a href="license/">License</a>.
+
+docs_dir: docs
+site_dir: site
+
+# The planning documents and the original spec live under docs/ for the agents, not
+# for readers: they are internal, dated and contradict the shipped behaviour in
+# places. hooks.py is machinery, not a page.
+exclude_docs: |
+  plan/
+  hooks.py
+  VisionGuard-spec.md
+  VisionGuard-spec.docx
+
+# Every reference table in this site is generated from the code. See docs/hooks.py.
+hooks:
+  - docs/hooks.py
+
+theme:
+  name: material
+  language: en
+  icon:
+    logo: material/eye-outline
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+    - search.highlight
+    - search.suggest
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.highlight:
+      anchor_linenums: true
+  # Lets docs/contributing.md include the repository's CONTRIBUTING.md verbatim
+  # instead of keeping a second copy in step with it.
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+# --strict turns each of these into a build failure, so a renamed page or a stale
+# anchor cannot ship.
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Architecture: architecture.md
+  - Pipeline:
+      - Perception: pipeline/perception.md
+      - Activity: pipeline/activity.md
+      - Anomaly: pipeline/anomaly.md
+  - Rule profiles: rules.md
+  - Interfaces:
+      - REST API: api.md
+      - WebSockets: websocket.md
+      - Webhooks: webhooks.md
+  - Operations:
+      - Deployment: deployment.md
+      - Privacy and compliance: privacy.md
+      - Troubleshooting: troubleshooting.md
+  - Contributing: contributing.md
+  - License: license.md

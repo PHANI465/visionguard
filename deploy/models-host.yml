@@ -1,0 +1,21 @@
+# Mount a host `models/` directory instead of the named `models` volume, for when
+# you have already run `scripts/download_models.py` outside Docker.
+#
+#   docker compose -f docker-compose.prod.yml -f deploy/models-host.yml up -d
+#
+# Paths are relative to the project directory, which is the directory of the
+# *first* -f file, so ./models is the repository root's models/.
+#
+# Deliberately not named docker-compose.override.yml: that filename is merged
+# automatically into every `docker compose` command in this directory, including
+# the development stack in docker-compose.yml.
+services:
+  api:
+    volumes:
+      - ./models:/app/models:ro
+      - appdata:/app/data
+
+  worker:
+    volumes:
+      - ./models:/app/models:ro
+      - appdata:/app/data

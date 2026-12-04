@@ -66,6 +66,13 @@ dev = [
   "fakeredis>=2.24",
   "aiosqlite>=0.20",
 ]
+# Documentation site (stream E). Not a default group: `uv sync --group docs`.
+# docs/hooks.py generates the signal, profile and settings tables from the code,
+# so the site needs the project's own dependencies importable as well.
+docs = [
+  "mkdocs>=1.6",
+  "mkdocs-material>=9.5",
+]
 
 [build-system]
 requires = ["hatchling"]

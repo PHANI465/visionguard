@@ -1,0 +1,188 @@
+# Production-style stack: Postgres, Redis, migrations, API, Celery worker, Celery
+# beat and nginx. The dev stack stays `docker-compose.yml` (infra only, because the
+# dev backend runs natively to reach the webcam -- 00-ANALYSIS D6).
+#
+#   cp .env.example .env     # then set JWT_SECRET and POSTGRES_PASSWORD
+#   docker compose -f docker-compose.prod.yml up -d --build
+#   open http://localhost:8080
+#
+# Only `web` publishes a port (8080). Postgres, Redis and the API stay on the
+# internal network, which is what makes --forwarded-allow-ips="*" safe below.
+#
+# Webcam sources do NOT work from here: a container cannot see a host USB camera on
+# Windows or macOS, and on Linux it needs an explicit /dev/video0 device mapping.
+# Use source_type "browser" (the dashboard captures the camera with getUserMedia),
+# "file" (uploads) or "rtsp" instead.
+
+x-backend-env: &backend-env
+  ENV: prod
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LOG_JSON: "true"
+  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-visionguard}:${POSTGRES_PASSWORD:-visionguard}@postgres:5432/${POSTGRES_DB:-visionguard}
+  REDIS_URL: redis://redis:6379/0
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (>= 32 random chars)}
+  # The browser reaches VisionGuard through nginx, not through the API port.
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+  CORS_ORIGINS: '["${PUBLIC_BASE_URL:-http://localhost:8080}"]'
+  ALLOW_PUBLIC_REGISTRATION: ${ALLOW_PUBLIC_REGISTRATION:-false}
+  MAX_CONCURRENT_SESSIONS: ${MAX_CONCURRENT_SESSIONS:-4}
+  TARGET_FPS: ${TARGET_FPS:-5}
+  OBJECT_MODEL: ${OBJECT_MODEL:-yolov8s_480_int8}
+  OBJECT_IMGSZ: ${OBJECT_IMGSZ:-480}
+  SAVE_FLAGGED_FRAMES: ${SAVE_FLAGGED_FRAMES:-false}
+  BLUR_FACES_IN_SNAPSHOTS: ${BLUR_FACES_IN_SNAPSHOTS:-true}
+  RETENTION_DAYS: ${RETENTION_DAYS:-30}
+  WEBHOOK_ALLOW_PRIVATE_TARGETS: ${WEBHOOK_ALLOW_PRIVATE_TARGETS:-false}
+
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: Dockerfile.backend
+  image: ${BACKEND_IMAGE:-visionguard-backend:local}
+  environment: *backend-env
+  volumes:
+    - models:/app/models:ro
+    - appdata:/app/data
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-visionguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-visionguard}
+      POSTGRES_DB: ${POSTGRES_DB:-visionguard}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-visionguard} -d ${POSTGRES_DB:-visionguard}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    # The event fan-out is pub/sub and the Celery queue is short-lived, so an AOF
+    # is enough; there is nothing here worth an RDB snapshot.
+    command: ["redis-server", "--appendonly", "yes", "--save", ""]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # One-shot schema upgrade. Everything else waits for this to exit 0.
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  api:
+    <<: *backend
+    # --proxy-headers makes the Redis rate limiter and the logs see the real client
+    # IP from nginx. Trusting every forwarder is only safe because this port is not
+    # published: nothing outside the compose network can reach it.
+    command:
+      - uvicorn
+      - backend.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --proxy-headers
+      - --forwarded-allow-ips=*
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  # Retention purge, summary regeneration and offline file replay. Linux can use
+  # the default prefork pool; Windows development needs --pool=solo.
+  worker:
+    <<: *backend
+    command:
+      - celery
+      - -A
+      - backend.workers.celery_app
+      - worker
+      - --loglevel=info
+      - --concurrency=${WORKER_CONCURRENCY:-2}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A backend.workers.celery_app inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+
+  beat:
+    <<: *backend
+    command:
+      - celery
+      - -A
+      - backend.workers.celery_app
+      - beat
+      - --loglevel=info
+      - --schedule=/tmp/celerybeat-schedule
+    depends_on:
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # beat serves no HTTP and answers no inspect ping, so the image's /healthz
+      # probe cannot apply. Compose restarts it if the process exits.
+      disable: true
+
+  # Opt-in helper (`--profile setup`), the only service with write access to the
+  # models volume. Needed when you fill it by downloading rather than bind-mounting:
+  #   docker compose -f docker-compose.prod.yml --profile setup run --rm models-init
+  models-init:
+    <<: *backend
+    profiles: ["setup"]
+    command: ["python", "scripts/download_models.py"]
+    volumes:
+      - models:/app/models
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    image: ${FRONTEND_IMAGE:-visionguard-web:local}
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  # Model weights. Fill it once (see docs/deployment.md): either bind-mount a host
+  # models/ directory here instead, or run download_models.py in the backend image.
+  models:
+  # Snapshots, uploads and other mutable state. The built-in rule profiles are not
+  # here: they ship read-only in the image at /opt/visionguard/rules.
+  appdata:
