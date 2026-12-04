@@ -20,6 +20,7 @@ from scripts.detector_data import (
     BASE_WEIGHTS,
     COCO_IDS,
     COCO_NAMES,
+    COCO_RETENTION_SPLIT,
     IMAGE_SIZE,
     MAX_HELD_OUT,
     OFFICIAL_OI_IMAGES,
@@ -52,16 +53,18 @@ OI_RESERVED = "Open Images reserved train hold-out test"
 COCO_TEST = "COCO val2017 subset"
 COCO8_URL = "https://github.com/ultralytics/assets/releases/download/v0.0.0/coco8.zip"
 TARGET_IDS = {COCO_IDS[name] for name in TARGET_CLASSES}
+RETENTION_AP50_LOSS = {"person": 0.01, "book": 0.02, "laptop": 0.02, "tv": 0.02}
 
 
 @dataclass(frozen=True)
 class Trial:
-    replay: int
-    epochs: int
-    freeze: int
-
-
-TRIALS = (Trial(1800, 8, 10), Trial(2200, 12, 0))
+    epochs: int = 6
+    freeze: int = 10
+    optimizer: str = "AdamW"
+    lr0: float = 0.0005
+    lrf: float = 0.1
+    warmup_epochs: float = 1.0
+    warmup_bias_lr: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -222,17 +225,16 @@ def train_trial(
         raise ValueError("Base checkpoint must use the COCO-80 vocabulary")
     model.train(
         data=str(descriptor),
-        epochs=trial.epochs,
-        freeze=trial.freeze,
+        **asdict(trial),
         imgsz=size,
         device=device,
         batch=2 if device == "cpu" else 16,
-        workers=0 if device == "cpu" else 2,
+        workers=0,
+        save_period=-1 if device == "cpu" else 1,
         project=str(output),
         name="fit",
         plots=False,
         amp=device != "cpu",
-        optimizer="AdamW",
         seed=SEED,
         deterministic=True,
         mosaic=1.0,
@@ -250,6 +252,48 @@ def train_trial(
 def f1(metric: Metric) -> float:
     denominator = metric.truth + metric.predicted
     return 2 * metric.matched / denominator if denominator else 0.0
+
+
+def retention_ap50(score: Score) -> dict[str, float]:
+    ap50 = {}
+    for name in RETENTION_AP50_LOSS:
+        value = score[name].map50
+        if value is None:
+            raise ValueError(f"COCO retention validation must include {name} ground truth")
+        ap50[name] = value
+    return ap50
+
+
+def select_retained_checkpoint(
+    weights: Path,
+    checkpoints: Sequence[Path],
+    retention: Sequence[Path],
+    validation: Sequence[Path],
+    size: int,
+    device: str,
+) -> tuple[Path | None, dict[str, Any]]:
+    base = retention_ap50(evaluate(weights, retention, size, device))
+    rows: dict[str, Any] = {}
+    eligible: dict[Path, float] = {}
+    phone = COCO_IDS["cell phone"]
+    for checkpoint in checkpoints:
+        ap50 = retention_ap50(evaluate(checkpoint, retention, size, device))
+        losses = {name: base[name] - ap50[name] for name in base}
+        passed = all(loss <= RETENTION_AP50_LOSS[name] + 1e-9 for name, loss in losses.items())
+        row: dict[str, Any] = {"coco_ap50": ap50, "coco_ap50_loss": losses, "retained": passed}
+        rows[checkpoint.name] = row
+        if passed:
+            counts, detections = predict(checkpoint, validation, size, device)
+            if not counts[phone]:
+                raise ValueError("Open Images validation split must contain human phone labels")
+            metrics = [summarize(detections[phone], counts[phone], conf) for conf in VALIDATION_CONFIDENCES]
+            row["validation"] = {
+                str(conf): {**metric_dict(metric), "f1": f1(metric)}
+                for conf, metric in zip(VALIDATION_CONFIDENCES, metrics, strict=True)
+            }
+            eligible[checkpoint] = row["validation"][str(EVAL_CONFIDENCE)]["f1"]
+    selected = max(eligible, key=eligible.__getitem__) if eligible else None
+    return selected, {"base_coco_ap50": base, "max_coco_ap50_loss": RETENTION_AP50_LOSS, "epochs": rows}
 
 
 def manifest_summary(entries: Sequence[dict[str, Any]]) -> dict[str, Any]:
@@ -312,6 +356,8 @@ def pack(
     fit: Path,
     splits: dict[str, list[Path]],
     files: dict[str, Path],
+    *,
+    checkpoint: Path | None = None,
 ) -> Path:
     if any(not 1 <= len(splits[key]) <= MAX_HELD_OUT for key in ("val", "test")):
         raise ValueError(f"Bundle requires 1–{MAX_HELD_OUT} images in each of val and test")
@@ -321,7 +367,7 @@ def pack(
         staged = Path(temp) / output.name
         with ZipFile(staged, "w", ZIP_DEFLATED) as archive:
             for name, source in {
-                "best.pt": fit / "weights/best.pt",
+                "best.pt": checkpoint or fit / "weights/best.pt",
                 "last.pt": fit / "weights/last.pt",
                 "results.csv": fit / "results.csv",
                 **files,
@@ -382,14 +428,16 @@ def train_run(
         raise ValueError(f"Training work directory must be empty: {work}")
     work.mkdir(parents=True, exist_ok=True)
     smoke = data.name == "coco8.yaml" and data == Path("coco8.yaml").resolve()
-    trials: tuple[Trial, ...]
-    official_val: list[Path] = []
     tests: dict[str, list[Path]]
+    official_val: list[Path] = []
+    replay = 0
+    selection: dict[str, Any] | None = None
+    validation_confidence: float | None = None
     if smoke:
         if device != "cpu":
             raise ValueError("COCO8 smoke training must use the CPU")
         splits, entries = coco8(ROOT / "data/external/coco8")
-        trials = (Trial(0, 1, 0),)
+        trial = Trial(epochs=1, freeze=0)
         check_disjoint(splits)
         display_name = "COCO8 smoke test"
         tests = {display_name: splits["test"]}
@@ -400,9 +448,14 @@ def train_run(
             )
         if size != IMAGE_SIZE:
             raise ValueError(f"The production detector input size must be {IMAGE_SIZE}")
-        splits = read_dataset(data, ("train", "val", "test", "coco_test"))
+        splits = read_dataset(data, ("train", "val", "test", COCO_RETENTION_SPLIT, "coco_test"))
         manifest = read_manifest(data.parent)
         verify_manifest(splits, manifest)
+        if any(
+            (manifest[image]["source"], manifest[image]["source_split"]) != ("coco", "train2017")
+            for image in splits[COCO_RETENTION_SPLIT]
+        ):
+            raise ValueError("COCO retention validation must be reserved from train2017")
         frozen = read_oi_holdouts()
         official_val, reserved_val = oi_partition(splits["val"], manifest, "val")
         official_test, reserved_test = oi_partition(splits["test"], manifest, "test")
@@ -410,6 +463,9 @@ def train_run(
             if {manifest[image]["image_id"] for image in images} != set(frozen[split]):
                 raise ValueError(f"Prepared Open Images {split} differs from the frozen IDs")
         entries = list(manifest.values())
+        replay = sum(manifest[image]["source"] == "coco" for image in splits["train"])
+        if not 0 < replay < len(splits["train"]):
+            raise ValueError("The training split must include both Open Images and COCO replay")
         display_name = OI_EXPANDED
         tests = {
             OI_EXPANDED: splits["test"],
@@ -417,63 +473,42 @@ def train_run(
             OI_RESERVED: reserved_test,
             COCO_TEST: splits["coco_test"],
         }
-        trials = TRIALS
-    # The manifest preserves the stratified replay ordering established at preparation time.
-    replay = [
-        external(data.parent / row["path"])
-        for row in entries
-        if row["source"] == "coco" and row["split"] == "train"
-    ]
-    oi_train = sorted(set(splits["train"]) - set(replay))
-    if not smoke and (len(replay) < max(t.replay for t in trials) or not set(replay) <= set(splits["train"])):
-        raise ValueError("Prepared manifest must include the configured COCO replay images in train")
-    run_rows: list[dict[str, Any]] = []
-    paths: list[Path] = []
-    for index, trial in enumerate(trials):
-        fit, timings = train_trial(
+        trial = Trial()
+    fit, timings = train_trial(weights, work / "trial-1", splits["train"], splits["val"], trial, device, size)
+    checkpoint = fit / "weights/best.pt"
+    if not smoke:
+        checkpoints = [fit / "weights" / f"epoch{i}.pt" for i in range(len(timings))]
+        if not checkpoints or any(not path.is_file() for path in checkpoints):
+            raise ValueError("Missing per-epoch checkpoints for the COCO retention check")
+        selected, selection = select_retained_checkpoint(
             weights,
-            work / f"trial-{index + 1}",
-            [*oi_train, *replay[: trial.replay]],
+            checkpoints,
+            splits[COCO_RETENTION_SPLIT],
             splits["val"],
-            trial,
-            device,
             size,
+            device,
         )
-        paths.append(fit)
-        row: dict[str, Any] = {**asdict(trial), "epoch_seconds": timings, "validation": {}}
-        if not smoke:
-            counts, detections = predict(fit / "weights/best.pt", splits["val"], size, device)
-            phone = COCO_IDS["cell phone"]
-            metrics = [summarize(detections[phone], counts[phone], conf) for conf in VALIDATION_CONFIDENCES]
-            if not counts[phone]:
-                raise ValueError("Open Images validation split must contain human phone labels")
-            row["validation"] = {
-                str(conf): {**metric_dict(metric), "f1": f1(metric)}
-                for conf, metric in zip(VALIDATION_CONFIDENCES, metrics, strict=True)
-            }
-            row["official_validation"] = metric_dict(
-                evaluate(fit / "weights/best.pt", official_val, size, device)["cell phone"]
+        (work / "checkpoint-selection.json").write_text(
+            json.dumps(selection, indent=2) + "\n", encoding="utf-8"
+        )
+        if selected is None:
+            raise ValueError(
+                "No checkpoint passed COCO retention. See checkpoint-selection.json in the work dir."
             )
-        run_rows.append(row)
-    selected = (
-        0
-        if smoke
-        else max(range(len(trials)), key=lambda i: run_rows[i]["validation"][str(EVAL_CONFIDENCE)]["f1"])
-    )
-    chosen = paths[selected]
-    selected_replay = set(replay[: trials[selected].replay])
-    for row in entries:
-        if row["split"] == "train":
-            row["selected_fit"] = (
-                row["source"] != "coco" or external(data.parent / row["path"]) in selected_replay
-            )
+        checkpoint = selected
+        validation = selection["epochs"][checkpoint.name]["validation"]
+        validation_confidence = float(max(validation, key=lambda conf: validation[conf]["f1"]))
+        selection["selected_checkpoint"] = checkpoint.name
+        selection["official_validation"] = metric_dict(
+            evaluate(checkpoint, official_val, size, device)["cell phone"]
+        )
     comparison(
         work / "comparison.md",
         "PyTorch detector comparison",
         {
             name: {
                 "Base PyTorch": evaluate(weights, images, size, device),
-                "Fine-tuned PyTorch": evaluate(chosen / "weights/best.pt", images, size, device),
+                "Fine-tuned PyTorch": evaluate(checkpoint, images, size, device),
             }
             for name, images in tests.items()
         },
@@ -485,21 +520,15 @@ def train_run(
         "seed": SEED,
         "device": device,
         "base_sha256": digest(weights),
-        "checkpoint_sha256": digest(chosen / "weights/best.pt"),
-        "selected_trial": selected + 1,
-        "trials": run_rows,
+        "checkpoint_sha256": digest(checkpoint),
+        "selected_trial": 1,
+        "trials": [{**asdict(trial), "replay": replay, "epoch_seconds": timings}],
+        "checkpoint_selection": selection,
         "test_section": display_name,
         "precision_gate_sections": [] if smoke else [OI_OFFICIAL, COCO_TEST],
         "validation_precision_indicative": not smoke,
-        "dataset": manifest_summary([row for row in entries if row.get("selected_fit", True)]),
-        "validation_confidence": None
-        if smoke
-        else float(
-            max(
-                run_rows[selected]["validation"],
-                key=lambda conf: run_rows[selected]["validation"][conf]["f1"],
-            )
-        ),
+        "dataset": manifest_summary(entries),
+        "validation_confidence": validation_confidence,
     }
     (work / "run.json").write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")
     (work / "attribution.jsonl").write_text(
@@ -508,15 +537,10 @@ def train_run(
     )
     return pack(
         output,
-        chosen,
+        fit,
         splits,
-        {
-            **{
-                name: work / name
-                for name in ("comparison.md", "comparison.json", "run.json", "attribution.jsonl")
-            },
-            **{f"trials/trial-{i}/results.csv": path / "results.csv" for i, path in enumerate(paths, 1)},
-        },
+        {name: work / name for name in ("comparison.md", "comparison.json", "run.json", "attribution.jsonl")},
+        checkpoint=checkpoint,
     )
 
 
@@ -638,6 +662,10 @@ def from_run(archive: Path, output: Path, models_dir: Path | None = None) -> Pat
                 workers=0,
             )
         )
+        # OpenVINO can keep the weights memory-mapped on Windows. Publish the complete IR before opening it.
+        destination = output / ir.name
+        if not destination.exists():
+            ir.rename(destination)
         torch_scores = json.loads((directory / "comparison.json").read_text(encoding="utf-8"))
         comparisons = {
             name: {
@@ -645,7 +673,7 @@ def from_run(archive: Path, output: Path, models_dir: Path | None = None) -> Pat
                     cls: Metric(**{key: score[key] for key in ("truth", "predicted", "matched", "map50")})
                     for cls, score in torch_scores[name]["Fine-tuned PyTorch"].items()
                 },
-                "Fine-tuned OpenVINO INT8": evaluate(ir, images, size, "cpu"),
+                "Fine-tuned OpenVINO INT8": evaluate(destination, images, size, "cpu"),
             }
             for name, images in tests.items()
         }
@@ -667,15 +695,7 @@ def from_run(archive: Path, output: Path, models_dir: Path | None = None) -> Pat
                 else:
                     stream.write(f"\n{name} phone recall loss {loss * 100:+.2f} points.\n")
         if models_dir is not None:
-            install(weights, ir, models_dir, size)
-        destination = output / ir.name
-        if not destination.exists():
-            ir.rename(destination)
-        else:
-            # A previous attempt in this directory used the same bundle.
-            for artifact in sorted(ir.iterdir()):
-                if artifact.is_file():
-                    artifact.replace(destination / artifact.name)
+            install(weights, destination, models_dir, size)
         return report
 
 

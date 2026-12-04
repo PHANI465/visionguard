@@ -43,15 +43,18 @@ Path("scripts").mkdir(exist_ok=True)
 subprocess.run([sys.executable, "-m", "pip", "install", "ultralytics==8.3.217"], check=True)
 """
 
-INSTRUCTIONS = """# VisionGuard handheld phone detector, Version 2
+INSTRUCTIONS = """# VisionGuard handheld phone detector, future training recipe
+
+The A3 experiment closed after Version 1. This notebook records the revised defaults for a future run.
 
 1. Import this notebook into Kaggle.
 2. Enable a GPU accelerator and Internet in Notebook Settings.
 3. Select **Run All**. The notebook writes `/kaggle/working/visionguard-phone-v2-run.zip`.
 4. Download that zip to `models/finetunes/` in the VisionGuard perception worktree.
 
-The notebook selects the model on expanded Open Images validation and reports official and expanded
-test metrics separately. The embedded train hold-out lists are frozen before fitting.
+The notebook reserves COCO retention validation from train2017 before selecting replay images. Eligible
+checkpoints are ranked on expanded Open Images validation. Official and expanded test metrics are reported
+separately. The embedded Open Images hold-out lists are frozen before fitting.
 Estimated target is under three hours. Actual runtime depends on the GPU and download speed.
 """
 

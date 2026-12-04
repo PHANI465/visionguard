@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -26,6 +27,7 @@ from scripts.prepare_detector_data import (
     merge_pseudo,
     oi_samples,
     prepare,
+    select_coco_training,
     select_images,
     write_manifest,
     write_sample,
@@ -51,16 +53,19 @@ def test_coco_mapping_and_handheld() -> None:
     assert not handheld([person, Box(PHONE, 0.5, 0.5, 0.9, 0.9)])
 
 
-def test_pseudo_labels_respect_human_classes_and_never_add_phone() -> None:
-    human = [Box(PERSON, 0, 0, 1, 1), Box(PHONE, 0.3, 0.3, 0.4, 0.4)]
+def test_pseudo_labels_add_new_instances_without_overlapping_human_boxes_or_adding_phones() -> None:
+    human = [Box(PERSON, 0, 0, 0.5, 0.5), Box(PHONE, 0.3, 0.3, 0.4, 0.4)]
+    another_person = Box(PERSON, 0.7, 0.7, 0.9, 0.9)
     laptop = Box(COCO_IDS["laptop"], 0.2, 0.2, 0.3, 0.3)
     predictions = [
-        (Box(PERSON, 0.1, 0.1, 0.9, 0.9), 0.9),
+        (Box(PERSON, 0, 0, 0.25, 0.5), 0.9),  # IoU exactly 0.5
         (Box(PHONE, 0.2, 0.2, 0.3, 0.3), 0.9),
         (Box(COCO_IDS["book"], 0.3, 0.3, 0.4, 0.4), PSEUDO_CONFIDENCE - 0.01),
+        (Box(COCO_IDS["book"], 0, 0, 0.5, 0.5), 0.9),
         (laptop, PSEUDO_CONFIDENCE),
+        (another_person, 0.9),
     ]
-    assert merge_pseudo(human, predictions) == (laptop,)
+    assert merge_pseudo(human, predictions) == (laptop, another_person)
     assert not merge_pseudo([], [predictions[1]])
 
 
@@ -184,10 +189,32 @@ def test_reserved_images_require_all_phone_and_person_sources_to_be_manual(tmp_p
         ),
         encoding="utf-8",
     )
-    assert len(list(oi_samples(tmp_path, "train", 42))) == 3
+    assert {s.image_id for s in oi_samples(tmp_path, "train", 42)} == {"0001", "0003"}
     (chosen,) = oi_samples(tmp_path, "train", 42, manual_ids={"0001", "0002", "0003"})
     assert chosen.image_id == "0001"
     assert chosen.source_split == "train"
+
+
+def test_coco_retention_is_reserved_before_default_four_to_one_replay(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts import prepare_detector_data
+
+    def fake_download(url: str, path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(url.encode())
+        return path
+
+    monkeypatch.setattr(prepare_detector_data, "download", fake_download)
+    candidates = [replace(sample(str(i)), source="coco", source_split="train2017") for i in range(10)]
+    held_out, replay = select_coco_training(
+        iter(candidates), 2, None, tmp_path, set(), set(), retention_count=2
+    )
+    assert [s.image_id for s in held_out] == ["0", "1"]
+    assert {s.split for s in held_out} == {"coco_val"}
+    assert [s.image_id for s in replay] == [str(i) for i in range(2, 10)]
+    assert {s.split for s in replay} == {"train"}
 
 
 def test_coco_replay_keeps_original_classes_and_filters_unlicensed_images(tmp_path: Path) -> None:

@@ -25,6 +25,9 @@ from zipfile import ZipFile
 from scripts.detector_data import (
     COCO_IDS,
     COCO_NAMES,
+    COCO_REPLAY_RATIO,
+    COCO_RETENTION_IMAGES,
+    COCO_RETENTION_SPLIT,
     IMAGE_SIZE,
     MAX_HELD_OUT,
     OFFICIAL_OI_IMAGES,
@@ -53,6 +56,7 @@ OI_SPLITS = {"train": "train", "val": "validation", "test": "test"}
 COCO = "https://s3.amazonaws.com/images.cocodataset.org"
 CC_BY_4 = "https://creativecommons.org/licenses/by/4.0/"
 PSEUDO_CONFIDENCE = 0.5
+PSEUDO_HUMAN_IOU = 0.5
 DUPLICATE_BOX_IOU = 0.9
 PSEUDO_BATCH = 16
 DOWNLOAD_THREADS = 8
@@ -137,11 +141,13 @@ def rows(path: Path) -> Iterator[dict[str, str]]:
 
 
 def merge_pseudo(human: Sequence[Box], predictions: Iterable[tuple[Box, float]]) -> tuple[Box, ...]:
-    annotated = {b.cls for b in human}
     return tuple(
         box
         for box, score in predictions
-        if box.cls != PHONE and box.cls not in annotated and score >= PSEUDO_CONFIDENCE and box.area > 0
+        if box.cls != PHONE
+        and score >= PSEUDO_CONFIDENCE
+        and box.area > 0
+        and all(box.iou(existing) < PSEUDO_HUMAN_IOU for existing in human)
     )
 
 
@@ -174,9 +180,12 @@ def oi_samples(
     }
     boxes: dict[str, list[Box]] = defaultdict(list)
     mixed_source: set[str] = set()
+    person_groups: set[str] = set()
     for row in rows(annotations):
         image_id = row["ImageID"]
         cls = mapping.get(row["LabelName"])
+        if split == "train" and image_id in phone_ids and cls == PERSON and row["IsGroupOf"] == "1":
+            person_groups.add(image_id)
         if manual_ids and image_id in manual_ids and cls in {PHONE, PERSON} and row["Source"] != "xclick":
             mixed_source.add(image_id)
         if image_id in phone_ids and cls is not None and row["IsGroupOf"] == row["IsDepiction"] == "0":
@@ -193,6 +202,8 @@ def oi_samples(
         image_id = row["ImageID"]
         labeled = boxes.get(image_id, [])
         license_name = license_url(row["License"])
+        if image_id in person_groups and (manual_ids is None or image_id not in manual_ids):
+            continue  # These images would supply background supervision for unboxed people during fitting.
         if image_id in mixed_source or not license_name or not handheld(labeled):
             continue
         # Person and demographic subclasses can both annotate the same instance.
@@ -341,6 +352,32 @@ def select_images(
     return selected
 
 
+def select_coco_training(
+    candidates: Iterator[Sample],
+    oi_count: int,
+    replay: int | None,
+    directory: Path,
+    seen: set[str],
+    hashes: set[str],
+    retention_count: int = COCO_RETENTION_IMAGES,
+) -> tuple[list[Sample], list[Sample]]:
+    retention = select_images(
+        (replace(sample, split=COCO_RETENTION_SPLIT) for sample in candidates),
+        retention_count,
+        directory,
+        seen,
+        hashes,
+    )
+    replay_count = oi_count * COCO_REPLAY_RATIO if replay is None else replay
+    training = select_images(candidates, replay_count, directory, seen, hashes)
+    if len(retention) != retention_count or len(training) != replay_count:
+        raise ValueError(
+            f"COCO train2017 supplied {len(retention)}/{retention_count} retention images "
+            f"and {len(training)}/{replay_count} replay images"
+        )
+    return retention, training
+
+
 def pseudo_labels(
     weights: Path,
     directory: Path,
@@ -432,7 +469,7 @@ def prepare(
     oi_train: int,
     oi_val: int,
     oi_test: int,
-    replay: int,
+    replay: int | None,
     coco_test: int,
 ) -> Path:
     directory = external(root / "handheld_phone")
@@ -440,8 +477,8 @@ def prepare(
     weights = external(weights)
     if not weights.is_file():
         raise FileNotFoundError(f"Missing base weights: {weights}")
-    counts = (oi_train, oi_val, oi_test, replay, coco_test)
-    if min(counts) < 1 or max(oi_val, oi_test) > MAX_HELD_OUT:
+    counts = (oi_train, oi_val, oi_test, coco_test)
+    if min(counts) < 1 or (replay is not None and replay < 1) or max(oi_val, oi_test) > MAX_HELD_OUT:
         raise ValueError(f"Split sizes must be positive, and OI val/test are capped at {MAX_HELD_OUT} each")
     seen: set[str] = set()
     hashes: set[str] = set()
@@ -489,11 +526,15 @@ def prepare(
         hashes,
     )
     selected.extend(oi_training)
-    replay_samples = select_images(
-        coco_samples(cache, "train2017", "train", seed), replay, directory, seen, hashes
+    retention, replay_samples = select_coco_training(
+        coco_samples(cache, "train2017", "train", seed),
+        len(oi_training),
+        replay,
+        directory,
+        seen,
+        hashes,
     )
-    if len(replay_samples) != replay:
-        raise ValueError(f"COCO train2017: requested {replay}, found {len(replay_samples)}")
+    selected.extend(retention)
     selected.extend(replay_samples)
     identities = {}
     for sample in selected:
@@ -525,7 +566,9 @@ def main() -> None:
     parser.add_argument("--oi-train", type=int, default=3000)
     parser.add_argument("--oi-val", type=int, default=350)
     parser.add_argument("--oi-test", type=int, default=350)
-    parser.add_argument("--replay", type=int, default=2200)
+    parser.add_argument(
+        "--replay", type=int, help=f"override the default {COCO_REPLAY_RATIO}:1 COCO-to-OI ratio"
+    )
     parser.add_argument("--coco-test", type=int, default=500)
     args = parser.parse_args()
     if sys.platform == "win32":

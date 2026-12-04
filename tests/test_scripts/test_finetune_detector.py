@@ -1,15 +1,18 @@
 import json
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
 
+from scripts import finetune_detector
 from scripts.build_kaggle_notebook import NOTEBOOK, notebook_text
 from scripts.detector_data import (
     BASE_WEIGHTS,
     OFFICIAL_OI_IMAGES,
+    PHONE,
     ROOT,
     Box,
     check_disjoint,
@@ -21,10 +24,15 @@ from scripts.finetune_detector import (
     BUNDLE_FILES,
     OI_OFFICIAL,
     OI_RESERVED,
+    Detections,
+    Metric,
+    Score,
+    Trial,
     comparison,
     match,
     oi_partition,
     pack,
+    select_retained_checkpoint,
     summarize,
     unpack,
 )
@@ -43,7 +51,10 @@ def test_holdout_checks_all_pairs_and_renamed_copies(tmp_path: Path) -> None:
         check_disjoint({"val": [val], "test": [test]})
 
 
-@pytest.mark.parametrize("pair", [("train", "val"), ("train", "test"), ("val", "test")])
+@pytest.mark.parametrize(
+    "pair",
+    [("train", "val"), ("train", "test"), ("val", "test"), ("train", "coco_val"), ("coco_val", "coco_test")],
+)
 @pytest.mark.parametrize("kind", ["image ID", "Flickr ID", "file hash"])
 def test_split_leakage_by_independent_identity(tmp_path: Path, pair: tuple[str, str], kind: str) -> None:
     left, right = tmp_path / "left.jpg", tmp_path / "right.jpg"
@@ -96,6 +107,55 @@ def test_per_class_metrics_use_one_match_and_include_low_confidence_in_ap() -> N
     assert summarize(rows[67], 0, 0.25).recall is None
 
 
+def test_default_training_recipe() -> None:
+    trial = Trial()
+    assert (trial.optimizer, trial.lr0, trial.warmup_bias_lr) == ("AdamW", 0.0005, 0.0)
+    assert (trial.epochs, trial.freeze) == (6, 10)
+
+
+def test_checkpoint_selection_filters_retention_before_ranking_phone_validation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base, failed, first, best = (tmp_path / f"{name}.pt" for name in ("base", "failed", "first", "best"))
+    retention = [tmp_path / "coco-val.jpg"]
+    validation = [tmp_path / "oi-val.jpg"]
+    calls: list[tuple[str, Path]] = []
+
+    def evaluate(weights: Path, images: list[Path], size: int, device: str) -> Score:
+        assert images == retention
+        calls.append(("retention", weights))
+        person = 0.78 if weights == failed else 0.79
+        return {
+            name: Metric(10, 10, 8, 0.8 if weights == base or name != "person" else person)
+            for name in ("person", "book", "laptop", "tv")
+        }
+
+    def predict(weights: Path, images: list[Path], size: int, device: str) -> tuple[Counter[int], Detections]:
+        assert images == validation
+        calls.append(("phone", weights))
+        return Counter({PHONE: 2}), {PHONE: [(0.9, True)] * (2 if weights == best else 1)}
+
+    monkeypatch.setattr(finetune_detector, "evaluate", evaluate)
+    monkeypatch.setattr(finetune_detector, "predict", predict)
+    result, evidence = select_retained_checkpoint(
+        base, [failed, first, best], retention, validation, 480, "0"
+    )
+    assert result == best
+    assert evidence["epochs"][failed.name]["retained"] is False
+    assert calls == [
+        ("retention", base),
+        ("retention", failed),
+        ("retention", first),
+        ("phone", first),
+        ("retention", best),
+        ("phone", best),
+    ]
+    rejected, _ = select_retained_checkpoint(base, [failed], retention, validation, 480, "0")
+    assert rejected is None
+    assert calls[-1] == ("retention", failed)
+
+
 def test_bundle_round_trip_and_unexpected_entries(tmp_path: Path) -> None:
     source = tmp_path / "source"
     weights = source / "weights"
@@ -125,7 +185,7 @@ def test_bundle_round_trip_and_unexpected_entries(tmp_path: Path) -> None:
 
 @pytest.mark.models
 @pytest.mark.timeout(300)
-def test_one_epoch_coco8_export_and_install(tmp_path: Path) -> None:
+def test_one_epoch_coco8_zip_and_export(tmp_path: Path) -> None:
     weights = ROOT / "models" / BASE_WEIGHTS
     bundle = tmp_path / "run.zip"
     command = [sys.executable, "-m", "scripts.finetune_detector"]
@@ -152,15 +212,12 @@ def test_one_epoch_coco8_export_and_install(tmp_path: Path) -> None:
         assert len(run["trials"][0]["epoch_seconds"]) == 1
         assert sum(name.startswith("images/val/") for name in archive.namelist()) == 2
         assert sum(name.startswith("images/test/") for name in archive.namelist()) == 2
-    output, models = tmp_path / "export", tmp_path / "models"
+    output = tmp_path / "export"
     subprocess.run(
         [
             *command,
             "--from-run",
             str(bundle),
-            "--install",
-            "--models-dir",
-            str(models),
             "--out",
             str(output),
         ],
@@ -168,6 +225,5 @@ def test_one_epoch_coco8_export_and_install(tmp_path: Path) -> None:
         cwd=ROOT,
     )
     assert "Fine-tuned OpenVINO INT8" in (output / "int8-comparison.md").read_text(encoding="utf-8")
-    assert (models / "yolov8s_phone.pt").exists()
-    assert list(models.glob("yolov8s_phone_160_int8_openvino_model/*.xml"))
-    assert list(models.glob("yolov8s_phone_160_int8_openvino_model/*.bin"))
+    assert list(output.glob("*_openvino_model/*.xml"))
+    assert list(output.glob("*_openvino_model/*.bin"))
