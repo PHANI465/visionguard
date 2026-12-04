@@ -172,8 +172,11 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
+      # The project's own script, equivalent to `npm test -- --run --coverage` but
+      # without relying on npm forwarding the flags: when they are dropped,
+      # coverage is silently skipped and vite.config.ts's thresholds go unchecked.
       - name: Tests
-        run: npm test -- --run --coverage
+        run: npm run coverage
 
       - name: Build
         run: npm run build

@@ -43,6 +43,7 @@ RULES_DIR = ROOT_DIR / "data" / "rules"
 
 # --------------------------------------------------------------------------- signals
 
+
 # Same mapping the rule editor gets from GET /api/v1/config/signals
 # (backend/api/routers/config.py: _signal_type).
 def _signal_type(annotation: object) -> str:
@@ -55,41 +56,72 @@ def _signal_type(annotation: object) -> str:
 
 
 SIGNAL_DOCS: dict[str, str] = {
-    "person_count": "People in frame: the largest of the YOLO person-box count, the face count and the pose count.",
+    "person_count": (
+        "People in frame: the largest of the YOLO person-box count, the face count and the pose count."
+    ),
     "pose_present": "True while `person_count` is above zero.",
     "face_present": "The face landmarker found a face this frame.",
     "face_count": "Faces the landmarker returned (capped by `FACE_MAX_FACES`).",
-    "head_yaw_deg": "Head rotation left/right, degrees, positive toward the image's right. Null without a face.",
+    "head_yaw_deg": (
+        "Head rotation left/right, degrees, positive toward the image's right. Null without a face."
+    ),
     "head_pitch_deg": "Head rotation up/down, degrees, positive looking up. Null without a face.",
     "head_roll_deg": "Head tilt, degrees, positive clockwise in the image. Null without a face.",
-    "gaze_region": "Gaze cell on a 3x3 grid, row-major, `4` = centre. Relative to the session's gaze baseline.",
-    "gaze_off_screen": "Gaze left the screen: an absolute yaw/pitch guard, or a large deviation from the baseline.",
+    "gaze_region": (
+        "Gaze cell on a 3x3 grid, row-major, `4` = centre. Relative to the session's gaze baseline."
+    ),
+    "gaze_off_screen": (
+        "Gaze left the screen: an absolute yaw/pitch guard, or a large deviation from the baseline."
+    ),
     "gaze_stability": "0..1 over the last 10 face frames, 1 = perfectly steady. Null without a face.",
     "eyes_closed": "Eye aspect ratio below 0.2, or the landmarker's own blink score above 0.5.",
     "ear": "Eye aspect ratio, mean of both eyes. Roughly 0.3 open, near 0 closed.",
-    "mar": "Mouth aspect ratio. Rises when the mouth opens; talking shows as variance, not a single high value.",
+    "mar": (
+        "Mouth aspect ratio. Rises when the mouth opens; talking shows as variance, not a single high value."
+    ),
     "mouth_open": "`mar` above 0.5.",
-    "posture": "`upright`, `slouching`, `turning` or `unknown`, from shoulder line, torso lean and nose height.",
+    "posture": (
+        "`upright`, `slouching`, `turning` or `unknown`, from shoulder line, torso lean and nose height."
+    ),
     "hand_near_face": "A wrist or index finger is within 0.8 shoulder widths of the nose.",
-    "hand_near_ear": "A wrist is within 0.6 shoulder widths of an ear and above the shoulder (the phone-call pose).",
+    "hand_near_ear": (
+        "A wrist is within 0.6 shoulder widths of an ear and above the shoulder (the phone-call pose)."
+    ),
     "reaching": "An arm is nearly straight and the wrist is well outside the shoulder span.",
-    "phone_visible": "A phone was detected, or CLIP recognised one in the subject's near field. Held 1 s after a confirmed sighting.",
+    "phone_visible": (
+        "A phone was detected, or CLIP recognised one in the subject's near field. Held 1 s after a "
+        "confirmed sighting."
+    ),
     "phone_near_hand": "A phone box overlaps a wrist, index or thumb landmark (box padded by 25 %).",
     "phone_near_face": "A phone box is within one face height of the face box.",
     "book_visible": "A book or open page was detected or recognised. Same 1 s evidence hold as the phone.",
-    "cheat_sheet_visible": "Reserved for a custom class: no COCO class matches, so it stays false until a fine-tuned detector ships.",
-    "second_screen_visible": "A monitor, TV or laptop wider than 20 % of the frame, i.e. near the desk rather than far behind the subject.",
+    "cheat_sheet_visible": (
+        "Reserved for a custom class: no COCO class matches, so it stays false until a fine-tuned detector "
+        "ships."
+    ),
+    "second_screen_visible": (
+        "A monitor, TV or laptop wider than 20 % of the frame, i.e. near the desk rather than far behind the "
+        "subject."
+    ),
     "earbuds_visible": "Reserved for a custom class, like `cheat_sheet_visible`.",
     "unauthorized_device_visible": "Reserved for a custom class, like `cheat_sheet_visible`.",
 }
 
 ACTIVITY_DOCS: dict[str, str] = {
-    "focused_work": "Nothing else applies: the subject is present and facing the screen. This is the fallback label.",
+    "focused_work": (
+        "Nothing else applies: the subject is present and facing the screen. This is the fallback label."
+    ),
     "reading": "A book or page is visible, or the head is steadily down with both hands near the same page.",
     "writing": "Wrists at desk level, or writing-range wrist motion with the head down.",
     "talking": "Mouth aspect ratio varies around a raised mean across the evidence window.",
-    "phone_use": "A phone linked to a hand or the face, a hand held at the ear, or a phone visible on most of the window.",
-    "looking_away": "Head yaw or pitch past the away thresholds, a profile view, or gaze off-screen while not reading or writing.",
+    "phone_use": (
+        "A phone linked to a hand or the face, a hand held at the ear, or a phone visible on most of the "
+        "window."
+    ),
+    "looking_away": (
+        "Head yaw or pitch past the away thresholds, a profile view, or gaze off-screen while not reading or "
+        "writing."
+    ),
     "reaching": "An arm extended well outside the shoulder span.",
     "idle": "Eyes closed, or almost no body motion while slouching with unsteady gaze.",
     "absent": "No person at all: no YOLO person box, no face and no pose. Derived, never learned.",
@@ -125,11 +157,24 @@ def _activity_labels_table() -> str:
 # --------------------------------------------------------------------------- rule profiles
 
 PROFILE_INTENT: dict[str, str] = {
-    "exam_strict": "Proctoring. Everything that looks like outside help is an alert, and phones are the highest severity.",
-    "workspace_balanced": "Voluntary workplace monitoring. Long distractions only, so a glance at a phone is not an incident.",
-    "self_track": "Personal focus tracking. `alerts_enabled` is false: flags are logged for the timeline, but nothing is raised.",
-    "security_strict": "Unattended-area watch. People and devices matter, gaze does not, and there is no baseline to calibrate.",
-    "call_center": "Agent monitoring. Talking is the job, so only absence, bystanders and long idleness are flagged.",
+    "exam_strict": (
+        "Proctoring. Everything that looks like outside help is an alert, and phones are the highest "
+        "severity."
+    ),
+    "workspace_balanced": (
+        "Voluntary workplace monitoring. Long distractions only, so a glance at a phone is not an incident."
+    ),
+    "self_track": (
+        "Personal focus tracking. `alerts_enabled` is false: flags are logged for the timeline, but nothing "
+        "is raised."
+    ),
+    "security_strict": (
+        "Unattended-area watch. People and devices matter, gaze does not, and there is no baseline to "
+        "calibrate."
+    ),
+    "call_center": (
+        "Agent monitoring. Talking is the job, so only absence, bystanders and long idleness are flagged."
+    ),
 }
 
 
@@ -243,25 +288,61 @@ SECTION_TITLES: dict[str, str] = {
 SETTING_DOCS: dict[str, str] = {
     "env": "Deployment mode. Reported in the startup log; the Docker image sets `prod`.",
     "log_level": "Minimum structlog level: `DEBUG`, `INFO`, `WARNING`, `ERROR`.",
-    "log_json": "Emit one JSON object per log line instead of the coloured console renderer. The image sets this.",
-    "cors_origins": "Browser origins allowed to call the API. Behind nginx the dashboard is same-origin and this is unused; it matters when the frontend is hosted separately. Must be valid JSON.",
-    "public_base_url": "The URL users reach VisionGuard on. The API builds each session's `websocket_url` and `ingest_url` from it, so behind nginx this must be the nginx URL (`http://localhost:8080`), not the API port.",
+    "log_json": (
+        "Emit one JSON object per log line instead of the coloured console renderer. The image sets this."
+    ),
+    "cors_origins": (
+        "Browser origins allowed to call the API. Behind nginx the dashboard is same-origin and this is "
+        "unused; it matters when the frontend is hosted separately. Must be valid JSON."
+    ),
+    "public_base_url": (
+        "The URL users reach VisionGuard on. The API builds each session's `websocket_url` and `ingest_url` "
+        "from it, so behind nginx this must be the nginx URL (`http://localhost:8080`), not the API port."
+    ),
     "database_url": "Postgres DSN. Must use the `postgresql+asyncpg://` driver.",
     "redis_url": "Redis URL. Used for WebSocket fan-out, the rate-limit counters and the Celery broker.",
-    "jwt_secret": "Signing key for access and refresh tokens. Rotating it invalidates every issued token. At least 32 random characters.",
+    "jwt_secret": (
+        "Signing key for access and refresh tokens. Rotating it invalidates every issued token. At least 32 "
+        "random characters."
+    ),
     "jwt_algorithm": "JWT signature algorithm.",
-    "access_token_expire_minutes": "Access-token lifetime. The dashboard refreshes transparently when one expires.",
-    "refresh_token_expire_days": "Refresh-token lifetime. Refresh tokens rotate on use, and reusing a rotated one revokes the whole family.",
-    "allow_public_registration": "Allow `POST /auth/register` for anyone (new users get the `viewer` role). The first user is always allowed, and becomes admin.",
-    "rate_limit_per_minute": "Requests per minute per client IP. Auth endpoints have a stricter built-in limit. Needs `--proxy-headers` behind a reverse proxy, or every request looks like it comes from the proxy.",
+    "access_token_expire_minutes": (
+        "Access-token lifetime. The dashboard refreshes transparently when one expires."
+    ),
+    "refresh_token_expire_days": (
+        "Refresh-token lifetime. Refresh tokens rotate on use, and reusing a rotated one revokes the whole "
+        "family."
+    ),
+    "allow_public_registration": (
+        "Allow `POST /auth/register` for anyone (new users get the `viewer` role). The first user is always "
+        "allowed, and becomes admin."
+    ),
+    "rate_limit_per_minute": (
+        "Requests per minute per client IP. Auth endpoints have a stricter built-in limit. Needs "
+        "`--proxy-headers` behind a reverse proxy, or every request looks like it comes from the proxy."
+    ),
     "data_dir": "Base directory the snapshot, upload and rules paths default under.",
     "models_dir": "Model weights: the MediaPipe `.task` files, the exported YOLO IR and `clip/`.",
-    "snapshot_dir": "Saved anomaly snapshots, one directory per session. Deleted with the session and by the retention purge.",
+    "snapshot_dir": (
+        "Saved anomaly snapshots, one directory per session. Deleted with the session and by the retention "
+        "purge."
+    ),
     "upload_dir": "Uploaded videos, named by upload id.",
-    "rules_dir": "Built-in rule-profile JSON. Read at startup to seed the database and by `POST /config/profiles/{name}/reset`.",
-    "max_upload_mb": "Largest accepted upload. Enforced while streaming to disk, so an oversized file never lands. Keep nginx's `client_max_body_size` at least as large.",
-    "target_fps": "Default frame rate for new sessions (`POST /sessions` can override it) and the nominal rate the anomaly EMA is calibrated against.",
-    "max_concurrent_sessions": "Pipelines one API process will run at once. Session creation returns 409 `capacity` beyond it.",
+    "rules_dir": (
+        "Built-in rule-profile JSON. Read at startup to seed the database and by `POST "
+        "/config/profiles/{name}/reset`."
+    ),
+    "max_upload_mb": (
+        "Largest accepted upload. Enforced while streaming to disk, so an oversized file never lands. Keep "
+        "nginx's `client_max_body_size` at least as large."
+    ),
+    "target_fps": (
+        "Default frame rate for new sessions (`POST /sessions` can override it) and the nominal rate the "
+        "anomaly EMA is calibrated against."
+    ),
+    "max_concurrent_sessions": (
+        "Pipelines one API process will run at once. Session creation returns 409 `capacity` beyond it."
+    ),
     "frame_max_side": "Frames are downscaled so their longest side is at most this before inference.",
     "pose_model": "MediaPipe pose landmarker variant: `lite`, `full` or `heavy`.",
     "pose_max_persons": "Pose skeletons per frame.",
@@ -269,23 +350,55 @@ SETTING_DOCS: dict[str, str] = {
     "object_model": "Base name under `models_dir`. The default is the INT8 OpenVINO IR exported at 480 px.",
     "object_backend": "`auto` prefers OpenVINO, then ONNX, then PyTorch. Pin it to force one runtime.",
     "object_confidence": "Minimum detection confidence for a class to count as visible.",
-    "object_imgsz": "Inference size. Must match the size the IR was exported at, or OpenVINO loads a mismatched graph.",
+    "object_imgsz": (
+        "Inference size. Must match the size the IR was exported at, or OpenVINO loads a mismatched graph."
+    ),
     "activity_window_frames": "Frames in the classifier window (30 at 5 FPS = 6 s).",
     "activity_stride_frames": "Frames between classifications (5 at 5 FPS = 1 Hz).",
-    "activity_confidence_threshold": "Confidence the trained model must reach before it overrides the heuristic, and below which the previous label is held.",
-    "activity_model_path": "Explicit GRU checkpoint. Unset means `models_dir/activity_gru_loco.pt` if present, otherwise the heuristic alone.",
-    "anomaly_threshold_low": "Reference value only: the scorer reads the active profile's `thresholds`. Edit the profile to change severity bands.",
+    "activity_confidence_threshold": (
+        "Confidence the trained model must reach before it overrides the heuristic, and below which the "
+        "previous label is held."
+    ),
+    "activity_model_path": (
+        "Explicit GRU checkpoint. Unset means `models_dir/activity_gru_loco.pt` if present, otherwise the "
+        "heuristic alone."
+    ),
+    "anomaly_threshold_low": (
+        "Reference value only: the scorer reads the active profile's `thresholds`. Edit the profile to "
+        "change severity bands."
+    ),
     "anomaly_threshold_medium": "Reference value only, like `ANOMALY_THRESHOLD_LOW`.",
     "anomaly_threshold_high": "Reference value only, like `ANOMALY_THRESHOLD_LOW`.",
-    "baseline_window_seconds": "Window the gaze estimator calibrates its neutral head pose over. The anomaly baseline uses the profile's `baseline_window_s`.",
-    "source_reconnect_max_attempts": "Reconnect attempts for a live source (webcam, RTSP) before the session fails.",
-    "event_queue_max_depth": "Soft limit on the event bus queue. Past it, overlay messages are dropped; activity, anomaly, status and session events never are.",
-    "save_flagged_frames": "Store a JPEG snapshot with each anomaly event. Off by default: no raw frames are kept.",
-    "blur_faces_in_snapshots": "Blur every detected face in stored snapshots. A snapshot is skipped rather than saved unblurred if a face has no box.",
-    "retention_days": "Default retention. The live value lives in `app_settings` (`PUT /config/retention`); the nightly purge deletes sessions older than it.",
+    "baseline_window_seconds": (
+        "Window the gaze estimator calibrates its neutral head pose over. The anomaly baseline uses the "
+        "profile's `baseline_window_s`."
+    ),
+    "source_reconnect_max_attempts": (
+        "Reconnect attempts for a live source (webcam, RTSP) before the session fails."
+    ),
+    "event_queue_max_depth": (
+        "Soft limit on the event bus queue. Past it, overlay messages are dropped; activity, anomaly, status "
+        "and session events never are."
+    ),
+    "save_flagged_frames": (
+        "Store a JPEG snapshot with each anomaly event. Off by default: no raw frames are kept."
+    ),
+    "blur_faces_in_snapshots": (
+        "Blur every detected face in stored snapshots. A snapshot is skipped rather than saved unblurred if "
+        "a face has no box."
+    ),
+    "retention_days": (
+        "Default retention. The live value lives in `app_settings` (`PUT /config/retention`); the nightly "
+        "purge deletes sessions older than it."
+    ),
     "webhook_timeout_seconds": "Per-attempt HTTP timeout for a webhook delivery.",
-    "webhook_max_retries": "Retries after the first attempt, with exponential backoff, on 5xx and network errors.",
-    "webhook_allow_private_targets": "Disable the SSRF guard so webhooks may point at private, loopback or link-local addresses. Only for an isolated network.",
+    "webhook_max_retries": (
+        "Retries after the first attempt, with exponential backoff, on 5xx and network errors."
+    ),
+    "webhook_allow_private_targets": (
+        "Disable the SSRF guard so webhooks may point at private, loopback or link-local addresses. Only for "
+        "an isolated network."
+    ),
 }
 
 
@@ -325,8 +438,7 @@ def _settings_table() -> str:
                 log.warning("docs/hooks.py: Settings.%s has no entry in SETTING_DOCS", name)
                 description = ""
             rows.append(
-                f"| `{name.upper()}` | {_type_name(field.annotation)} "
-                f"| {_default(field)} | {description} |"
+                f"| `{name.upper()}` | {_type_name(field.annotation)} | {_default(field)} | {description} |"
             )
         blocks.append("\n".join(rows))
     return "\n\n".join(blocks)
@@ -339,14 +451,15 @@ def _feature_schema() -> str:
     pose_slots = POSE_NUM_LANDMARKS * 3
     return "\n".join(
         [
-            f"| Block | Floats | Contents |",
+            "| Block | Floats | Contents |",
             "|---|---:|---|",
             f"| Pose | {pose_slots} | The {POSE_NUM_LANDMARKS} MediaPipe landmarks as `x, y, z`, "
             "centred on the shoulder midpoint and divided by shoulder width. All zero with no pose. |",
             "| Presence | 1 | `pose_present`. |",
             "| Face and gaze | 8 | `head_yaw`, `head_pitch`, `head_roll` (degrees / 90, clipped to ±1), "
             "`iris_dx`, `iris_dy`, `face_present`, `ear`, `mar`. Missing values are zero. |",
-            "| Objects | 6 | Per-class best confidence for phone, book, cheat sheet, second screen and earbuds, "
+            "| Objects | 6 | Per-class best confidence for phone, book, cheat sheet, "
+            "second screen and earbuds, "
             "plus `extra_persons` = min(people - 1, 3) / 3. |",
             f"| **Total** | **{FEATURE_DIM}** | Schema version {FEATURE_SCHEMA_VERSION}. "
             f"The anomaly baseline uses a {len(BASELINE_SLOTS)}-dimensional subset of it. |",
