@@ -1,0 +1,54 @@
+import type { WsMessage } from "../types/api";
+
+const LABELS = ["focused_work", "focused_work", "reading", "writing", "looking_away", "phone_use", "idle"] as const;
+
+/** Synthetic moving skeleton + rotating activity, 1 tick = 200 ms (5 Hz). */
+export function liveMessage(sessionId: string, tick: number): WsMessage[] {
+  const t = new Date().toISOString();
+  const sway = Math.sin(tick / 6) * 0.04;
+  const reach = Math.max(0, Math.sin(tick / 23)) * 0.15;
+  const keypoints: [number, number, number][] = Array.from({ length: 33 }, (_, i) => {
+    const col = [0.42, 0.5, 0.58][i % 3]! + sway;
+    const row = 0.12 + (Math.floor(i / 3) % 11) * 0.07;
+    return [Number((col + (i === 15 ? reach : 0)).toFixed(3)), Number(row.toFixed(3)), 0.99];
+  });
+  // Anchor a plausible body: nose, shoulders, hips
+  keypoints[0] = [0.5 + sway, 0.18, 0.99];
+  keypoints[11] = [0.42 + sway, 0.3, 0.99];
+  keypoints[12] = [0.58 + sway, 0.3, 0.99];
+  keypoints[23] = [0.44 + sway, 0.55, 0.99];
+  keypoints[24] = [0.56 + sway, 0.55, 0.99];
+  const label = LABELS[Math.floor(tick / 25) % LABELS.length]!;
+  const anomalyTick = tick % 90 === 45;
+  const severity = anomalyTick ? 0.85 : label === "phone_use" ? 0.65 : 0.12;
+  const msgs: WsMessage[] = [
+    {
+      type: "overlay", session_id: sessionId, timestamp: t, sequence: tick, width: 960, height: 540,
+      persons: [{ track_id: 1, keypoints, bbox: [0.3, 0.1, 0.7, 0.95] }],
+      face: { bbox: [0.44, 0.12, 0.56, 0.3], yaw: Math.sin(tick / 8) * 18, pitch: Math.cos(tick / 9) * 6, roll: 1, gaze_region: 4, off_screen: false, eyes_closed: false },
+      objects: label === "phone_use" ? [{ label: "phone", confidence: 0.82, bbox: [0.6, 0.5, 0.7, 0.65], track_id: 3 }] : [],
+      severity, level: severity >= 0.8 ? "high" : severity >= 0.6 ? "medium" : severity >= 0.3 ? "low" : "none",
+    },
+    {
+      type: "status", session_id: sessionId, timestamp: t,
+      state: tick < 15 ? "calibrating" : "running", fps: 4.9, latency_ms_p50: 61, latency_ms_p95: 118,
+      baseline_progress: Math.min(1, tick / 15), frames_processed: tick * 5, frames_dropped: 0, message: null,
+    },
+  ];
+  if (tick % 5 === 0) {
+    msgs.push({
+      type: "activity", session_id: sessionId, timestamp: t, label, confidence: 0.91, changed: tick % 25 === 0,
+      probabilities: { [label]: 0.91 }, model: "heuristic-v1", frame_number: tick * 5,
+    });
+  }
+  if (anomalyTick) {
+    msgs.push({
+      type: "anomaly", session_id: sessionId, timestamp: t,
+      event_id: `00000000-0000-4000-a000-${String(tick).padStart(12, "0")}`,
+      severity: 0.85, level: "high", flags: ["phone_detected"], new_flags: ["phone_detected"],
+      rule_score: 0.8, deviation_score: 0.2, activity_label: "phone_use", frame_number: tick * 5,
+      snapshot_url: null,
+    });
+  }
+  return msgs;
+}
