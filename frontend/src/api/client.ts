@@ -55,11 +55,47 @@ export function createClient(): AxiosInstance {
 
 export const api = createClient();
 
+/** Machine code from the `{detail, code}` error envelope, if present. */
+export function errorCode(err: unknown): string | null {
+  if (!axios.isAxiosError(err)) return null;
+  const d = err.response?.data as { code?: unknown } | undefined;
+  return typeof d?.code === "string" ? d.code : null;
+}
+
+/** Seconds from a `Retry-After` header on a 429, if the server sent one. */
+export function retryAfterSeconds(err: unknown): number | null {
+  if (!axios.isAxiosError(err)) return null;
+  const raw = err.response?.headers?.["retry-after"];
+  const n = typeof raw === "string" ? Number(raw) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
 export function errorMessage(err: unknown, fallback = "Request failed"): string {
   if (axios.isAxiosError(err)) {
-    const d = err.response?.data as { detail?: unknown } | undefined;
-    if (typeof d?.detail === "string") return d.detail;
+    const d = err.response?.data as { detail?: unknown; code?: unknown } | undefined;
+    const detail = typeof d?.detail === "string" ? d.detail : null;
     if (Array.isArray(d?.detail)) return "Validation failed — check the form fields.";
+    // Branch on the machine code (02-CONTRACTS error envelope).
+    switch (d?.code) {
+      case "capacity":
+        return `${detail ?? "Maximum number of concurrent sessions reached"} Wait for another session to finish, then retry.`;
+      case "source_error":
+        return detail ?? "The video source could not be started. Check the source and try again.";
+      case "unknown_profile":
+        return `${detail ?? "Unknown rules profile"} Pick a different rules profile.`;
+      case "rate_limited": {
+        const wait = retryAfterSeconds(err);
+        return wait !== null
+          ? `Too many requests — retry after ${wait} seconds.`
+          : (detail ?? "Too many requests — wait a moment and retry.");
+      }
+      default:
+        break;
+    }
+    if (err.response?.status === 413) {
+      return "File is too large — the server upload limit was reached. Choose a smaller video.";
+    }
+    if (detail) return detail;
     return err.message || fallback;
   }
   return err instanceof Error ? err.message : fallback;

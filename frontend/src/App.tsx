@@ -81,7 +81,7 @@ function Shell() {
         {toasts.map((t) => (
           <div key={t.id} role="status" className="card flex items-center gap-3 p-3 shadow-lg">
             <span>{t.message}</span>
-            <button type="button" className="btn-secondary" onClick={() => dismissToast(t.id)} aria-label="Dismiss notification">
+            <button type="button" className="btn-secondary" onClick={() => dismissToast(t.id)} aria-label="Close notification">
               Close
             </button>
           </div>

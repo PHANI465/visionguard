@@ -2,6 +2,25 @@ import type { ReactNode } from "react";
 import { SEVERITY_COLORS, type SeverityLevel } from "../types/api";
 import { labelText } from "../utils/format";
 
+/**
+ * Chart visuals duplicated by an adjacent data table. aria-hidden alone is
+ * not enough (Recharts SVGs are focusable), so the wrapper is also made
+ * inert — React 18 types lack `inert`, hence the ref.
+ */
+export function HiddenVisual({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={className}
+      ref={(el) => {
+        if (el) el.setAttribute("inert", "");
+        else return;
+      }}
+    >
+      {children}
+    </div>
+  );
+}
 export function Loading({ label = "Loading…" }: { label?: string }) {
   return (
     <div role="status" aria-label={label} className="space-y-3 p-4">
@@ -32,10 +51,13 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   );
 }
 export function Badge({ level, children }: { level: SeverityLevel; children: ReactNode }) {
+  // Contract severity backgrounds: black text meets 4.5:1 on green/yellow/orange,
+  // but on the high-severity red only white does (axe color-contrast, WCAG 2.2 AA).
+  const textColor = level === "high" ? "#ffffff" : "#000000";
   return (
     <span
-      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold text-black"
-      style={{ backgroundColor: SEVERITY_COLORS[level] }}
+      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold"
+      style={{ backgroundColor: SEVERITY_COLORS[level], color: textColor }}
     >
       <span aria-hidden="true">●</span>
       {children}

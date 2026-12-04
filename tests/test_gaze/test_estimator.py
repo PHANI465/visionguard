@@ -51,12 +51,12 @@ def test_geometry() -> None:
 
 def test_baseline() -> None:
     estimator = GazeEstimator(Settings(baseline_window_seconds=2))
-    for ts, angle in ((0, 20), (1, 22)):
+    for ts, angle in ((0, 7), (0.2, 8), (0.4, 8), (0.6, 8), (0.8, 7)):
         result = estimator.update(faces(ts, angle), 0)
         assert result.gaze_region == 4
     assert not estimator.update(Faces(2, 100, 100, []), 1).face_detected
     assert estimator.update(faces(100, 60), 2).off_screen
-    result = estimator.update(faces(101, 40), 3)
+    result = estimator.update(faces(101, 25), 3)
     assert result.gaze_region == 5
     assert not result.off_screen
     assert result.stability is not None
@@ -67,7 +67,7 @@ def test_baseline() -> None:
     assert result.gaze_region == 0
     assert result.off_screen
     assert result.eyes_closed
-    result = estimator.update(faces(103, 22, -30), 5)
+    result = estimator.update(faces(103, 8, -30), 5)
     assert result.gaze_region == 7
     assert result.off_screen
 
@@ -91,3 +91,15 @@ def test_primary_face_and_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
     assert primary_face(sample.faces, None) is sample.faces[0]
     backend.close()
     task.close.assert_called_once()
+
+
+def test_turned_start_cannot_calibrate_as_center() -> None:
+    estimator = GazeEstimator(Settings())
+    for i in range(20):
+        assert estimator.update(faces(i, 55), i).off_screen
+    assert not estimator.update(faces(21, 0), 21).off_screen
+    head = np.zeros((33, 4), dtype=np.float32)
+    head[[0, 7, 8]] = [[0.78, 0.4, 0, 1], [0.4, 0.4, 0, 1], [0.6, 0.4, 0, 1]]
+    profile = estimator.update(Faces(22, 640, 480, []), 22, PersonPose(head, None, 1))
+    assert profile.off_screen
+    assert not profile.face_detected

@@ -76,7 +76,8 @@ def test_pose_and_face_failure_isolation(monkeypatch: pytest.MonkeyPatch) -> Non
     try:
         result = p.process(make_frame())
         assert not result.signals.face_present
-        assert not result.signals.pose_present
+        assert result.signals.pose_present
+        assert not result.pose.persons
         assert result.signals.person_count == 1
         assert result.sequence == 0
     finally:

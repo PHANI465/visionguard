@@ -1,9 +1,12 @@
 """Measure the configured CPU pipeline with live or file frames."""
 
 import argparse
+import subprocess
+import sys
 from collections import defaultdict
 from contextlib import closing
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from time import perf_counter
 from zoneinfo import ZoneInfo
@@ -11,11 +14,11 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import psutil
 
-from backend.capture.sources import open_source
+from backend.capture.sources import FileSource, open_source
 from backend.config import ROOT_DIR, Settings
 from backend.core.protocols import SourceError
-from backend.core.types import SourceType
-from backend.objects.detector import model_path
+from backend.core.types import Frame, ObjectClass, SourceType
+from backend.objects.detector import YoloObjectDetector, model_path
 from backend.perception.perceptor import DefaultPerceptor
 
 
@@ -69,13 +72,115 @@ def measure(source_id: str, duration: float, fps: float, settings: Settings) -> 
     return "\n\n".join(rows)
 
 
+def detector_matrix(settings: Settings, sample_fps: float, out: Path, candidate: str | None = None) -> None:
+    """Uniformly sample all eight clips once, then replay identical RGB inputs for each static IR."""
+    from download_models import CANDIDATES
+    from evaluate_pipeline import load_labels, truth_at
+
+    directory = ROOT_DIR / "data/sample_videos"
+    if candidate is None:
+        reports: list[str] = []
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory(dir=settings.models_dir) as temp:
+            for model in CANDIDATES:
+                for size in (480, 640):
+                    for precision in ("fp16", "int8"):
+                        stem = f"{model}_{size}_{precision}"
+                        part = Path(temp) / (stem + ".md")
+                        subprocess.run(
+                            [
+                                sys.executable,
+                                __file__,
+                                "--detector-matrix",
+                                str(part),
+                                "--matrix-fps",
+                                str(sample_fps),
+                                "--matrix-candidate",
+                                stem,
+                            ],
+                            check=True,
+                        )
+                        lines = part.read_text(encoding="utf-8").splitlines()
+                        if not reports:
+                            reports.extend(lines[:-1])
+                        reports.append(lines[-1])
+                        out.parent.mkdir(parents=True, exist_ok=True)
+                        out.write_text("\n".join(reports) + "\n", encoding="utf-8")
+        return
+    batches: list[list[tuple[Frame, list[str]]]] = []
+    for name, segments in sorted(load_labels(directory / "labels.csv").items()):
+        with closing(FileSource(str(directory / name), sample_fps, settings)) as source:
+            source.open()
+            t0 = float(source._opened_ts)
+            batches.append([(f, truth_at(segments, f.timestamp - t0)) for f in iter(source.read, None)])
+    lines = [
+        "# CPU detector comparison",
+        "",
+        f"All labeled clips, uniformly sampled at {sample_fps:g} FPS. "
+        "Raw YOLO class recall precedes any secondary recognition. Latency includes all concurrent branches. "
+        "One initialization frame per clip is excluded from latency only.",
+        "",
+        "| Model | Input | Precision | Phone recall | Book recall | Total p95 ms | Object p95 ms |",
+        "|---|---:|---|---:|---:|---:|---:|",
+    ]
+    for model in CANDIDATES:
+        for size in (480, 640):
+            for precision in ("fp16", "int8"):
+                stem = f"{model}_{size}_{precision}"
+                if stem != candidate:
+                    continue
+                config = settings.model_copy(
+                    update={"object_model": stem, "object_imgsz": size, "object_backend": "openvino"}
+                )
+                model_path(config)
+                phone: list[bool] = []
+                book: list[bool] = []
+                total: list[float] = []
+                objects: list[float] = []
+                for batch in batches:
+                    with closing(
+                        DefaultPerceptor(
+                            config,
+                            object_factory=partial(YoloObjectDetector, config, regional=False),
+                        )
+                    ) as perceptor:
+                        for frame, truth in batch:
+                            fused = perceptor.process(frame)
+                            if any(perceptor.failures.values()):
+                                raise RuntimeError(f"{stem}: {perceptor.failures}")
+                            labels = {d.label for d in fused.objects.detections}
+                            if "phone_use" in truth:
+                                phone.append(ObjectClass.PHONE in labels)
+                            if "reading" in truth:
+                                book.append(ObjectClass.BOOK in labels)
+                            if frame.sequence:
+                                total.append(fused.latency_ms["total"])
+                                objects.append(fused.latency_ms["objects"])
+                row = (
+                    f"| {model} | {size} | {precision} | {sum(phone)}/{len(phone)} | "
+                    f"{sum(book)}/{len(book)} | "
+                    f"{np.percentile(total, 95):.2f} | {np.percentile(objects, 95):.2f} |"
+                )
+                lines.append(row)
+                print(row, flush=True)
+                out.parent.mkdir(exist_ok=True, parents=True)
+                out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", default="0")
     parser.add_argument("--duration", type=float, default=60)
     parser.add_argument("--fps", type=float, default=5)
     parser.add_argument("--compare-backends", action="store_true")
+    parser.add_argument("--detector-matrix", type=Path, metavar="REPORT")
+    parser.add_argument("--matrix-fps", type=float, default=0.5)
+    parser.add_argument("--matrix-candidate", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.detector_matrix:
+        detector_matrix(Settings(), args.matrix_fps, args.detector_matrix, args.matrix_candidate)
+        return
     if args.duration <= 0 or args.fps <= 0:
         parser.error("duration and fps must be positive")
     settings = Settings()

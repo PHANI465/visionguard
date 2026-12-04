@@ -70,11 +70,15 @@ class _Branch(Generic[U]):
 
 
 class DefaultPerceptor:
-    def __init__(self, settings: Settings) -> None:
+    def __init__(
+        self, settings: Settings, *, object_factory: Callable[[], Detector[ObjectsResult]] | None = None
+    ) -> None:
         self._pool = ThreadPoolExecutor(3, thread_name_prefix="perception")
         self._pose = _Branch[list[PersonPose]]("pose", lambda: MediaPipePoseBackend(settings))
         self._face = _Branch[Faces]("face", lambda: MediaPipeFaceBackend(settings))
-        self._objects = _Branch[ObjectsResult]("objects", lambda: YoloObjectDetector(settings))
+        self._objects = _Branch[ObjectsResult](
+            "objects", object_factory or (lambda: YoloObjectDetector(settings))
+        )
         self._gaze = GazeEstimator(settings)
         self._confidence = settings.object_confidence
 

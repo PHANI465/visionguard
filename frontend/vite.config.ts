@@ -4,8 +4,20 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  server: { port: 5173 },
+  server: {
+    port: 5173,
+    // Dev proxy to the real backend (wave 2). WS proxying covers both the
+    // session event socket and the browser-camera ingest socket.
+    proxy: {
+      "/api": "http://localhost:8000",
+      "/ws": { target: "http://localhost:8000", ws: true },
+      "/healthz": "http://localhost:8000",
+      "/readyz": "http://localhost:8000",
+    },
+  },
   test: {
+    // Playwright specs live in e2e/ and run via `npm run e2e`, not Vitest.
+    exclude: ["**/node_modules/**", "**/dist/**", "**/e2e/**"],
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],

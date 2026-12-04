@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useNavigate } from "react-router-dom";
 import { errorMessage } from "../api/client";
-import { authApi } from "../api/endpoints";
+import { authApi, useAuthConfig } from "../api/endpoints";
 import { useAuthStore } from "../store/auth";
 import { useUiStore } from "../store/ui";
 import { loginSchema, registerSchema } from "../types/api";
@@ -12,6 +12,8 @@ export default function Login() {
   const setTokens = useAuthStore((s) => s.setTokens);
   const setUser = useAuthStore((s) => s.setUser);
   const toast = useUiStore((s) => s.toast);
+  const authConfig = useAuthConfig();
+  const needsAdmin = authConfig.data?.needs_admin ?? false;
   const [mode, setMode] = useState<"login" | "register">("login");
   const [serverError, setServerError] = useState<string | null>(null);
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<{
@@ -77,12 +79,21 @@ export default function Login() {
             {isSubmitting ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}
           </button>
         </form>
-        <button type="button" className="btn-secondary mt-4 w-full" onClick={() => setMode(mode === "login" ? "register" : "login")}>
-          {mode === "login" ? "First run? Create admin account" : "Back to sign in"}
-        </button>
-        <p className="mt-4 text-sm text-slate-600 dark:text-slate-300">
-          Demo (mocks): <code>admin</code> / <code>admin-password-123</code>
-        </p>
+        {needsAdmin && mode === "login" && (
+          <button type="button" className="btn-secondary mt-4 w-full" onClick={() => setMode("register")}>
+            First run? Create admin account
+          </button>
+        )}
+        {mode === "register" && (
+          <button type="button" className="btn-secondary mt-4 w-full" onClick={() => setMode("login")}>
+            Back to sign in
+          </button>
+        )}
+        {import.meta.env.VITE_USE_MOCKS === "true" && (
+          <p className="mt-4 text-sm text-slate-600 dark:text-slate-300">
+            Demo (mocks): <code>admin</code> / <code>admin-password-123</code>
+          </p>
+        )}
       </div>
     </main>
   );

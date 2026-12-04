@@ -146,7 +146,8 @@ def test_health_and_readiness(make_harness: Callable[..., Harness]) -> None:
     assert degraded.json()["models"] == {"pose": "missing", "face": "missing", "objects": "missing"}
     models = h.settings.models_dir
     models.mkdir(parents=True, exist_ok=True)
-    for name in ("pose_landmarker_full.task", "face_landmarker.task", "yolov8n.onnx"):
+    objects = f"{h.settings.object_model}.onnx"
+    for name in (f"pose_landmarker_{h.settings.pose_model}.task", "face_landmarker.task", objects):
         (models / name).write_bytes(b"x")
     ready = h.client.get("/readyz")
     assert (ready.status_code, ready.json()["status"]) == (200, "ok")

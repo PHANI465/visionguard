@@ -26,6 +26,25 @@ class VideoClock:
         return self._last
 
 
+def distinct_poses(persons: list[PersonPose], frame: Frame) -> list[PersonPose]:
+    """Suppress duplicate skeletons at the same nose, using the smaller visible head's ear span."""
+    kept: list[PersonPose] = []
+    heads: list[tuple[float, float, float]] = []
+    for person in sorted(persons, key=primary_score, reverse=True):
+        head = person.keypoints[[0, 7, 8]]
+        if np.min(head[:, 3]) >= THRESHOLDS.visibility:
+            nose, left, right = head[:, :2] * (frame.width, frame.height)
+            span = float(np.linalg.norm(left - right))
+            if any(
+                np.hypot(nose[0] - x, nose[1] - y) < THRESHOLDS.duplicate_head_widths * min(span, width)
+                for x, y, width in heads
+            ):
+                continue
+            heads.append((nose[0], nose[1], span))
+        kept.append(person)
+    return kept
+
+
 class MediaPipePoseBackend:
     def __init__(self, settings: Settings) -> None:
         path = settings.models_dir / f"pose_landmarker_{settings.pose_model}.task"
@@ -53,7 +72,7 @@ class MediaPipePoseBackend:
                 pad = (high - low) * THRESHOLDS.bbox_padding
                 bbox = BBox(*np.clip([*(low - pad), *(high + pad)], 0, 1).tolist())
             persons.append(PersonPose(points, bbox, float(points[:, 3].mean())))
-        return sorted(persons, key=primary_score, reverse=True)
+        return distinct_poses(persons, frame)
 
     def close(self) -> None:
         self._task.close()

@@ -4,8 +4,8 @@ import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { analyticsApi, keys, useProfiles, useSessions, useUsers } from "../api/endpoints";
-import { Empty, ErrorState, Loading, Stat } from "../components/ui";
+import { analyticsApi, keys, useProfiles, useSessions, useUserDirectory } from "../api/endpoints";
+import { Empty, ErrorState, HiddenVisual, Loading, Stat } from "../components/ui";
 import { errorMessage } from "../api/client";
 import { fmtDuration, LABEL_COLORS, labelText } from "../utils/format";
 
@@ -73,7 +73,7 @@ export default function Analytics() {
   const [pickA, setPickA] = useState("");
   const [pickB, setPickB] = useState("");
   const profiles = useProfiles();
-  const users = useUsers();
+  const users = useUserDirectory();
   const sessionsList = useSessions({ page: 1, page_size: 50 });
 
   const params: Record<string, unknown> = {};
@@ -120,7 +120,7 @@ export default function Analytics() {
           <label className="label" htmlFor="a-user">User</label>
           <select id="a-user" className="input" value={userId} onChange={(e) => setUserId(e.target.value)}>
             <option value="">All users</option>
-            {(users.data?.items ?? []).map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
+            {(users.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
           </select>
         </div>
         <div>
@@ -139,7 +139,7 @@ export default function Analytics() {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label="Sessions" value={summary.data.sessions} />
             <Stat label="Total duration" value={fmtDuration(summary.data.total_duration_s)} />
-            <Stat label="Avg focus score" value={`${Math.round(summary.data.avg_focus_score)}%`} />
+            <Stat label="Avg focus score" value={summary.data.avg_focus_score === null ? "—" : `${Math.round(summary.data.avg_focus_score)}%`} />
             <Stat label="Anomalies (high)" value={`${summary.data.anomaly_count} (${summary.data.high_severity_count})`} />
           </div>
 
@@ -148,7 +148,7 @@ export default function Analytics() {
               <h2 className="font-semibold">Activity breakdown</h2>
               {pieData.length === 0 ? <Empty title="No activity in this range" /> : (
                 <>
-                  <div aria-hidden="true">
+                  <HiddenVisual>
                     <ResponsiveContainer width="100%" height={260}>
                       <PieChart>
                         <Pie data={pieData} dataKey="value" nameKey="name" outerRadius={90} label>
@@ -157,7 +157,7 @@ export default function Analytics() {
                         <Tooltip />
                       </PieChart>
                     </ResponsiveContainer>
-                  </div>
+                  </HiddenVisual>
                   <ul className="text-sm">
                     {pieData.map((d) => <li key={d.key}>{d.name}: <span className="tnum">{Math.round(d.value * 100)}%</span></li>)}
                   </ul>
@@ -169,7 +169,7 @@ export default function Analytics() {
               <h2 className="font-semibold">Focus trend</h2>
               {(focusTrend.data?.points.length ?? 0) === 0 ? <Empty title="No focus data in this range" /> : (
                 <>
-                  <div aria-hidden="true">
+                  <HiddenVisual>
                     <ResponsiveContainer width="100%" height={260}>
                       <LineChart data={focusTrend.data!.points}>
                         <CartesianGrid strokeDasharray="3 3" />
@@ -179,7 +179,7 @@ export default function Analytics() {
                         <Line type="monotone" dataKey="avg_focus_score" name="Avg focus" stroke="#16a34a" />
                       </LineChart>
                     </ResponsiveContainer>
-                  </div>
+                  </HiddenVisual>
                   <table className="w-full text-left text-sm">
                     <caption className="sr-only">Focus trend data</caption>
                     <thead><tr><th scope="col">Day</th><th scope="col">Avg focus</th><th scope="col">Sessions</th></tr></thead>
@@ -198,7 +198,7 @@ export default function Analytics() {
             <h2 className="font-semibold">Anomaly frequency by severity</h2>
             {(anomalyTrend.data?.buckets.length ?? 0) === 0 ? <Empty title="No anomalies in this range" /> : (
               <>
-                <div aria-hidden="true">
+                <HiddenVisual>
                   <ResponsiveContainer width="100%" height={260}>
                     <BarChart data={anomalyTrend.data!.buckets}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -211,7 +211,7 @@ export default function Analytics() {
                       <Bar dataKey="high" stackId="a" fill="#dc2626" name="High" />
                     </BarChart>
                   </ResponsiveContainer>
-                </div>
+                </HiddenVisual>
                 <table className="w-full text-left text-sm">
                   <caption className="sr-only">Anomaly frequency data</caption>
                   <thead><tr><th scope="col">Day</th><th scope="col">Low</th><th scope="col">Medium</th><th scope="col">High</th></tr></thead>
@@ -246,14 +246,14 @@ export default function Analytics() {
                     <label className="label" htmlFor="c-a">First session</label>
                     <select id="c-a" className="input" value={pickA} onChange={(e) => setPickA(e.target.value)}>
                       <option value="">Select…</option>
-                      {(sessionsList.data?.items ?? []).map((s) => <option key={s.id} value={s.id}>{s.metadata.exam_name} · {s.started_at.slice(0, 10)}</option>)}
+                      {(sessionsList.data?.items ?? []).map((s) => <option key={s.id} value={s.id}>{String(s.metadata.exam_name ?? "Session")} · {s.started_at.slice(0, 10)}</option>)}
                     </select>
                   </div>
                   <div>
                     <label className="label" htmlFor="c-b">Second session</label>
                     <select id="c-b" className="input" value={pickB} onChange={(e) => setPickB(e.target.value)}>
                       <option value="">Select…</option>
-                      {(sessionsList.data?.items ?? []).map((s) => <option key={s.id} value={s.id}>{s.metadata.exam_name} · {s.started_at.slice(0, 10)}</option>)}
+                      {(sessionsList.data?.items ?? []).map((s) => <option key={s.id} value={s.id}>{String(s.metadata.exam_name ?? "Session")} · {s.started_at.slice(0, 10)}</option>)}
                     </select>
                   </div>
                 </>
@@ -263,14 +263,14 @@ export default function Analytics() {
                     <label className="label" htmlFor="c-a">First user</label>
                     <select id="c-a" className="input" value={pickA} onChange={(e) => setPickA(e.target.value)}>
                       <option value="">Select…</option>
-                      {(users.data?.items ?? []).map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
+                      {(users.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
                     </select>
                   </div>
                   <div>
                     <label className="label" htmlFor="c-b">Second user</label>
                     <select id="c-b" className="input" value={pickB} onChange={(e) => setPickB(e.target.value)}>
                       <option value="">Select…</option>
-                      {(users.data?.items ?? []).map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
+                      {(users.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
                     </select>
                   </div>
                 </>
@@ -285,11 +285,11 @@ export default function Analytics() {
                   {compare.data.items.map((item) => (
                     <div key={item.id} className="rounded border p-3">
                       <h3 className="font-semibold">{item.name}</h3>
-                      <p className="tnum text-sm">Focus {Math.round(item.focus_score)}% · Anomalies {item.anomaly_count} · Max severity {Math.round(item.max_severity * 100)} · {fmtDuration(item.total_duration_s)}</p>
+                      <p className="tnum text-sm">Focus {item.focus_score === null ? "—" : `${Math.round(item.focus_score)}%`} · Anomalies {item.anomaly_count} · Max severity {Math.round(item.max_severity * 100)} · {fmtDuration(item.total_duration_s)}</p>
                     </div>
                   ))}
                 </div>
-                <div aria-hidden="true" className="mt-3">
+                <HiddenVisual className="mt-3">
                   <ResponsiveContainer width="100%" height={220}>
                     <BarChart data={compare.data.items}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -301,13 +301,13 @@ export default function Analytics() {
                       <Bar dataKey="anomaly_count" name="Anomalies" fill="#dc2626" />
                     </BarChart>
                   </ResponsiveContainer>
-                </div>
+                </HiddenVisual>
                 <table className="mt-2 w-full text-left text-sm">
                   <caption className="sr-only">Comparison data</caption>
                   <thead><tr><th scope="col">Name</th><th scope="col">Focus</th><th scope="col">Anomalies</th><th scope="col">Duration</th></tr></thead>
                   <tbody>
                     {compare.data.items.map((item) => (
-                      <tr key={item.id}><td>{item.name}</td><td className="tnum">{Math.round(item.focus_score)}%</td><td className="tnum">{item.anomaly_count}</td><td className="tnum">{fmtDuration(item.total_duration_s)}</td></tr>
+                      <tr key={item.id}><td>{item.name}</td><td className="tnum">{item.focus_score === null ? "—" : `${Math.round(item.focus_score)}%`}</td><td className="tnum">{item.anomaly_count}</td><td className="tnum">{fmtDuration(item.total_duration_s)}</td></tr>
                     ))}
                   </tbody>
                 </table>

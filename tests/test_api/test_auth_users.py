@@ -168,10 +168,13 @@ def test_user_admin_crud_and_roles(make_harness: Callable[..., Harness]) -> None
 def test_internal_domain_emails_are_accepted(make_harness: Callable[..., Harness]) -> None:
     h = make_harness()
     r = h.client.post(
-        "/api/v1/auth/register", json={"username": "boss", "email": "Boss@Proctor.LOCAL", "password": PASSWORD}
+        "/api/v1/auth/register",
+        json={"username": "boss", "email": "Boss@Proctor.LOCAL", "password": PASSWORD},
     )
     assert r.status_code == 201, r.text
     assert r.json()["email"] == "boss@proctor.local"
     for bad in ("nope", "a@b", "a@-x.com", "@x.com"):
-        r = h.client.post("/api/v1/auth/register", json={"username": "eve", "email": bad, "password": PASSWORD})
+        r = h.client.post(
+            "/api/v1/auth/register", json={"username": "eve", "email": bad, "password": PASSWORD}
+        )
         assert r.status_code == 422, bad

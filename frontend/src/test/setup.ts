@@ -21,6 +21,10 @@ globalThis.ResizeObserver = class {
   disconnect() { return undefined; }
 } as never;
 
+// jsdom lacks object URLs (used by SnapshotImage blob fetches).
+URL.createObjectURL = () => "blob:mock-snapshot";
+URL.revokeObjectURL = () => undefined;
+
 // jsdom lacks canvas contexts and media devices; individual tests stub what they need.
 HTMLCanvasElement.prototype.getContext = (() => null) as never;
 if (!window.matchMedia) {

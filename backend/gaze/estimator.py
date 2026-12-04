@@ -18,6 +18,14 @@ class GazeThresholds:
     off_yaw: float = 30.0
     off_down: float = -25.0
     off_up: float = 20.0
+    frontal_yaw: float = 15.0
+    frontal_pitch: float = 12.0
+    min_calibration_samples: int = 5
+    absolute_yaw: float = 30.0
+    absolute_pitch: float = 25.0
+    # Approximate nose protrusion and neutral nose drop in units of ear-to-ear width.
+    nose_depth_ratio: float = 0.55
+    neutral_nose_drop: float = 0.12
     closed_ear: float = 0.2
     blink: float = 0.5
     stability_window: int = 10
@@ -102,10 +110,28 @@ class GazeEstimator:
         self._previous_ts = None
         self._recent.clear()
 
+    def _pose_gaze(self, faces: Faces, sequence: int, person: PersonPose | None) -> GazeResult:
+        result = GazeResult(sequence, False)
+        if person is None:
+            return result
+        head = person.keypoints[[PoseLandmark.NOSE, PoseLandmark.LEFT_EAR, PoseLandmark.RIGHT_EAR]]
+        if np.min(head[:, 3]) < POSE.visibility:
+            return result
+        nose, left, right = head[:, :2] * (faces.width, faces.height)
+        span = float(np.linalg.norm(left - right))
+        if span < 1:
+            return result
+        x, y = (nose - (left + right) / 2) / span
+        t = self.thresholds
+        yaw = degrees(atan2(x, t.nose_depth_ratio))
+        pitch = degrees(atan2(t.neutral_nose_drop - y, t.nose_depth_ratio))
+        result.off_screen = abs(yaw) > t.absolute_yaw or not t.off_down <= pitch <= t.off_up
+        return result
+
     def update(self, face_result: Faces, sequence: int, person: PersonPose | None = None) -> GazeResult:
         if not face_result.faces:
             self.mark_absent()
-            return GazeResult(sequence, False)
+            return self._pose_gaze(face_result, sequence, person)
         face = primary_face(face_result.faces, person)
         xy = face.landmarks[:, :2] * np.array([face_result.width, face_result.height], dtype=np.float32)
         yaw, pitch, roll = head_angles(face.matrix)
@@ -114,16 +140,23 @@ class GazeEstimator:
         t = self.thresholds
         angles = (yaw + t.iris_degrees * dx, pitch + t.iris_degrees * dy)
         ts = face_result.timestamp
-        if self._previous_ts is not None:
-            self._elapsed += max(0.0, ts - self._previous_ts)
-        self._previous_ts = ts
-        if self._elapsed < self._window:
+        frontal = abs(yaw) <= t.frontal_yaw and abs(pitch) <= t.frontal_pitch
+        if frontal and self._elapsed < self._window:
+            if self._previous_ts is not None:
+                self._elapsed += max(0.0, ts - self._previous_ts)
             self._calibration.append(angles)
-            self._baseline = np.median(self._calibration, axis=0)
+            if len(self._calibration) >= t.min_calibration_samples:
+                self._baseline = np.median(self._calibration, axis=0)
+        self._previous_ts = ts if frontal else None
         rel_yaw, rel_pitch = angles - self._baseline
         col = 2 if rel_yaw > t.cell_yaw else int(rel_yaw >= -t.cell_yaw)
         row = 2 if rel_pitch < -t.cell_pitch else int(rel_pitch <= t.cell_pitch)
-        off_screen = bool(abs(rel_yaw) > t.off_yaw or not t.off_down <= rel_pitch <= t.off_up)
+        off_screen = bool(
+            abs(yaw) > t.absolute_yaw
+            or abs(pitch) > t.absolute_pitch
+            or abs(rel_yaw) > t.off_yaw
+            or not t.off_down <= rel_pitch <= t.off_up
+        )
         self._recent.append(angles)
         deviation = np.std(self._recent, axis=0).mean()
         stability = 1 - float(np.clip(deviation / t.stability_degrees, 0, 1))

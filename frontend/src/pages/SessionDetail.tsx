@@ -4,7 +4,8 @@ import { useParams } from "react-router-dom";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { errorMessage } from "../api/client";
 import { sessionsApi, useEvents, useReport, useSession, useTimeline } from "../api/endpoints";
-import { Badge, Empty, ErrorState, Loading, Stat } from "../components/ui";
+import { SnapshotImage } from "../components/SnapshotImage";
+import { Badge, Empty, ErrorState, HiddenVisual, Loading, Stat } from "../components/ui";
 import { useAuthStore } from "../store/auth";
 import { useUiStore } from "../store/ui";
 import type { TimelineSegment } from "../types/api";
@@ -49,7 +50,7 @@ export function ActivityTimeline({
         ref={svgRef}
         viewBox="0 0 1000 64"
         className="mt-2 w-full cursor-crosshair rounded border"
-        role="img"
+        role="group"
         aria-label="Activity timeline. Use the events table below for an accessible list of anomalies."
         onMouseDown={(e) => setBrush({ a: timeAt(e.clientX), b: timeAt(e.clientX) })}
         onMouseMove={(e) => {
@@ -174,10 +175,11 @@ export default function SessionDetail() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Duration" value={fmtDuration(summary?.total_duration_s ?? durationS)} />
-        <Stat label="Focus" value={`${Math.round(summary?.focus_score ?? 0)}%`} />
-        <Stat label="Anomalies" value={summary?.anomaly_count ?? events.data?.total ?? 0} />
-        <Stat label="Max severity" value={`${Math.round((summary?.max_severity ?? 0) * 100)} / 100`} />
+        {/* Session carries these stats directly (lead decision 2026-12-03); the report is the fallback. */}
+        <Stat label="Duration" value={fmtDuration(s.duration_s || (summary?.total_duration_s ?? durationS))} />
+        <Stat label="Focus" value={s.focus_score === null && !summary ? "—" : `${Math.round(s.focus_score ?? summary?.focus_score ?? 0)}%`} />
+        <Stat label="Anomalies" value={s.anomaly_count || (summary?.anomaly_count ?? events.data?.total ?? 0)} />
+        <Stat label="Max severity" value={`${Math.round((s.max_severity || (summary?.max_severity ?? 0)) * 100)} / 100`} />
       </div>
 
       {s.source_type === "file" && (
@@ -208,7 +210,7 @@ export default function SessionDetail() {
           <h2 className="font-semibold">Activity breakdown</h2>
           {donut.length === 0 ? <Empty title="No activity data yet" /> : (
             <>
-              <div aria-hidden="true">
+              <HiddenVisual>
                 <ResponsiveContainer width="100%" height={260}>
                   <PieChart>
                     <Pie data={donut} dataKey="value" nameKey="name" outerRadius={90} label>
@@ -217,7 +219,7 @@ export default function SessionDetail() {
                     <Tooltip />
                   </PieChart>
                 </ResponsiveContainer>
-              </div>
+              </HiddenVisual>
               <table className="w-full text-left text-sm">
                 <caption className="sr-only">Activity breakdown as a table</caption>
                 <thead><tr><th scope="col">Activity</th><th scope="col">Share</th></tr></thead>
@@ -281,7 +283,7 @@ export default function SessionDetail() {
                     <td className="p-2">
                       {e.snapshot_url ? (
                         <button type="button" onClick={() => seekTo(e.id, Math.max(0, (new Date(e.timestamp).getTime() - new Date(s.started_at).getTime()) / 1000))}>
-                          <img src={e.snapshot_url} alt={`Snapshot for ${e.flags.join(", ")} event`} className="h-10 w-16 rounded border object-cover" />
+                          <SnapshotImage url={e.snapshot_url} alt={`Snapshot for ${e.flags.join(", ")} event`} className="h-10 w-16 rounded border object-cover" />
                         </button>
                       ) : "—"}
                     </td>

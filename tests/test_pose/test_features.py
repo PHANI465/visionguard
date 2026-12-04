@@ -8,7 +8,7 @@ from mediapipe.tasks.python import vision
 
 from backend.config import Settings
 from backend.core.testing import make_frame
-from backend.core.types import PersonPose, Posture
+from backend.core.types import BBox, PersonPose, Posture
 from backend.pose.backend import MediaPipePoseBackend, VideoClock
 from backend.pose.features import compute_pose_features
 
@@ -81,3 +81,16 @@ def test_pose_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
     task.close.assert_called_once()
     clock = VideoClock()
     assert [clock.milliseconds(t) for t in (1, 1, 0.8, 2)] == [1000, 1001, 1002, 2000]
+
+
+def test_two_body_regions_with_same_head_are_one_person() -> None:
+    from backend.pose.backend import distinct_poses
+
+    p = skeleton()
+    p.bbox = BBox(0.1, 0.1, 0.9, 0.95)
+    duplicate = PersonPose(p.keypoints.copy(), BBox(0.3, 0.3, 0.8, 0.9), 0.8)
+    separate = PersonPose(p.keypoints.copy(), BBox(0.5, 0.1, 1, 0.95), 0.9)
+    separate.keypoints[:, 0] += 0.4
+    result = distinct_poses([p, duplicate, separate], make_frame())
+    assert len(result) == 2
+    assert any(person is separate for person in result)
