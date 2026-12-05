@@ -513,6 +513,24 @@ class PeopleTracker:
             for key, person in matches.items()
         ]
 
+    def primary_candidate(
+        self,
+        visible: Sequence[TrackedPerson],
+        observations: Sequence[Observation],
+    ) -> Observation | None:
+        primary = self._records.get(self.primary_id) if self.primary_id is not None else None
+        if primary is None or any(person.is_primary for person in visible):
+            return None
+        anchor = self._anchor(primary)
+        assigned = {person.bbox for person in visible}
+        ranked = [
+            (min(distance(item.bbox, primary.bbox), distance(item.bbox, anchor)), index, item)
+            for index, item in enumerate(observations)
+            if item.bbox not in assigned
+        ]
+        best = min(ranked, default=None)
+        return best[2] if best is not None and best[0] <= self.thresholds.reid_radius else None
+
     def close(self) -> None:
         if self.worker is not None:
             self.worker.close()

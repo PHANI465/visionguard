@@ -165,3 +165,50 @@ def test_primary_pose_and_phone_evidence_follow_identity(monkeypatch: pytest.Mon
         assert not any(person.is_primary for person in fused.people)
     finally:
         detector.close()
+
+
+def test_identity_uncertainty_keeps_nearest_subject_signals() -> None:
+    from backend.core.types import FusedFeatures
+    from backend.gaze.face import Face
+
+    p = DefaultPerceptor(Settings())
+    primary = BBox(0.1, 0.1, 0.4, 0.9)
+    remote = BBox(0.55, 0.05, 0.98, 0.95)
+    first = ObjectDetection(ObjectClass.PERSON, "person", 0.8, primary, 1)
+    uncertain = ObjectDetection(ObjectClass.PERSON, "person", 0.8, primary, 2)
+    larger = ObjectDetection(ObjectClass.PERSON, "person", 0.9, remote, 3)
+    pose = PersonPose(np.zeros((33, 4), dtype=np.float32), primary, 1)
+    other = PersonPose(np.zeros((33, 4), dtype=np.float32), remote, 1)
+    face = Face(
+        np.zeros((478, 3), dtype=np.float32), BBox(0.18, 0.15, 0.28, 0.25), np.eye(4, dtype=np.float32), 0
+    )
+
+    def apply(ts: float, boxes: list[ObjectDetection], appearance: np.ndarray) -> FusedFeatures:
+        frame = make_frame(sequence=int(ts * 5), timestamp=ts, width=16, height=16)
+        subject_poses = [other, pose] if len(boxes) == 2 else [pose] if boxes else []
+        return p.process_detections(
+            frame,
+            subject_poses,
+            Faces(ts, 16, 16, [face] if boxes else []),
+            ObjectsResult(frame.sequence, [], boxes, len(boxes)),
+            appearance={item.bbox: appearance for item in boxes},
+        )
+
+    enrolled = np.array([1.0, 0.0], dtype=np.float32)
+    ambiguous = np.array([0.75, 0.66], dtype=np.float32)
+    try:
+        apply(0, [first], enrolled)
+        apply(0.2, [first], enrolled)
+        apply(1.5, [first], enrolled)
+        apply(2.2, [], enrolled)
+        apply(4.0, [larger, uncertain], ambiguous)
+        fused = apply(4.2, [larger, uncertain], ambiguous)
+        assert fused.people == []
+        assert fused.signals.pose_present
+        assert fused.signals.face_present
+        assert fused.gaze.face_bbox == face.bbox
+        assert fused.pose.persons[0] is pose
+        assert not fused.signals.subject_mismatch
+        assert not p.take_tracking_events()
+    finally:
+        p.close()

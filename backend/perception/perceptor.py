@@ -32,9 +32,9 @@ from backend.perception.fusion import fuse
 from backend.pose.backend import MediaPipePoseBackend
 from backend.pose.features import compute_pose_features
 from backend.tracking.appearance import AppearanceEmbedder, AppearanceWorker, HistogramEmbedder
-from backend.tracking.association import observations
+from backend.tracking.association import fraction_inside, observations
 from backend.tracking.people import PeopleTracker
-from backend.tracking.phone import PhoneEpisodes, handheld_owners, interaction
+from backend.tracking.phone import PhoneEpisodes, PhoneThresholds, handheld_owners, interaction
 
 TrackingEvent = PersonEvent | PhoneEpisodeEvent
 TRACKER = Path(__file__).resolve().parents[1] / "tracking" / "bytetrack.yaml"
@@ -241,10 +241,13 @@ class DefaultPerceptor:
         people = tracker.update(frame, candidates, cached_appearance=appearance)
         face_by_box = {item.bbox: item.face_index for item in candidates}
         primary = next((person for person in people if person.is_primary), None)
-        self._primary_track_id = primary.track_id if primary else None
+        provisional = tracker.primary_candidate(people, candidates)
+        subject = primary if primary is not None else provisional
+        self._primary_track_id = subject.track_id if subject is not None else None
         fallback = tracker.primary_id is None and not people
-        pose = self._primary_pose(frame, poses, people, primary, fallback)
-        primary_face = face_by_box.get(primary.bbox) if primary else None
+        pose_index = subject.pose_index if subject is not None else None
+        pose = self._primary_pose(frame, poses, people, pose_index, fallback)
+        primary_face = face_by_box.get(subject.bbox) if subject is not None else None
         if tracker.primary_id != self._gaze_person:
             self._gaze = GazeEstimator(self._settings)
             self._gaze_person = tracker.primary_id
@@ -252,12 +255,20 @@ class DefaultPerceptor:
         gaze = self._gaze.update(
             replace(faces, faces=selected),
             frame.sequence,
-            pose.persons[0] if pose.persons and (fallback or (primary and primary.pose_index == 0)) else None,
+            pose.persons[0] if pose.persons and (fallback or pose_index is not None) else None,
         )
         gaze.face_count, gaze.face_boxes = len(boxes), boxes
         owners = handheld_owners(people, objects.detections, self._confidence, poses=pose.persons)
         primary_objects = {index for index, owner in owners.items() if primary and owner == primary.person_id}
         regional_labels = self._regional_labels(frame.timestamp, people, objects, primary, owners)
+        unambiguous = provisional is not None and len(candidates) == 1
+        if provisional is not None and not unambiguous:
+            primary_objects = {
+                index
+                for index, item in enumerate(objects.detections)
+                if index not in owners
+                and fraction_inside(item.bbox, provisional.bbox) >= PhoneThresholds.min_overlap
+            }
         association_done = perf_counter()
         result = fuse(
             pose,
@@ -265,9 +276,9 @@ class DefaultPerceptor:
             objects,
             frame,
             confidence=self._confidence,
-            primary_visible=None if fallback else primary is not None,
-            primary_objects=None if fallback else primary_objects,
-            regional_labels=None if fallback else regional_labels,
+            primary_visible=None if fallback else subject is not None,
+            primary_objects=None if fallback or unambiguous else primary_objects,
+            regional_labels=None if fallback or unambiguous else regional_labels,
         )
         before_episodes = perf_counter()
         result.people = people
@@ -287,10 +298,9 @@ class DefaultPerceptor:
         frame: Frame,
         poses: list[PersonPose],
         people: list[TrackedPerson],
-        primary: TrackedPerson | None,
+        index: int | None,
         fallback: bool,
     ) -> PoseResult:
-        index = primary.pose_index if primary else None
         if index is not None and index != 0:
             poses = poses.copy()
             poses[0], poses[index] = poses[index], poses[0]
