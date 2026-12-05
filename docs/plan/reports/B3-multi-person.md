@@ -2,7 +2,9 @@
 
 ## Status
 
-Implemented on `feat/intelligence` after bringing in W3 contracts at `7802597`. Real-model acceptance is pending. The worktree has `labels.csv` and lacks `people.csv`, `phone_episodes.csv`, the two new consented clips, and local OEP data. The last preflight found 1.64 GiB available against the B3 requirement of 5 GiB.
+Implemented on `feat/intelligence` after bringing in W3 contracts at `7802597`. The eight original clips have ground truth from `fb6327f`, merged into this branch at `4da3419`. Clip acceptance remains pending. Its first preflight on 2026-12-04 measured **2.457 GiB available** against the **5 GiB** minimum. The run stopped before taking the shared lock or starting any of the five commands. OEP comparisons and the two new clips remain pending data.
+
+The labels omit transitions and cover only unambiguous spans of `talking.mp4`. The lead labeled the held-phone spans in `phone.mp4` (27–38.5 s) and `idle.mp4` (6.5–20 s) as browsing because thumbs are obscured. Per-type scores for those spans are low confidence. Episode boundaries remain firm. [Labeling notes](../../../data/sample_videos/README.md)
 
 ## Implementation
 
@@ -40,16 +42,16 @@ All tracking durations use frame timestamps. The OEP tune split has yet to selec
 
 ## Acceptance and verification
 
-| Brief item | Status |
-|---|---|
-| 1. OEP false- and true-match rates | Pending dataset and heavy gate |
-| 2. Identity on original and new clips | Pending B3 annotations, new clips and heavy gate |
-| 3. Presence | Pending clip acceptance |
-| 4. Phone episodes and interaction | Pending clip acceptance |
-| 5. B2 and A2 regression | Pending full perception evaluator |
-| 6. Added tracking p95 and pipeline latency/FPS | Pending model benchmark on focused and second-person clips |
-| 7. OEP test switches per minute | Pending dataset, proctor intervals and heavy gate |
-| 8. Ruff, mypy, pytest and coverage | See local verification below |
+| Brief item | Acceptance target | Result |
+|---|---|---|
+| 1. OEP false- and true-match rates | ≤ 1% false matches; aim for ≥ 80% true matches | Pending OEP data |
+| 2. Identity | Zero primary ID switches on the single-subject clips, one ID across departure and return on `absent.mp4`, and distinct IDs on the multi-person clips | Original clips pending RAM. `two_seats.mp4` and `swap_subject.mp4` pending recordings and labels |
+| 3. Presence | ≥ 95% of labeled seconds per person | Pending RAM |
+| 4. Phone episodes and interaction | One prediction per true episode at temporal IoU ≥ 0.5, zero starts during labeled focused work, and per-type scores interpreted using the labeling notes | Pending RAM |
+| 5. B2 and A2 regression | ≥ 90.6% activity accuracy or the applicable lead baseline, all B2 alert checks, and A2 signal targets | Pending RAM |
+| 6. Pipeline latency and throughput | Focused clip p95 ≤ 150 ms at ≥ 4.8 FPS, added tracking p95 ≤ 10 ms, and a second-person benchmark | Both benchmarks pending RAM |
+| 7. OEP test switches per minute | Report switch rate with proctor walk-ins excluded | Pending OEP data and proctor intervals |
+| 8. Ruff, mypy, pytest and coverage | Green gates and owned-package coverage targets | Prior local checks below. Real-model pytest pending RAM |
 
 ### Local verification
 
