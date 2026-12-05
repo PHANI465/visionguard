@@ -1,9 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useSessions } from "../api/endpoints";
 import { Empty, ErrorState, Loading } from "../components/ui";
 import { fmtDate, fmtDuration } from "../utils/format";
 import { errorMessage } from "../api/client";
+import type { SessionListItem } from "../types/api";
+
+function peopleCount(s: SessionListItem): number {
+  return s.summary?.people_count ?? s.live?.people ?? 0;
+}
+function phoneSeconds(s: SessionListItem): number {
+  return s.summary?.phone_seconds ?? 0;
+}
+type ClientSortKey = "people" | "phone";
 
 function useDebounced(value: string, ms = 300): string {
   const [v, setV] = useState(value);
@@ -48,6 +57,20 @@ export default function Sessions() {
   if (minAnomalies) queryParams.min_anomalies = Number(minAnomalies);
   const { data, isLoading, isError, error, refetch } = useSessions(queryParams);
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
+  const [clientSort, setClientSort] = useState<{ key: ClientSortKey; dir: "asc" | "desc" } | null>(null);
+  const toggleClientSort = (key: ClientSortKey) => {
+    setClientSort((prev) => {
+      if (prev?.key !== key) return { key, dir: "desc" };
+      return { key, dir: prev.dir === "desc" ? "asc" : "desc" };
+    });
+  };
+  const rows = useMemo(() => {
+    const items = [...(data?.items ?? [])];
+    if (!clientSort) return items;
+    const pick = clientSort.key === "people" ? peopleCount : phoneSeconds;
+    items.sort((a, b) => (clientSort.dir === "asc" ? pick(a) - pick(b) : pick(b) - pick(a)));
+    return items;
+  }, [data?.items, clientSort]);
 
   return (
     <div className="space-y-4">
@@ -104,17 +127,37 @@ export default function Sessions() {
                   <th scope="col" className="p-2">Profile</th>
                   <th scope="col" className="p-2">Focus score</th>
                   <th scope="col" className="p-2">Anomalies</th>
+                  <th
+                    scope="col"
+                    className="p-2"
+                    aria-sort={clientSort?.key === "people" ? (clientSort.dir === "asc" ? "ascending" : "descending") : "none"}
+                  >
+                    <button type="button" className="font-inherit underline" onClick={() => toggleClientSort("people")}>
+                      People
+                    </button>
+                  </th>
+                  <th
+                    scope="col"
+                    className="p-2"
+                    aria-sort={clientSort?.key === "phone" ? (clientSort.dir === "asc" ? "ascending" : "descending") : "none"}
+                  >
+                    <button type="button" className="font-inherit underline" onClick={() => toggleClientSort("phone")}>
+                      Phone time
+                    </button>
+                  </th>
                   <th scope="col" className="p-2">Status</th>
                 </tr>
               </thead>
               <tbody>
-                {data.items.map((s) => (
+                {rows.map((s) => (
                   <tr key={s.id} className="border-b hover:bg-slate-100 dark:hover:bg-slate-900">
                     <td className="p-2"><Link className="underline" to={`/sessions/${s.id}`}>{fmtDate(s.started_at)}</Link></td>
                     <td className="tnum p-2">{fmtDuration(s.duration_s)}</td>
                     <td className="p-2">{s.rules_profile}</td>
                     <td className="tnum p-2">{s.focus_score === null ? "—" : Math.round(s.focus_score)}</td>
                     <td className="tnum p-2">{s.anomaly_count}</td>
+                    <td className="tnum p-2">{peopleCount(s)}</td>
+                    <td className="tnum p-2">{fmtDuration(phoneSeconds(s))}</td>
                     <td className="p-2">{s.status}</td>
                   </tr>
                 ))}

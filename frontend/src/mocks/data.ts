@@ -191,7 +191,7 @@ function buildDb(): MockDb {
     const durationS = 600 + Math.floor(r() * 5400);
     const ended = new Date(started.getTime() + durationS * 1000);
     const active = i < 2;
-    let status = active ? "active" : r() > 0.92 ? "error" : "completed";
+    let status: SessionListItem["status"] = active ? "active" : r() > 0.92 ? "error" : "completed";
     if (i === 2 || i === 5) status = "completed";
     let summary = status === "completed" ? summaryFor(i + 1, id, durationS, started) : null;
     if (summary && i === 2) {

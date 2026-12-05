@@ -87,6 +87,17 @@ describe("Session History", () => {
     expect(screen.getByLabelText("Status")).toBeInTheDocument();
     expect(screen.getByLabelText("Search metadata")).toBeInTheDocument();
     expect(screen.getAllByText("exam_strict").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "People" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Phone time" })).toBeInTheDocument();
+  });
+  it("client-sorts people count on the current page", async () => {
+    setTestUser("admin");
+    const user = userEvent.setup();
+    renderApp(<Sessions />, "/sessions");
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "People" }));
+    const peopleHeader = screen.getByRole("button", { name: "People" }).closest("th");
+    expect(peopleHeader).toHaveAttribute("aria-sort", "descending");
   });
 });
 

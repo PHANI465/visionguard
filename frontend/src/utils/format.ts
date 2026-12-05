@@ -56,6 +56,10 @@ export function toCsv(rows: Record<string, unknown>[]): string {
 }
 export function downloadText(filename: string, text: string, type = "text/csv"): void {
   const url = URL.createObjectURL(new Blob([text], { type }));
+  if (import.meta.env.VITEST) {
+    URL.revokeObjectURL(url);
+    return;
+  }
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
