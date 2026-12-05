@@ -184,6 +184,31 @@ export const wsMessageSchema = z.discriminatedUnion("type", [
     total_frames: z.number(),
     message: z.string().nullable(),
   }),
+  z.object({
+    ...base,
+    type: z.literal("person"),
+    person_id: z.number(),
+    event: z.enum(["appeared", "state_changed", "left", "returned", "seat_changed", "subject_mismatch"]),
+    state: z.enum(["present", "away", "absent"]),
+    seat: z.number().nullable(),
+    previous_seat: z.number().nullable().optional(),
+    absent_s: z.number().nullable().optional(),
+    is_primary: z.boolean(),
+    frame_number: z.number(),
+  }),
+  z.object({
+    ...base,
+    type: z.literal("phone_episode"),
+    episode_id: z.string(),
+    person_id: z.number(),
+    event: z.enum(["started", "ended"]),
+    started_at: z.string(),
+    ended_at: z.string().nullable(),
+    duration_s: z.number(),
+    interaction: z.enum(["calling", "texting", "browsing", "holding"]),
+    interaction_seconds: z.record(z.number()),
+    frame_number: z.number(),
+  }),
   z.object({ ...base, type: z.literal("pong") }),
 ]);
 export type WsMessage = z.infer<typeof wsMessageSchema>;
@@ -191,6 +216,8 @@ export type ActivityMessage = Extract<WsMessage, { type: "activity" }>;
 export type AnomalyMessage = Extract<WsMessage, { type: "anomaly" }>;
 export type OverlayMessage = Extract<WsMessage, { type: "overlay" }>;
 export type StatusMessage = Extract<WsMessage, { type: "status" }>;
+export type PersonMessage = Extract<WsMessage, { type: "person" }>;
+export type PhoneEpisodeMessage = Extract<WsMessage, { type: "phone_episode" }>;
 
 export const loginSchema = z.object({
   username: z.string().min(1, "Username is required"),

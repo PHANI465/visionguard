@@ -12,8 +12,9 @@ import { useBrowserCamera } from "../hooks/useBrowserCamera";
 import { useHighAlerts } from "../hooks/useHighAlerts";
 import { useLiveSession } from "../hooks/useLiveSession";
 import { useAuthStore } from "../store/auth";
-import { liveStoreFor } from "../store/live";
+import { liveStoreFor, subjectMismatchActive } from "../store/live";
 import { KeyboardHelp } from "../components/KeyboardHelp";
+import { overlayPeople, PeopleStrip, SubjectMismatchBanner } from "../components/PeopleStrip";
 import { Roster, sessionTitle } from "../components/Roster";
 import { nextTileIndex } from "./monitorKeyboard";
 import { advanceOrder, applyOrder, emptyOrderState, rankedSessions } from "../utils/ranking";
@@ -99,6 +100,9 @@ export function LiveTile({
   const store = liveStoreFor(session.id);
   const activity = store((s) => s.activity);
   const overlay = store((s) => s.overlay);
+  const mismatch = store((s) =>
+    subjectMismatchActive(s) && s.subjectMismatchPersonId != null ? s.subjectMismatchPersonId : null,
+  );
   const status = store((s) => s.status);
   const anomalies = store((s) => s.anomalies);
   const [layers, setLayers] = useState<OverlayLayers>(DEFAULT_LAYERS);
@@ -161,6 +165,13 @@ export function LiveTile({
             {onAcknowledge && <button type="button" className="btn-secondary" onClick={onAcknowledge}>Acknowledge</button>}
           </div>
         )}
+        {mismatch != null && (
+          <SubjectMismatchBanner
+            personId={mismatch}
+            onAcknowledge={() => store.getState().acknowledgeSubjectMismatch()}
+          />
+        )}
+        <PeopleStrip persons={overlayPeople(overlay)} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-semibold">{String(session.metadata.exam_name ?? "Live session")}</h3>

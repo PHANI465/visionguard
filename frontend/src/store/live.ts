@@ -1,5 +1,11 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
-import type { ActivityMessage, AnomalyMessage, OverlayMessage, StatusMessage } from "../types/api";
+import type {
+  ActivityMessage,
+  AnomalyMessage,
+  OverlayMessage,
+  PersonMessage,
+  StatusMessage,
+} from "../types/api";
 
 export interface LiveState {
   activity: ActivityMessage | null;
@@ -8,9 +14,20 @@ export interface LiveState {
   anomalies: AnomalyMessage[];
   history: { t: number; label: string; severity: number }[];
   ended: boolean;
-  apply: (msg: ActivityMessage | AnomalyMessage | OverlayMessage | StatusMessage | { type: "session"; status: string }) => void;
+  subjectMismatchPersonId: number | null;
+  subjectMismatchAcked: boolean;
+  apply: (msg: LiveInbound) => void;
+  acknowledgeSubjectMismatch: () => void;
   reset: () => void;
 }
+
+export type LiveInbound =
+  | ActivityMessage
+  | AnomalyMessage
+  | OverlayMessage
+  | StatusMessage
+  | PersonMessage
+  | { type: "session"; status: string };
 
 export const MAX_ANOMALIES = 200;
 
@@ -22,7 +39,20 @@ function makeLiveStore(): UseBoundStore<StoreApi<LiveState>> {
     anomalies: [],
     history: [],
     ended: false,
-    reset: () => set({ activity: null, overlay: null, status: null, anomalies: [], history: [], ended: false }),
+    subjectMismatchPersonId: null,
+    subjectMismatchAcked: false,
+    acknowledgeSubjectMismatch: () => set({ subjectMismatchAcked: true }),
+    reset: () =>
+      set({
+        activity: null,
+        overlay: null,
+        status: null,
+        anomalies: [],
+        history: [],
+        ended: false,
+        subjectMismatchPersonId: null,
+        subjectMismatchAcked: false,
+      }),
     apply: (msg) => {
       if (msg.type === "activity") {
         const sev = get().overlay?.severity ?? 0;
@@ -36,6 +66,10 @@ function makeLiveStore(): UseBoundStore<StoreApi<LiveState>> {
         set({ overlay: msg });
       } else if (msg.type === "status") {
         set({ status: msg });
+      } else if (msg.type === "person") {
+        if (msg.event === "subject_mismatch") {
+          set({ subjectMismatchPersonId: msg.person_id, subjectMismatchAcked: false });
+        }
       } else if (msg.type === "session") {
         if (msg.status !== "active") set({ ended: true });
       }
@@ -55,4 +89,9 @@ export function liveStoreFor(sessionId: string): UseBoundStore<StoreApi<LiveStat
 }
 export function dropLiveStore(sessionId: string): void {
   stores.delete(sessionId);
+}
+
+/** True when a subject_mismatch person event is active and not yet acknowledged. */
+export function subjectMismatchActive(state: Pick<LiveState, "subjectMismatchPersonId" | "subjectMismatchAcked">): boolean {
+  return state.subjectMismatchPersonId != null && !state.subjectMismatchAcked;
 }

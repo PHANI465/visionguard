@@ -1,8 +1,27 @@
 import { Pin, PinOff } from "lucide-react";
+import { Fragment } from "react";
 import type { SessionListItem } from "../types/api";
+import { liveStoreFor, subjectMismatchActive } from "../store/live";
 import { labelText } from "../utils/format";
 import { levelOf } from "../utils/ranking";
+import { SubjectMismatchBanner } from "./PeopleStrip";
 import { Badge } from "./ui";
+
+function RosterMismatchRow({ sessionId }: { sessionId: string }) {
+  const active = liveStoreFor(sessionId)((s) => subjectMismatchActive(s));
+  const personId = liveStoreFor(sessionId)((s) => s.subjectMismatchPersonId);
+  if (!active || personId == null) return null;
+  return (
+    <tr className="border-b bg-amber-50 dark:bg-amber-950/40">
+      <td colSpan={7} className="p-2">
+        <SubjectMismatchBanner
+          personId={personId}
+          onAcknowledge={() => liveStoreFor(sessionId).getState().acknowledgeSubjectMismatch()}
+        />
+      </td>
+    </tr>
+  );
+}
 
 export function sessionTitle(session: SessionListItem): string {
   const exam = session.metadata?.exam_name;
@@ -59,8 +78,8 @@ export function Roster({
             const people = session.live?.people ?? session.summary?.people_count ?? 0;
             const isPinned = pinned.includes(session.id);
             return (
+              <Fragment key={session.id}>
               <tr
-                key={session.id}
                 className={`border-b ${focusedId === session.id ? "bg-emerald-50 dark:bg-emerald-950" : ""} ${flashing.has(session.id) ? "vg-flash" : ""}`}
               >
                 <td className="p-2">
@@ -99,6 +118,8 @@ export function Roster({
                   </div>
                 </td>
               </tr>
+              <RosterMismatchRow sessionId={session.id} />
+              </Fragment>
             );
           })}
         </tbody>
