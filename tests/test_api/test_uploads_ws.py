@@ -81,7 +81,12 @@ def _create(h: Harness, headers: dict[str, str], source_type: str) -> str:
 
 
 def test_session_websocket_streams_events(make_harness: Callable[..., Harness]) -> None:
-    h = make_harness(Script(live_frames=10_000, phone_frames=range(10, 60)))
+    # The scripted source runs far faster than real time and anomalies aren't cached for late
+    # subscribers. A phone that stays in view fires once, so it comes and goes in 200-frame
+    # cycles (40 s of frame time, longer than the event cooldown): every cycle fires a fresh
+    # anomaly, however late the socket connects.
+    phone = frozenset(i for i in range(10_000) if (i // 100) % 2 == 1)
+    h = make_harness(Script(live_frames=10_000, phone_frames=phone))
     admin = h.register_admin()
     viewer = h.add_user(admin, "vera", "viewer")
     sid = _create(h, admin, "webcam")
