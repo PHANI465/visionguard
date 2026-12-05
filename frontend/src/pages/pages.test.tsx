@@ -13,7 +13,7 @@ import Monitor from "./Monitor";
 import SessionDetail from "./SessionDetail";
 import Sessions from "./Sessions";
 import Settings from "./Settings";
-import { defaultProfile } from "../mocks/data";
+import { defaultProfile, multiPersonSessionId } from "../mocks/data";
 
 beforeEach(() => {
   FakeWebSocket.instances = [];
@@ -108,6 +108,29 @@ describe("Session Detail", () => {
     await user.click(screen.getByRole("button", { name: "Save notes" }));
     await waitFor(() => expect(db.sessions.find((s) => s.id === completed.id)?.notes).toBe("Checked the phone event."));
     expect(screen.getByRole("button", { name: "Export events CSV" })).toBeInTheDocument();
+  });
+  it("renders People swimlane, phone episodes and totals for the multi-person mock session", async () => {
+    setTestUser("admin");
+    const id = multiPersonSessionId();
+    renderApp(
+      <Routes><Route path="/sessions/:id" element={<SessionDetail />} /></Routes>,
+      `/sessions/${id}`,
+    );
+    expect(await screen.findByText("People")).toBeInTheDocument();
+    expect(await screen.findByText("Presence swimlane")).toBeInTheDocument();
+    expect(screen.getByText("Phone episodes")).toBeInTheDocument();
+    expect(screen.getByText("Per-person totals")).toBeInTheDocument();
+    expect(screen.getByText("texting")).toBeInTheDocument();
+    expect(screen.getByText(/Open/)).toBeInTheDocument();
+  });
+  it("shows Not tracked when people data is empty", async () => {
+    setTestUser("admin");
+    const untracked = db.sessions[5]!;
+    renderApp(
+      <Routes><Route path="/sessions/:id" element={<SessionDetail />} /></Routes>,
+      `/sessions/${untracked.id}`,
+    );
+    expect(await screen.findByText("Not tracked")).toBeInTheDocument();
   });
   it("hides delete for non-admins", async () => {
     setTestUser("viewer");

@@ -189,6 +189,23 @@ export const handlers = [
       avg_severity: 0, focus_score: s.focus_score, top_flags: [], generated_at: new Date().toISOString(),
     });
   }),
+  http.get(`${B}/sessions/:id/people`, ({ params }) => {
+    const id = String(params.id);
+    const s = db.sessions.find((x) => x.id === id);
+    if (!s) return err(404, "Session not found", "not_found");
+    const data = db.peopleBySession.get(id);
+    return HttpResponse.json(data ?? { session_id: id, people: [], intervals: [] });
+  }),
+  http.get(`${B}/sessions/:id/phone-episodes`, ({ params, request }) => {
+    const id = String(params.id);
+    const s = db.sessions.find((x) => x.id === id);
+    if (!s) return err(404, "Session not found", "not_found");
+    const p = new URL(request.url).searchParams;
+    let out = [...(db.phoneEpisodesBySession.get(id) ?? [])];
+    const personFilter = p.get("person_id");
+    if (personFilter) out = out.filter((e) => e.person_id === Number(personFilter));
+    return HttpResponse.json(page(out, p));
+  }),
   http.get(`${B}/sessions/:id/events`, ({ params, request }) => {
     const p = new URL(request.url).searchParams;
     let out = [...(db.eventsBySession.get(String(params.id)) ?? [])];

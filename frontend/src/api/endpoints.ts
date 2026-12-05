@@ -7,6 +7,8 @@ import type {
   AuthConfig,
   CompareItem,
   Paginated,
+  PeopleOut,
+  PhoneEpisode,
   ProfileInfo,
   Retention,
   RuleProfile,
@@ -28,6 +30,8 @@ export const keys = {
   activeRoster: ["sessions", "active-roster"] as const,
   session: (id: string) => ["session", id] as const,
   timeline: (id: string) => ["timeline", id] as const,
+  people: (id: string) => ["people", id] as const,
+  phoneEpisodes: (id: string, p: Record<string, unknown> = {}) => ["phone-episodes", id, p] as const,
   report: (id: string, live = false) => ["report", id, live] as const,
   events: (id: string, p: Record<string, unknown> = {}) => ["events", id, p] as const,
   event: (id: string) => ["event", id] as const,
@@ -88,6 +92,9 @@ export const sessionsApi = {
     };
   },
   report: (id: string, live = false) => get<SessionSummary>(`/sessions/${id}/report`, live ? { live: true } : undefined),
+  people: (id: string) => get<PeopleOut>(`/sessions/${id}/people`),
+  phoneEpisodes: (id: string, p: Record<string, unknown> = {}) =>
+    get<Paginated<PhoneEpisode>>(`/sessions/${id}/phone-episodes`, p),
   events: (id: string, p: Record<string, unknown>) => get<Paginated<AnomalyEventOut>>(`/sessions/${id}/events`, p),
 };
 /** Grid tiles use a low preview rate; the focused tile uses the session target_fps. */
@@ -192,6 +199,16 @@ export function useSession(id: string) {
 }
 export function useTimeline(id: string) {
   return useQuery({ queryKey: keys.timeline(id), queryFn: () => sessionsApi.timeline(id), enabled: Boolean(id) });
+}
+export function usePeople(id: string) {
+  return useQuery({ queryKey: keys.people(id), queryFn: () => sessionsApi.people(id), enabled: Boolean(id) });
+}
+export function usePhoneEpisodes(id: string, params: Record<string, unknown> = { page: 1, page_size: 50 }) {
+  return useQuery({
+    queryKey: keys.phoneEpisodes(id, params),
+    queryFn: () => sessionsApi.phoneEpisodes(id, params),
+    enabled: Boolean(id),
+  });
 }
 export function useReport(id: string, live = false) {
   return useQuery({ queryKey: keys.report(id, live), queryFn: () => sessionsApi.report(id, live), enabled: Boolean(id), retry: false });

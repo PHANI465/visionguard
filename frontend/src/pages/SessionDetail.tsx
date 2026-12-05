@@ -3,7 +3,8 @@ import { useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { errorMessage } from "../api/client";
-import { sessionsApi, useEvents, useReport, useSession, useTimeline } from "../api/endpoints";
+import { sessionsApi, useEvents, usePeople, usePhoneEpisodes, useReport, useSession, useTimeline } from "../api/endpoints";
+import { PeopleSection } from "../components/PeopleSection";
 import { SnapshotImage } from "../components/SnapshotImage";
 import { Badge, Empty, ErrorState, HiddenVisual, Loading, Stat } from "../components/ui";
 import { useAuthStore } from "../store/auth";
@@ -112,6 +113,8 @@ export default function SessionDetail() {
   const isActive = session.data?.status === "active";
   const report = useReport(id, isActive);
   const timeline = useTimeline(id);
+  const peopleQuery = usePeople(id);
+  const phoneEpisodes = usePhoneEpisodes(id);
   const [level, setLevel] = useState("");
   const [sort, setSort] = useState("timestamp");
   const [selectedEvent, setSelectedEvent] = useState<string | null>(null);
@@ -193,6 +196,17 @@ export default function SessionDetail() {
 
       {timeline.isLoading && <Loading label="Loading timeline" />}
       {timeline.isError && <ErrorState message={errorMessage(timeline.error)} onRetry={() => void timeline.refetch()} />}
+      <section className="card p-4" aria-label="People">
+        <h2 className="font-semibold">People</h2>
+        <PeopleSection
+          people={peopleQuery.data}
+          phoneEpisodes={phoneEpisodes.data?.items}
+          startedAt={s.started_at}
+          durationS={Math.max(1, durationS)}
+          loading={peopleQuery.isLoading || phoneEpisodes.isLoading}
+        />
+      </section>
+
       {timeline.data && (
         <section className="card p-4">
           <ActivityTimeline
