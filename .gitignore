@@ -19,6 +19,7 @@ data/training/
 data/sample_videos/*
 !data/sample_videos/.gitkeep
 !data/sample_videos/README.md
+!data/sample_videos/*.csv
 *.task
 *.pt
 *.onnx

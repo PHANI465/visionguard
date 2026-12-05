@@ -1,0 +1,16 @@
+file,start_s,end_s,person,seat,state
+focused.mp4,0,95.0,A,1,present
+phone.mp4,0,56.0,A,1,present
+look_away.mp4,0,66.7,A,1,present
+book.mp4,0,59.0,A,1,present
+second_person.mp4,0,56.5,A,1,present
+second_person.mp4,24.5,35,B,,away
+second_person.mp4,38,56.5,B,,absent
+talking.mp4,4,33,A,1,present
+talking.mp4,8,35,B,2,present
+idle.mp4,3,21,A,1,present
+idle.mp4,24,30,A,,away
+idle.mp4,33,60.4,A,1,present
+absent.mp4,0,13.5,A,1,present
+absent.mp4,16,33.5,A,,absent
+absent.mp4,36.5,52.2,A,1,present
