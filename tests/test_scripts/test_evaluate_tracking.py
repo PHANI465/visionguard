@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 from uuid import uuid4
 
@@ -112,8 +113,16 @@ def test_clip_replay_refuses_incompatible_cache(tmp_path: Path, monkeypatch: pyt
     with pytest.raises(ValueError, match="stale tracking replay"):
         evaluate.cached_replay(cache, video, settings, HistogramEmbedder(), "hsv")
     original = perception_fingerprint(settings)
-    (tmp_path / "face_landmarker.task").write_bytes(b"model")
-    assert perception_fingerprint(settings) != original
+    model = tmp_path / "face_landmarker.task"
+    model.write_bytes(b"model")
+    with_model = perception_fingerprint(settings)
+    assert with_model != original
+    # A copied model (new timestamp, same bytes) keeps caches valid; new bytes invalidate them.
+    os.utime(model, ns=(1_000_000_000, 1_000_000_000))
+    assert perception_fingerprint(settings) == with_model
+    model.write_bytes(b"other")
+    os.utime(model, ns=(2_000_000_000, 2_000_000_000))
+    assert perception_fingerprint(settings) != with_model
 
 
 def test_oep_subject_split_and_pair_gap(tmp_path: Path) -> None:

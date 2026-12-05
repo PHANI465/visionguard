@@ -1,10 +1,29 @@
 """Identify the perception implementation, settings and model files behind cached data."""
 
+import functools
 import hashlib
 import json
 from pathlib import Path
 
 from backend.config import Settings
+
+_CHUNK_BYTES = 1 << 20
+
+
+@functools.cache
+def _content_digest(path: str, size: int, mtime_ns: int) -> str:
+    """SHA-256 of a model file. Keyed on (path, size, mtime) so each file is hashed once per process.
+
+    The fingerprint itself uses only the content, so a copied model directory (a worktree, a fresh
+    clone, a redeploy) with new timestamps still matches its caches.
+    """
+    del size, mtime_ns  # cache key only
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(_CHUNK_BYTES), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
 
 _SETTINGS = {
     "target_fps",
@@ -29,7 +48,7 @@ def perception_fingerprint(settings: Settings) -> str:
         for file in sorted((backend / package).glob("*")):
             if file.suffix in {".py", ".yaml"} and file != Path(__file__):
                 digest.update(file.relative_to(backend).as_posix().encode())
-                digest.update(file.read_bytes())
+                digest.update(file.read_bytes().replace(b"\r\n", b"\n"))  # checkout line endings
     model = settings.object_model
     models = settings.models_dir
     assets = (
@@ -49,5 +68,5 @@ def perception_fingerprint(settings: Settings) -> str:
             if file.is_file():
                 stat = file.stat()
                 digest.update(file.relative_to(models).as_posix().encode())
-                digest.update(f"{stat.st_size}:{stat.st_mtime_ns}".encode())
+                digest.update(_content_digest(str(file), stat.st_size, stat.st_mtime_ns).encode())
     return digest.hexdigest()
