@@ -3,6 +3,7 @@
 from collections import deque
 from dataclasses import asdict
 from pathlib import Path
+from statistics import median
 from uuid import uuid4
 
 from backend.activity.clips import clip_labels
@@ -11,11 +12,20 @@ from backend.anomaly.profiles import load_builtin_profiles
 from backend.anomaly.scorer import build_scorer
 from backend.config import Settings
 from backend.core.events import PersonEvent, PhoneEpisodeEvent
-from backend.core.types import ActivityLabel, ActivityPrediction, FusedFeatures, ObjectClass, SeverityLevel
+from backend.core.types import (
+    ActivityLabel,
+    ActivityPrediction,
+    BBox,
+    FusedFeatures,
+    ObjectClass,
+    SeverityLevel,
+)
 from backend.objects.region import RegionObjects
 from backend.perception.perceptor import DefaultPerceptor
+from backend.tracking.association import fraction_inside
+from backend.tracking.people import TrackingThresholds, median_box
 from backend.tracking.replay_inputs import InputCache
-from backend.tracking.scoring import Replay, ReplayFrame, ReplayPerson, read_truth, score_clip
+from backend.tracking.scoring import Replay, ReplayFrame, ReplayPerson, Segment, read_truth, score_clip
 
 
 def dropouts(rows: list[tuple[float, bool]], intervals: list[tuple[float, float]]) -> list[float]:
@@ -36,6 +46,50 @@ def dropouts(rows: list[tuple[float, bool]], intervals: list[tuple[float, float]
     return gaps
 
 
+def seat_cues(
+    frames: list[tuple[float, dict[int, BBox]]],
+    labels: list[Segment],
+    identities: dict[str, int],
+    period: float,
+) -> dict[str, list[float]]:
+    """Summarize visible geometry across all annotated spans without retaining face or body data."""
+    if "A" not in identities:
+        return {}
+    subject = identities["A"]
+    reference_end = TrackingThresholds.seat_settle_s + period
+    seed = [boxes[subject] for at, boxes in frames if at <= reference_end and subject in boxes]
+    if not seed:
+        return {}
+    anchor = median_box(seed)
+    cues: dict[str, list[float]] = {}
+    for row in labels:
+        identity = identities.get(row.person)
+        if identity is None:
+            continue
+        comparisons = [
+            boxes[identity] for at, boxes in frames if row.start <= at < row.end and identity in boxes
+        ]
+        if not comparisons:
+            continue
+        overlap = [max(fraction_inside(box, anchor), fraction_inside(anchor, box)) for box in comparisons]
+        measures = {"overlap": overlap}
+        if row.person == "A":
+            measures |= {
+                "height": [box.height / anchor.height for box in comparisons],
+                "width": [box.width / anchor.width for box in comparisons],
+                "center_y": [(box.center[1] - anchor.center[1]) / anchor.height for box in comparisons],
+                "center_x": [(box.center[0] - anchor.center[0]) / anchor.width for box in comparisons],
+                "aspect": [(box.width / box.height) / (anchor.width / anchor.height) for box in comparisons],
+            }
+        for cue, values in measures.items():
+            cues[f"{row.person} {row.value} {row.start:g}-{row.end:g} {cue}"] = [
+                round(min(values), 3),
+                round(median(values), 3),
+                round(max(values), 3),
+            ]
+    return cues
+
+
 def replay(
     cache: InputCache, settings: Settings, videos: Path, options: dict[str, object]
 ) -> dict[str, object]:
@@ -50,6 +104,7 @@ def replay(
         seen: list[PersonEvent] = []
         episodes: list[PhoneEpisodeEvent] = []
         frames: list[ReplayFrame] = []
+        geometry: list[tuple[float, dict[int, BBox]]] = []
         predictions: deque[FusedFeatures] = deque()
         prediction: ActivityPrediction | None = None
         activity_right = activity_total = 0
@@ -82,6 +137,8 @@ def replay(
                     regions=row.regions,
                 )
                 availability.append((at, fused.signals.phone_visible))
+                if options.get("seat_cues"):
+                    geometry.append((at, {person.person_id: person.bbox for person in fused.people}))
                 raw = ObjectClass.PHONE in row.legacy_region or any(
                     detection.label == ObjectClass.PHONE
                     and detection.confidence >= settings.object_confidence
@@ -155,6 +212,9 @@ def replay(
             "phone_recall": [phone_hits, phone_total],
             "pose_recall": [pose_hits, pose_total],
             "focused_high": focused_high,
+            "seat_cues": seat_cues(geometry, people[name], metrics.mapping, 1 / settings.target_fps)
+            if geometry
+            else {},
             "raw_dropouts_s": dropouts(raw_availability, spans),
             "held_dropouts_s": dropouts(availability, spans),
         }

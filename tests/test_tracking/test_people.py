@@ -259,3 +259,53 @@ def test_pose_and_face_association_respects_cap_and_rejects_standing_seat() -> N
     tracker.update(frame(4.2), seen)
     tracker.update(frame(4.8), seen)
     assert [(e.event, e.state) for e in tracker.events] == [("state_changed", PresenceState.AWAY)]
+
+
+def test_deeper_or_raised_narrow_subject_is_away_without_a_second_seat() -> None:
+    tracker = PeopleTracker(1, thresholds(seat_settle_s=1.0))
+    seated = BBox(0.1, 0.3, 0.65, 1)
+    for ts in (0, 1):
+        tracker.update(frame(ts), [Observation(seated, 1)])
+    deeper = BBox(0.23, 0.46, 0.53, 0.84)
+    tracker.update(frame(1.2), [Observation(deeper, 1)])
+    (person,) = tracker.update(frame(1.7), [Observation(deeper, 1)])
+    assert person.state == PresenceState.AWAY
+    assert person.seat == 1
+    raised = BBox(0.23, 0.01, 0.53, 0.92)
+    tracker.update(frame(2), [Observation(raised, 1)])
+    (person,) = tracker.update(frame(3.2), [Observation(raised, 1)])
+    assert person.state == PresenceState.AWAY
+    assert person.seat == 1
+    tracker.update(frame(3.4), [Observation(seated, 1)])
+    (person,) = tracker.update(frame(3.9), [Observation(seated, 1)])
+    assert person.state == PresenceState.PRESENT
+    assert [(event.event, event.state) for event in tracker.events] == [
+        ("state_changed", PresenceState.PRESENT)
+    ]
+
+
+def test_leaning_visitor_cannot_create_overlapping_seat_but_uses_separate_chair() -> None:
+    tracker = PeopleTracker(2, thresholds(seat_settle_s=1.0))
+    primary = Observation(BBox(0.1, 0.2, 0.5, 0.95), 1)
+    leaning = Observation(BBox(0.33, 0.15, 0.63, 0.9), 2)
+    tracker.update(frame(0), [primary, leaning])
+    people = tracker.update(frame(1.2), [primary, leaning])
+    assert [(p.seat, p.state) for p in people] == [(1, PresenceState.PRESENT), (None, PresenceState.AWAY)]
+    separate = Observation(BBox(0.7, 0.25, 0.9, 0.8), 2)
+    tracker.update(frame(1.4), [primary, separate])
+    people = tracker.update(frame(2.5), [primary, separate])
+    assert [(p.seat, p.state) for p in people] == [(1, PresenceState.PRESENT), (2, PresenceState.PRESENT)]
+
+
+def test_seat_reference_adapts_to_sustained_in_zone_geometry() -> None:
+    tracker = PeopleTracker(1, thresholds(seat_settle_s=1.0))
+    seated = BBox(0.1, 0.15, 0.55, 0.95)
+    adjusted = BBox(0.1, 0.25, 0.45, 0.9)
+    for ts in (0, 1):
+        tracker.update(frame(ts), [Observation(seated, 1)])
+    tracker.update(frame(1.2), [Observation(adjusted, 1)])
+    assert tracker._seats[1] == seated
+    for ts in (2.3, 3.3):
+        tracker.update(frame(ts), [Observation(adjusted, 1)])
+    assert tracker._seats[1] == adjusted
+    assert not tracker.events

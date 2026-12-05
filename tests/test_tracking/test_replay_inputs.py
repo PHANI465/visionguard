@@ -1,4 +1,4 @@
-﻿from backend.tracking.replay_inputs import InputCache
+from backend.tracking.replay_inputs import InputCache
 from scripts.score_tracking_inputs import dropouts
 
 

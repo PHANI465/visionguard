@@ -13,7 +13,7 @@ import structlog
 from backend.core.events import PersonEvent, PersonEventKind, ts_to_dt
 from backend.core.types import BBox, FloatArray, Frame, PresenceState, TrackedPerson
 from backend.tracking.appearance import AppearanceWorker, unit
-from backend.tracking.association import Observation, match_boxes
+from backend.tracking.association import Observation, fraction_inside, match_boxes
 
 log = structlog.get_logger(__name__)
 
@@ -48,6 +48,15 @@ class TrackingThresholds:
     seat_width_fraction: float = 0.40
     seat_height_fraction: float = 0.32
     seat_exit_margin: float = 1.25
+    # At this scale a short box is a partial or deeper view, even if its center still overlaps the seat.
+    seat_min_height_ratio: float = 0.65
+    # Raising the center by roughly a fifth of the seated height and narrowing the body indicates standing.
+    seat_raised_center_fraction: float = 0.18
+    seat_raised_aspect_ratio: float = 0.75
+    # Footprints sharing at least a third of the smaller zone belong to the same seating area.
+    seat_zone_overlap: float = 1 / 3
+    # Update a seat only after a sustained stable in-zone pose, so initial leaning does not pin its center.
+    seat_adapt_s: float = 2.0
     presence_confirm_s: float = 0.4
     subject_confirm_s: float = 1.4
     seat_samples: int = 24
@@ -65,6 +74,7 @@ class _Person:
     absent_at: float | None = None
     stable_at: float | None = None
     stable_box: BBox | None = None
+    learning_seat: bool = False
     pending_state: PresenceState | None = None
     pending_at: float = 0.0
     gallery: deque[FloatArray] = field(default_factory=deque, repr=False)
@@ -182,17 +192,33 @@ class PeopleTracker:
             (y - sy) / max(t.seat_min_radius, t.seat_height_fraction * seat.height),
         )
 
+    def _seat_scale(self, box: BBox, seat: BBox) -> bool:
+        t = self.thresholds
+        raised = seat.center[1] - box.center[1] >= t.seat_raised_center_fraction * seat.height
+        broad_enough = box.width * seat.height >= t.seat_raised_aspect_ratio * box.height * seat.width
+        return box.height >= t.seat_min_height_ratio * seat.height and (not raised or broad_enough)
+
+    def _in_seat(self, box: BBox, seat: BBox, limit: float = 1.0) -> bool:
+        return self._seat_distance(box, seat) <= limit and self._seat_scale(box, seat)
+
+    def _overlapping_seat(self, box: BBox, except_seat: int | None = None) -> bool:
+        return any(
+            max(fraction_inside(box, seat), fraction_inside(seat, box)) >= self.thresholds.seat_zone_overlap
+            for seat_id, seat in self._seats.items()
+            if seat_id != except_seat
+        )
+
     def _presence(self, frame: Frame, person: _Person, state: PresenceState) -> None:
         if person.state != state:
             person.state = state
             self._event(frame, person, "state_changed")
         person.pending_state = None
 
-    def _seating(self, frame: Frame, person: _Person) -> None:
+    def _seating(self, frame: Frame, person: _Person, claimed: dict[int, int]) -> None:
         ts, box, t = frame.timestamp, person.bbox, self.thresholds
         seat = self._seats.get(person.seat) if person.seat is not None else None
         limit = t.seat_exit_margin if person.state == PresenceState.PRESENT else 1.0
-        inside = not person.standing and seat is not None and self._seat_distance(box, seat) <= limit
+        inside = not person.standing and seat is not None and self._in_seat(box, seat, limit)
         desired = PresenceState.PRESENT if inside else PresenceState.AWAY
         if desired == person.state:
             person.pending_state = None
@@ -200,23 +226,39 @@ class PeopleTracker:
             person.pending_state, person.pending_at = desired, ts
         elif ts - person.pending_at >= t.presence_confirm_s:
             self._presence(frame, person, desired)
-        if inside or person.standing:
+        if person.standing or (seat is not None and not self._seat_scale(box, seat)):
             person.samples.clear()
             person.stable_box = None
             return
-        if person.stable_box is None or distance(box, person.stable_box) > t.seat_stability:
-            person.stable_box, person.stable_at = box, ts
+        if (
+            person.stable_box is None
+            or distance(box, person.stable_box) > t.seat_stability
+            or not self._seat_scale(box, person.stable_box)
+            or inside != person.learning_seat
+        ):
+            person.stable_box, person.stable_at, person.learning_seat = box, ts, inside
             person.samples.clear()
         person.samples.append(box)
-        if person.stable_at is None or ts - person.stable_at < t.seat_settle_s:
+        dwell = t.seat_adapt_s if inside else t.seat_settle_s
+        if person.stable_at is None or ts - person.stable_at < dwell:
             return
         settled = median_box(list(person.samples))
-        nearest = min(self._seats, key=lambda i: self._seat_distance(settled, self._seats[i]), default=None)
-        if nearest is None or self._seat_distance(settled, self._seats[nearest]) > 1.0:
+        if inside and person.seat is not None:
+            if not self._overlapping_seat(settled, except_seat=person.seat):
+                self._seats[person.seat] = settled
+            return
+        candidates = [seat_id for seat_id, zone in self._seats.items() if self._in_seat(settled, zone)]
+        nearest = min(candidates, key=lambda i: self._seat_distance(settled, self._seats[i]), default=None)
+        if nearest is None:
+            if self._overlapping_seat(settled):
+                return
             nearest = len(self._seats) + 1
             self._seats[nearest] = settled
+        if claimed.get(nearest, person.person_id) != person.person_id:
+            return
         old = person.seat
         person.seat = nearest
+        claimed[nearest] = person.person_id
         if self.enrolled is None:
             self.enrolled, self.primary_id, self._primary_seat = person.person_id, person.person_id, nearest
         self._presence(frame, person, PresenceState.PRESENT)
@@ -381,7 +423,7 @@ class PeopleTracker:
                 person
                 for person in visible
                 if not person.standing
-                and self._seat_distance(person.bbox, seat) <= 1.0
+                and self._in_seat(person.bbox, seat)
                 and (
                     enrolled.person_id in person.different_from
                     or (
@@ -440,6 +482,13 @@ class PeopleTracker:
                 missing.stable_box = None
                 missing.pending_state = None
                 self._event(frame, missing, "left")
+        claimed = {
+            person.seat: person.person_id
+            for key, person in matches.items()
+            if person.seat is not None
+            and not keyed[key].standing
+            and self._in_seat(keyed[key].bbox, self._seats[person.seat], t.seat_exit_margin)
+        }
         live_keys = set(keyed)
         for key, item in keyed.items():
             person = matches.get(key)
@@ -480,7 +529,7 @@ class PeopleTracker:
                 seat = self._seats.get(person.seat) if person.seat is not None else None
                 person.state = (
                     PresenceState.PRESENT
-                    if not item.standing and seat is not None and self._seat_distance(item.bbox, seat) <= 1.0
+                    if not item.standing and seat is not None and self._in_seat(item.bbox, seat)
                     else PresenceState.AWAY
                 )
                 self._event(frame, person, "returned", absent_s=ts - person.absent_at)
@@ -494,7 +543,7 @@ class PeopleTracker:
                 and self._comparable(sample.box, self._anchor(person))
             ):
                 person.gallery.append(sample.vector.copy())
-            self._seating(frame, person)
+            self._seating(frame, person, claimed)
         self._subject(frame, list(matches.values()))
         primary = self.primary_id if self.enrolled is not None else None
         self.events[:] = [
