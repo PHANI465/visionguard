@@ -204,7 +204,8 @@ export function LiveTile({
           <legend className="font-medium">Overlay layers</legend>
           {(Object.keys(layers) as (keyof OverlayLayers)[]).map((key) => (
             <label key={key} className="flex items-center gap-1">
-              <input type="checkbox" checked={layers[key]} onChange={() => toggleLayer(key)} /> {key}
+              <input type="checkbox" checked={layers[key]} onChange={() => toggleLayer(key)} />
+              {key === "labels" ? "person labels" : key}
             </label>
           ))}
         </fieldset>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { drawOverlay } from "../components/OverlayCanvas";
+import { drawOverlay, drawPhoneIcon } from "../components/OverlayCanvas";
 import { liveMessage } from "../mocks/live";
 import { wsMessageSchema, loginSchema, registerSchema } from "../types/api";
 import { csvEscape, fmtDuration, labelText, levelFromSeverity, toCsv } from "./format";
@@ -86,13 +86,81 @@ describe("overlay drawing", () => {
       beginPath: () => calls.push("path"), moveTo: () => undefined, lineTo: () => undefined,
       stroke: () => calls.push("stroke"), arc: () => undefined, fill: () => calls.push("fill"),
       strokeRect: () => calls.push("rect"), fillText: () => calls.push("text"),
-      strokeStyle: "", fillStyle: "", lineWidth: 1, font: "",
+      setLineDash: () => undefined, roundRect: () => undefined,
+      measureText: () => ({ width: 20 }),
+      strokeStyle: "", fillStyle: "", lineWidth: 1, font: "", globalAlpha: 1,
     } as unknown as CanvasRenderingContext2D;
     const overlay = liveMessage("s1", 130).find((m) => m.type === "overlay")!;
     if (overlay.type !== "overlay") throw new Error("overlay expected");
-    drawOverlay(ctx, overlay, 640, 360, { skeleton: true, face: true, objects: true });
-    drawOverlay(ctx, overlay, 640, 360, { skeleton: false, face: false, objects: false });
+    drawOverlay(ctx, overlay, 640, 360, { skeleton: true, face: true, objects: true, labels: true });
+    drawOverlay(ctx, overlay, 640, 360, { skeleton: false, face: false, objects: false, labels: false });
     expect(calls).toContain("stroke");
     expect(calls).toContain("rect");
+  });
+
+  it("draws multi-person colours, away dashes, box-only, phone icon and labels", () => {
+    const dashes: number[][] = [];
+    const ctx = {
+      clearRect: () => undefined,
+      save: () => undefined,
+      restore: () => undefined,
+      scale: () => undefined,
+      beginPath: () => undefined,
+      moveTo: () => undefined,
+      lineTo: () => undefined,
+      stroke: () => undefined,
+      arc: () => undefined,
+      fill: () => undefined,
+      strokeRect: () => undefined,
+      fillText: () => undefined,
+      roundRect: () => undefined,
+      measureText: () => ({ width: 40 }),
+      setLineDash: (d: number[]) => { dashes.push(d); },
+      strokeStyle: "",
+      fillStyle: "",
+      lineWidth: 1,
+      font: "",
+      globalAlpha: 1,
+    } as unknown as CanvasRenderingContext2D;
+    drawOverlay(
+      ctx,
+      {
+        type: "overlay",
+        session_id: "s",
+        timestamp: new Date().toISOString(),
+        sequence: 1,
+        width: 960,
+        height: 540,
+        persons: [
+          {
+            person_id: 1,
+            seat: 1,
+            state: "present",
+            phone: "texting",
+            track_id: 1,
+            keypoints: [[0.5, 0.5, 0.9]],
+            bbox: [0.3, 0.1, 0.5, 0.9],
+          },
+          {
+            person_id: 2,
+            seat: 2,
+            state: "away",
+            phone: "none",
+            track_id: 2,
+            keypoints: [],
+            bbox: [0.55, 0.1, 0.75, 0.9],
+          },
+        ],
+        face: null,
+        objects: [],
+        severity: 0.2,
+        level: "low",
+      },
+      640,
+      360,
+      { skeleton: true, face: false, objects: false, labels: true },
+    );
+    expect(dashes.some((d) => d.length > 0)).toBe(true);
+    drawPhoneIcon(ctx, 10, 10);
   });
 });

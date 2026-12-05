@@ -22,13 +22,16 @@ describe("rulesProfileIo", () => {
   it("downloadProfileJson creates a named anchor click", () => {
     const click = vi.fn();
     const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mock");
-    const anchor = { click: click, href: "", download: "" } as unknown as HTMLAnchorElement;
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mock");
+    const anchor = { click, href: "", download: "" } as unknown as HTMLAnchorElement;
     vi.spyOn(document, "createElement").mockReturnValue(anchor);
+    vi.spyOn(document.body, "appendChild").mockImplementation((node) => node);
+    vi.spyOn(document.body, "removeChild").mockImplementation((node) => node);
 
     downloadProfileJson(defaultProfile("exam_strict"));
     expect(click).toHaveBeenCalled();
     expect(anchor.download).toBe("exam_strict-rules.json");
+    create.mockRestore();
     revoke.mockRestore();
   });
 

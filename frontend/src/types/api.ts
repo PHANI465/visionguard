@@ -53,6 +53,12 @@ export type AnomalyEventOut = Omit<Schemas["AnomalyEventOut"], "level" | "activi
   level: Exclude<SeverityLevel, "none">;
   activity_label: ActivityLabel | null;
 };
+export type PeopleOut = Schemas["PeopleOut"];
+export type PersonSummary = Schemas["PersonSummaryOut"];
+export type PresenceInterval = Schemas["PresenceIntervalOut"];
+export type PresenceState = Schemas["PresenceState"];
+export type PhoneEpisode = Schemas["PhoneEpisodeOut"];
+export type PhoneInteraction = Schemas["PhoneInteraction"];
 
 export interface Paginated<T> {
   items: T[];
@@ -126,6 +132,12 @@ export const wsMessageSchema = z.discriminatedUnion("type", [
     persons: z.array(
       z.object({
         track_id: z.number().nullable().optional(),
+        person_id: z.number().optional(),
+        seat: z.number().nullable().optional(),
+        state: z.enum(["present", "away", "absent"]).optional(),
+        phone: z
+          .union([z.enum(["none", "calling", "texting", "browsing", "holding"]), z.null()])
+          .optional(),
         keypoints: z.array(z.tuple([z.number(), z.number(), z.number()])),
         bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).nullable().optional(),
       }),
