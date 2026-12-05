@@ -45,6 +45,17 @@
       "severity": 0.75,
       "cooldown_s": 10,
       "enabled": true
+    },
+    {
+      "id": "subject_changed",
+      "description": "different person occupying the enrolled subject's seat",
+      "signal": "subject_mismatch",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 2,
+      "severity": 0.9,
+      "cooldown_s": 10,
+      "enabled": true
     }
   ],
   "thresholds": {

@@ -26,6 +26,7 @@ from backend.config import get_settings
 from backend.core.protocols import ActivityClassifier
 from backend.core.testing import make_fused
 from backend.core.types import ActivityPrediction, FusedFeatures
+from backend.tracking.cache import perception_fingerprint
 
 
 def evaluate(
@@ -142,7 +143,8 @@ def evaluate_clips(
     """Compare candidates and the deployed decision against the same timestamp labels as the pipeline."""
     settings = get_settings()
     segments = clip_labels(labels)
-    cached = {r.path.stem: r for r in recordings(directory)}
+    fingerprint = perception_fingerprint(settings)
+    cached = {r.path.stem: r for r in recordings(directory, expected_fingerprint=fingerprint)}
     profile = load_builtin_profiles(settings.rules_dir)[profile_name]
     torch.set_num_threads(min(torch.get_num_threads(), 2))
     default_folds = model_path.parent / f"{model_path.stem}.loco"

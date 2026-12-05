@@ -1,11 +1,41 @@
 from uuid import UUID
 
 from backend.core.events import OverlayEvent, OverlayFace, OverlayObject, OverlayPerson, ts_to_dt
-from backend.core.types import BBox, FusedFeatures, SeverityLevel
+from backend.core.types import BBox, FusedFeatures, PersonPose, SeverityLevel
 
 
 def coordinates(box: BBox) -> tuple[float, float, float, float]:
     return box.x1, box.y1, box.x2, box.y2
+
+
+def _keypoints(pose: PersonPose) -> list[tuple[float, float, float]]:
+    return [(float(x), float(y), float(v)) for x, y, _, v in pose.keypoints]
+
+
+def _people(fused: FusedFeatures) -> list[OverlayPerson]:
+    if fused.people:
+        return [
+            OverlayPerson(
+                track_id=person.track_id,
+                bbox=coordinates(person.bbox),
+                person_id=person.person_id,
+                seat=person.seat,
+                state=person.state,
+                phone=person.phone,
+                keypoints=_keypoints(fused.pose.persons[person.pose_index])
+                if person.pose_index is not None
+                else [],
+            )
+            for person in fused.people
+        ]
+    return [
+        OverlayPerson(
+            track_id=pose.track_id,
+            keypoints=_keypoints(pose),
+            bbox=coordinates(pose.bbox) if pose.bbox else None,
+        )
+        for pose in fused.pose.persons
+    ]
 
 
 def to_overlay_event(
@@ -20,14 +50,7 @@ def to_overlay_event(
         height=fused.frame_size[1],
         severity=severity,
         level=level,
-        persons=[
-            OverlayPerson(
-                track_id=p.track_id,
-                keypoints=[(float(x), float(y), float(v)) for x, y, _, v in p.keypoints],
-                bbox=coordinates(p.bbox) if p.bbox else None,
-            )
-            for p in fused.pose.persons
-        ],
+        persons=_people(fused),
         face=OverlayFace(
             bbox=coordinates(gaze.face_bbox) if gaze.face_bbox else None,
             yaw=gaze.yaw_deg,

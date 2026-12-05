@@ -15,6 +15,7 @@ from backend.anomaly.scorer import HybridAnomalyScorer
 from backend.config import get_settings
 from backend.core.types import ActivityLabel as Label
 from backend.core.types import SeverityLevel
+from backend.tracking.cache import perception_fingerprint
 from scripts.collect_training_data import collect
 
 pytestmark = pytest.mark.models
@@ -32,7 +33,10 @@ def cached(clip: str) -> Recording:
                 from_video=VIDEOS / clip, labels=VIDEOS / "labels.csv", out=CACHE, subject=None
             )
         )
-    return next(record for record in recordings(CACHE) if record.path == path)
+    fingerprint = perception_fingerprint(get_settings())
+    return next(
+        record for record in recordings(CACHE, expected_fingerprint=fingerprint) if record.path == path
+    )
 
 
 @lru_cache

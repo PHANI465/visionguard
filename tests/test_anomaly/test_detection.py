@@ -196,6 +196,8 @@ def test_sustained_baseline_shift_cannot_raise_medium_without_a_rule() -> None:
         ),
         ("security_strict", "multiple_people", "person_count", 1, "second_person", SeverityLevel.HIGH),
         ("security_strict", "absent", "eyes_closed", 7, "absent", SeverityLevel.MEDIUM),
+        ("exam_strict", "focused_work", "subject_mismatch", 3, "subject_changed", SeverityLevel.HIGH),
+        ("security_strict", "focused_work", "subject_mismatch", 3, "subject_changed", SeverityLevel.HIGH),
         ("call_center", "idle", "pose_present", 123, "idle", SeverityLevel.LOW),
         ("call_center", "absent", "eyes_closed", 123, "absent", SeverityLevel.MEDIUM),
         ("call_center", "multiple_people", "pose_present", 5, "multiple_people", SeverityLevel.MEDIUM),

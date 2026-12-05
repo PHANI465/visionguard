@@ -30,12 +30,19 @@ class Recording:
         return [Signals(**row["signals"]) for row in rows]
 
 
-def recordings(directory: Path) -> list[Recording]:
+def recordings(directory: Path, *, expected_fingerprint: str | None = None) -> list[Recording]:
     result = []
     for path in sorted(directory.glob("*.npz")):
         with np.load(path, allow_pickle=False) as data:
             if int(data["schema_version"]) != FEATURE_SCHEMA_VERSION:
                 raise ValueError(f"{path}: incompatible schema_version")
+            if expected_fingerprint is not None and (
+                "perception_fingerprint" not in data
+                or str(data["perception_fingerprint"]) != expected_fingerprint
+            ):
+                raise ValueError(
+                    f"{path}: stale perception cache; rebuild with scripts/collect_training_data.py"
+                )
             vectors = data["vectors"].astype(np.float32)
             timestamps = data["timestamps"].astype(np.float64)
             labels = np.array(
