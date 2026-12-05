@@ -2,7 +2,7 @@
 
 ## Status
 
-The eight original clips were evaluated on `feat/intelligence` on 2026-12-04 using the ground truth from `fb6327f`. The lead authorized a 3 GiB RAM floor for this acceptance run. Identity, presence, phone episode and regression gates missed. Latency passed. OEP comparisons and the two new clips remain pending data.
+The eight original clips were evaluated on `feat/intelligence` on 2026-12-04 using the ground truth from `fb6327f`. The first acceptance used a 3 GiB RAM floor and missed the identity, presence, phone episode and regression gates. The fixes were iterated on a single in-memory capture. The final rerun met the requested original-clip gates under the amended 3.5 GiB floor. OEP comparisons and the two new clips remain pending data.
 
 The labels omit transitions and cover only unambiguous spans of `talking.mp4`. The lead labeled the held-phone spans in `phone.mp4` (27–38.5 s) and `idle.mp4` (6.5–20 s) as browsing because thumbs are obscured. Per-type scores for those spans are low confidence. Episode boundaries remain firm. [Labeling notes](../../../data/sample_videos/README.md)
 
@@ -27,7 +27,7 @@ Sources for model and license details are the [OpenAI CLIP repository](https://g
 
 The OEP evaluator sorts numeric subject IDs and uses the first half for tuning and the second half for the test. Same-subject pairs are separated by at least 60 seconds. Different-subject pairs benefit from different rooms, which makes those negatives easier than the shared-room problem. The pair comparison is appearance-only. Live re-ID also subtracts a distance penalty and rejects candidates beyond the position radius. Labelled walk-in intervals are required for the proctor-excluded switch rate.
 
-## Provisional thresholds
+## First-run thresholds
 
 | Decision | Default |
 |---|---|
@@ -40,7 +40,7 @@ The OEP evaluator sorts numeric subject IDs and uses the first half for tuning a
 
 All tracking durations use frame timestamps. The OEP tune split has yet to select operating values. Clothing changes, similar outfits, long moves and crowded scenes may defeat this setup.
 
-## Acceptance and verification
+## First acceptance run at `80f7489`
 
 | Brief item | Acceptance target | Result |
 |---|---|---|
@@ -148,7 +148,7 @@ Sampled every 100 ms as the sum of resident working sets for `uv` and its live d
 
 Raw logs and per-command memory summaries are in the ignored `data/training/tracking/acceptance-w3/` directory. The clip score and replay caches are in `data/training/tracking/`.
 
-## Local verification
+## First-run local verification
 
 - `uv run --no-sync ruff check .` and `uv run --no-sync ruff format --check .` passed.
 - `uv run --no-sync mypy backend scripts` passed for all 90 source files.
@@ -172,7 +172,7 @@ uv run --no-sync pytest tests/test_tracking tests/test_scripts/test_evaluate_tra
 
 ## Real-model commands
 
-This acceptance used the lead's 3 GiB exception. For other runs, use rule 5 with 5 GiB free. Confirm Docker is idle apart from dev services, acquire the shared heavy-job lock atomically and release it after the command. Inference and evaluation run with no data loader workers.
+The first run used the lead's 3 GiB exception. The current B3 floor is 3.5 GiB. Confirm Docker is idle apart from dev services, acquire the shared heavy-job lock atomically and release it after the command. Inference and evaluation run with no data loader workers.
 
 ```powershell
 uv run python scripts/evaluate_tracking.py --oep --split tune --embedder hsv --out data/training/tracking/oep-tune-hsv.md
@@ -188,4 +188,119 @@ Use `--embedder clip` or `--embedder osnet --osnet-weights <local ImageNet-only 
 
 ## Dependencies and contract requests
 
-No dependency or weight downloads. Production defaults to the local HSV implementation pending OEP comparison. The A2 object detector exposes a largest-box region score and a shared class hold, so B3 limits use of that evidence when ownership is ambiguous. Asked for explicit ROI and per-class evidence ownership in [CONTRACT_REQUESTS.md](../CONTRACT_REQUESTS.md).
+No dependency or weight downloads. Production defaults to the local HSV implementation pending OEP comparison. The lead granted the primary ROI and evidence ownership request recorded in [CONTRACT_REQUESTS.md](../CONTRACT_REQUESTS.md).
+
+## Offline iteration after the lead amendment
+
+The only cache-building pass used the heavy lock and started with **4.552 GiB available**. It captured **2,433 frames** across the eight clips at 5 FPS. The cache lived in one process and held YOLO detections and raw track IDs, pose and hand landmarks, faces, candidate phone/book region scores, and per-box HSV vectors. The manifest fingerprint was `457d6d909a5a294a0896303f1b1f6418a81ec326e3a552696f7ba6134ac8b233`. The worker wrote the manifest and aggregate replay results to the ignored `data/training/tracking/offline-w3/` directory. It kept frames' RGB pixels, landmarks and appearance vectors off disk and cleared the in-memory cache when closed.
+
+| Fix | Change and offline result |
+|---|---|
+| Identity | Bridged unambiguous nearby fragments within ByteTrack's 2 s buffer before appearance matching. Used a strict immediate same-person score of 0.92 and a settled score of 0.82 after position penalty. A different-person decision requires at least three comparable settled samples all at or below 0.60 against the incumbent. `absent.mp4` went from three IDs to one with a return at 36.46 s. `talking.mp4` went from seven IDs and one primary switch to three IDs and zero switches. |
+| Signal fallback | Used the nearest pending observation to the enrolled subject's last box or seat to supply gaze, pose and object signals while identity resolved. It carries no persistent ID. The final replay scored 149/149 talking frames with the pose signal. |
+| Evidence ownership | Passed the previous primary ROI to CLIP and keyed phone/book confirmation and hold by person. A single tracked person receives full A2 raw and regional evidence. The final replay reached 92/101 phone detections on `phone.mp4` and 395/436 activity predictions overall. |
+| Episodes | Used the same per-owner held evidence for phone signals and episodes. Across the labeled phone spans, raw gaps between positive samples ranged from 0.400 to 3.584 s. The remaining bounded gaps after hold were 0.400, 1.200 and 2.592 s. The 2.8 s bridge is the longest post-hold gap plus approximately one frame. Opening still needs 1.6 s of sustained evidence, with at most 0.6 s between opening samples. The replay matched 3/3 episodes with one prediction per labeled episode. |
+| Presence | Rejected boxes below 65% of the seated height, or boxes both raised by at least 18% of the seated height and narrowed to below 75% of the seated aspect ratio. Updated the seated median only after 2 s of stable in-zone geometry. Rejected new zones that share at least one-third of the smaller footprint with an existing seat. Measured overlap with settled subject geometry was 0.398–0.428 for the leaning visitor and 0–0.099 for the separate background chair. The replay met 95% presence on all ten labeled person/clip pairs. |
+
+The close-fragment rule can relink a different person who appears near the old box within 2 s. After a longer absence, similar clothing or persistent partial views can leave a person pending and delay a legitimate `subject_mismatch`. A synthetic test exercised the positive path with three distinct settled observations, while an ambiguous candidate produced no mismatch. The new `swap_subject.mp4` remains needed to measure that trade-off with real footage. The eight original clips were used for this offline iteration, so the final rerun measures those clips without a held-out generalization estimate. OEP comparisons and both new clips are pending.
+
+To reproduce the replay, create an ignored control directory on E: and launch `uv run python -m scripts.cache_tracking_inputs --control <directory>` under rule 5. After `ready.json` is published, release the heavy lock. Atomically publish `request.json` containing `{}` to score with the current source or `{"close":true}` to clear the cache and exit. The replay uses cached model outputs and previous-frame appearance samples. The final acceptance commands exercise actual model execution and worker timing.
+
+Local verification before the final model rerun passed Ruff, Ruff formatting, mypy on 93 source files, and **121 selected unit tests**. The unit command excluded the model, integration and camera markers.
+
+## Final model-backed acceptance
+
+The scoped RAM floor for this run was 3.5 GiB. Results below come from the rerun with the updated code on the same eight clips.
+
+| Gate | First run | Final run |
+|---|---|---|
+| Identity | Absent: 3 IDs, no return. Talking: 7 IDs, 1 switch | Absent: 1 ID, left at 15.74 s, returned at 36.46 s. Talking: 3 IDs, 0 switches. Mismatch on 0 clips. |
+| Presence ≥ 95% | 6/10 person/clip pairs | 10/10 person/clip pairs |
+| Episodes at IoU ≥ 0.5 | 1/3 matched, 5 predicted, 0 focused starts | 3/3 matched, 3 predicted, 0 focused starts |
+| Activity ≥ 90.6% | 88.5% (386/436) | 90.6% (395/436) |
+| False HIGH during focused work | `absent.mp4` at 39.9 s | 0 clips |
+| Focused total p95 / throughput | 88.98 ms / 13.84 FPS | 70.80 ms / 15.70 FPS |
+| Real-model tests | 21 passed, 3 failed | 24 passed, 199 deselected, 1 warning |
+| OEP comparisons and ID switches per minute | Pending data | Pending data |
+| Two new clips | Pending recordings and labels | Pending recordings and labels |
+
+### Identity and presence by clip
+
+| Clip | Session IDs before → after | Primary switches before → after | Presence before → after |
+|---|---:|---:|---|
+| `absent.mp4` | 3 → 1 | 1 → 0 | A 32.8% → 97.0% |
+| `book.mp4` | 2 → 2 | 0 → 0 | A 97.3% → 97.3% |
+| `focused.mp4` | 1 → 1 | 0 → 0 | A 98.3% → 98.3% |
+| `idle.mp4` | 3 → 2 | 0 → 0 | A 88.3% → 99.2% |
+| `look_away.mp4` | 1 → 1 | 0 → 0 | A 97.6% → 97.6% |
+| `phone.mp4` | 3 → 2 | 0 → 0 | A 97.1% → 97.1% |
+| `second_person.mp4` | 2 → 2 | 0 → 0 | A 97.2% → 97.2%, B 68.3% → 100.0% |
+| `talking.mp4` | 7 → 3 | 1 → 0 | A 97.2% → 100.0%, B 87.4% → 99.9% |
+
+On the final replay `idle.mp4` changed to away at 23.60 s and returned to present at 33.39 s. The visitor in `second_person.mp4` stayed away while visible. The background chair in `talking.mp4` received a distinct seat at 8.02 s. Brief extra IDs remain on four clips, including a third ID on `talking.mp4` between 8.82 and 10.21 s.
+
+### Phone results
+
+| Clip | Matches before → after | Predicted before → after | Final per-type accuracy |
+|---|---:|---:|---|
+| `phone.mp4` | 1/2 → 2/2 | 3 → 2 | browsing 0.0% (0.00/11.50 s), calling 95.6% (6.69/7.00 s) |
+| `idle.mp4` | 0/1 → 1/1 | 2 → 1 | browsing 0.0% (0.00/13.50 s) |
+
+Browsing type accuracy remains low-confidence under the lead's labeling notes.
+
+Best temporal IoU for each labeled episode was `phone.mp4` browsing 0.893, `phone.mp4` calling 0.845, `idle.mp4` browsing 0.946.
+
+### A2 signals and B2 alerts
+
+| Signal | First run | Final run |
+|---|---:|---:|
+| Book recall | 98/110 | 89.1% (98/110) |
+| Gaze recall | 267/289 | 92.4% (267/289) |
+| No person recall | 87/88 | 98.9% (87/88) |
+| Second person recall | 192/195 | 98.5% (192/195) |
+| Phone recall | 122/175 | 79.4% (139/175) |
+| Focused-work phone FP | 16/1178 | 1.4% (16/1178) |
+| Focused-work gaze FP | 13/1178 | 1.1% (13/1178) |
+| Focused-work no-pose FP | 22/1178 | 0.0% (0/1178) |
+| Focused-work second-person FP | 0/1178 | 0.0% (0/1178) |
+
+Fresh fingerprinted pytest replays measured phone recall of 91.1% (92/101) on `phone.mp4` and 63.5% (47/74) on `idle.mp4`. The first run measured 74.3% and 63.5%, respectively. Talking pose recall went from 90.6% (135/149) to 100.0% (149/149).
+
+Final alert timelines for the B2 checks
+
+- `absent.mp4` — 22.1s low ['absent'] / 22.5s medium ['absent']
+- `phone.mp4` — 28.6s low ['phone_detected'] / 29.0s medium ['phone_detected'] / 29.6s high ['phone_detected'] / 41.8s low ['phone_in_hand'] / 42.2s medium ['phone_in_hand'] / 42.8s high ['phone_in_hand']
+- `second_person.mp4` — 24.8s low ['second_person'] / 25.2s medium ['second_person'] / 25.6s high ['second_person']
+- `look_away.mp4` — 9.0s low ['looking_away'] / 19.0s medium ['looking_away', 'looking_away_long'] / 29.2s low ['looking_away'] / 38.8s medium ['looking_away', 'looking_away_long'] / 51.0s low ['looking_away']
+- `book.mp4` — 19.6s low ['book_visible'] / 34.0s low ['book_visible']
+
+On `absent.mp4`, focused work resumed at 34.7 s, before the 39 s gate.
+
+### Benchmark stages
+
+| Stage | Focused first p50 / p95 | Focused final p50 / p95 | Second person first p50 / p95 | Second person final p50 / p95 |
+|---|---:|---:|---:|---:|
+| pose | 53.38 / 69.89 ms | 48.43 / 54.43 ms | 49.26 / 57.98 ms | 48.98 / 56.49 ms |
+| face | 17.81 / 25.52 ms | 15.96 / 18.56 ms | 16.75 / 26.38 ms | 16.37 / 26.19 ms |
+| objects | 19.12 / 84.93 ms | 17.37 / 67.83 ms | 18.27 / 66.15 ms | 17.83 / 65.79 ms |
+| tracking | 0.77 / 1.26 ms | 0.75 / 0.99 ms | 0.79 / 1.11 ms | 0.82 / 1.07 ms |
+| fusion | 0.11 / 0.19 ms | 0.10 / 0.14 ms | 0.11 / 0.15 ms | 0.11 / 0.14 ms |
+| total | 56.50 / 88.98 ms | 49.68 / 70.80 ms | 51.03 / 69.99 ms | 51.08 / 69.67 ms |
+
+Final capacity was 15.70 FPS on focused and 15.52 FPS on second person. The first run measured 13.84 and 15.38 FPS, respectively.
+
+### Real-model tests
+
+The model suite rebuilt its activity caches after the first-run caches were archived on E:.
+
+### Final command memory
+
+| Command | Available at preflight | Peak tree RSS | Elapsed | Exit code |
+|---|---:|---:|---:|---:|
+| HSV clip evaluator | 5.195 GiB | 1.911 GiB | 178.5 s | 0 |
+| Pipeline evaluator | 5.291 GiB | 2.122 GiB | 178.0 s | 0 |
+| Focused benchmark | 5.183 GiB | 1.073 GiB | 37.2 s | 0 |
+| Second-person benchmark | 5.220 GiB | 1.066 GiB | 24.9 s | 0 |
+| `pytest -m models` | 5.187 GiB | 2.946 GiB | 384.0 s | 0 |
+
+Raw logs and resident-memory summaries remain in the ignored `data/training/tracking/acceptance-w3-final/` directory.
