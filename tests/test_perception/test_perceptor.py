@@ -238,3 +238,31 @@ def test_only_subject_keeps_a2_evidence_outside_the_person_box() -> None:
         assert not process(1.3, []).signals.phone_visible
     finally:
         source.close()
+
+
+def test_secondary_episode_uses_its_held_evidence() -> None:
+    source = DefaultPerceptor(Settings())
+    primary = ObjectDetection(ObjectClass.PERSON, "person", 0.9, BBox(0.1, 0.1, 0.4, 0.95), 1)
+    visitor = ObjectDetection(ObjectClass.PERSON, "person", 0.8, BBox(0.6, 0.1, 0.9, 0.95), 2)
+    phone = ObjectDetection(ObjectClass.PHONE, "cell phone", 0.9, BBox(0.65, 0.55, 0.7, 0.65))
+    events = []
+    try:
+        for sequence in range(10):
+            time = sequence / 5
+            frame = make_frame(sequence, time, 8, 8)
+            raw = [phone] if sequence <= 7 else []
+            fused = source.process_detections(
+                frame,
+                [],
+                Faces(time, 8, 8, []),
+                ObjectsResult(sequence, raw, [primary, visitor], 2),
+                appearance={},
+            )
+            events.extend(source.take_tracking_events())
+        assert not fused.signals.phone_visible
+        assert fused.people[1].phone == "holding"
+        (started,) = [event for event in events if event.type == "phone_episode"]
+        assert started.person_id == 2
+        assert started.event == "started"
+    finally:
+        source.close()

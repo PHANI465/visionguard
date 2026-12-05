@@ -40,6 +40,7 @@ def test_episode_bridges_short_gap_and_dominant_time() -> None:
 def test_session_end_flushes_only_open_episodes() -> None:
     episodes = PhoneEpisodes(PhoneThresholds(min_start_s=1))
     episodes.update(make_frame(timestamp=0), {1: Kind.HOLDING})
+    episodes.update(make_frame(timestamp=0.5), {1: Kind.HOLDING})
     started = episodes.update(make_frame(timestamp=1), {1: Kind.CALLING, 2: Kind.HOLDING})
     (ended,) = episodes.finish(make_frame(sequence=8, timestamp=1.5))
     assert ended.episode_id == started[0].episode_id
@@ -87,3 +88,25 @@ def test_phone_in_overlapping_people_goes_to_single_hand_owner() -> None:
     weak = ObjectDetection(ObjectClass.PHONE, "cell phone", 0.1, a.bbox)
     outside = ObjectDetection(ObjectClass.PHONE, "cell phone", 0.9, BBox(0, 0, 0.05, 0.1))
     assert handheld_owners([a, b], [phone, weak, outside], 0.35, poses=poses) == {0: 2}
+
+
+def test_established_phone_episode_bridges_a_long_dropout_but_spikes_cannot_open_one() -> None:
+    episodes = PhoneEpisodes()
+
+    def step(ts: float, phone_seen: bool):
+        evidence = {1: Kind.HOLDING} if phone_seen else {}
+        return episodes.update(make_frame(timestamp=ts, width=8, height=8), evidence)
+
+    assert not step(0, True)
+    assert not step(2, True)
+    for index in range(1, 8):
+        assert not step(2 + index / 5, True)
+    (start,) = step(3.61, True)
+    assert start.event == "started"
+    assert start.started_at.timestamp() == 2
+    assert not step(5, False)
+    assert not step(6.2, True)
+    (end,) = step(9.2, False)
+    assert end.episode_id == start.episode_id
+    assert end.ended_at is not None
+    assert end.ended_at.timestamp() == pytest.approx(6.2)

@@ -344,7 +344,7 @@ class DefaultPerceptor:
         before_episodes = perf_counter()
         result.people = people
         result.signals.subject_mismatch = tracker.mismatch
-        self._track_phones(frame, result, faces, face_by_box, owners)
+        self._track_phones(frame, result, faces, face_by_box, owners, held)
         self._events = [*tracker.events, *self._events]
         self._last_frame = frame
         end = perf_counter()
@@ -407,6 +407,7 @@ class DefaultPerceptor:
         faces: Faces,
         face_by_box: dict[BBox, int | None],
         owners: dict[int, int],
+        held: Mapping[Hashable, dict[ObjectClass, float]],
     ) -> None:
         boxes: dict[int, ObjectDetection] = {}
         for index, owner in owners.items():
@@ -418,7 +419,7 @@ class DefaultPerceptor:
         evidence: dict[int, PhoneInteraction] = {}
         for person in result.people:
             phone = boxes.get(person.person_id)
-            if phone is None and not (person.is_primary and result.signals.phone_visible):
+            if held.get(("person", person.person_id), {}).get(ObjectClass.PHONE, 0.0) < self._confidence:
                 continue
             pose = result.pose.persons[person.pose_index] if person.pose_index is not None else None
             face_index = face_by_box.get(person.bbox)

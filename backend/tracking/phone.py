@@ -22,7 +22,10 @@ from backend.tracking.association import fraction_inside
 @dataclass(frozen=True)
 class PhoneThresholds:
     min_start_s: float = 1.6
-    max_gap_s: float = 1.0
+    # Opening still needs sustained evidence. Established use can survive occlusion.
+    start_gap_s: float = 0.6
+    # Post-hold dropout max was 2.592 s. Allow one additional 5 FPS frame.
+    max_gap_s: float = 2.8
     min_overlap: float = 0.35
     upper_body_fraction: float = 0.30
     landmark_visibility: float = 0.5
@@ -168,7 +171,8 @@ class PhoneEpisodes:
         now = frame.timestamp
         events = []
         for person_id, pending in list(self._episodes.items()):
-            if now - pending.last > self.thresholds.max_gap_s:
+            gap = self.thresholds.start_gap_s if pending.id is None else self.thresholds.max_gap_s
+            if now - pending.last > gap:
                 if pending.id is not None:
                     events.append(self._event(frame, person_id, pending, ended=True))
                 del self._episodes[person_id]
