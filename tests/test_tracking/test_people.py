@@ -43,7 +43,10 @@ def test_relink_after_occlusion_and_confirmed_absence() -> None:
     assert event.absent_s == pytest.approx(1.9)
     assert event.state == PresenceState.AWAY
     tracker.update(frame(4), [])
-    wrong = tracker.update(frame(6), [Observation(LEFT, 11)], {11: B})
+    stranger = Observation(LEFT, 11)
+    assert not tracker.update(frame(6), [stranger], {11: B})
+    assert not tracker.update(frame(6.5), [stranger], {11: B})
+    wrong = tracker.update(frame(7.5), [stranger], {11: B})
     assert [p.person_id for p in wrong] == [2]
     assert tracker.events[0].event == "appeared"
     tracker.close()
@@ -104,29 +107,52 @@ def test_seat_swap_and_visible_presence_hysteresis() -> None:
     assert not tracker.mismatch
 
 
-def test_passerby_does_not_become_primary_but_seat_occupant_does() -> None:
+def test_ambiguous_crops_cannot_raise_mismatch_but_settled_distinct_subject_can() -> None:
     tracker = PeopleTracker(2, thresholds(seat_settle_s=1.0, subject_confirm_s=1.0))
     subject = Observation(LEFT, 1)
     tracker.update(frame(0), [subject], {1: A})
-    tracker.update(frame(1), [subject])
+    tracker.update(frame(1), [subject], {1: A})
     tracker.update(frame(2), [], {})
     assert tracker.events[0].event == "left"
-    visitor = Observation(RIGHT, 2)
-    assert not tracker.update(frame(2.2), [visitor], {2: B})[0].is_primary
-    assert not tracker.update(frame(4), [visitor])[0].is_primary
-    assert tracker.primary_id == 1
+
+    partial = Observation(BBox(0.13, 0.20, 0.22, 0.50), 2)
+    for time in (4.0, 4.4, 4.8, 5.1):
+        assert not tracker.update(frame(time), [partial], {2: B})
+        assert not tracker.mismatch
+
+    settled = Observation(LEFT, 3)
+    ambiguous = np.array([0.75, 0.66], dtype=np.float32)
+    for time in (5.2, 5.6, 6.0, 6.4):
+        assert not tracker.update(frame(time), [settled], {3: ambiguous})
+        assert not tracker.mismatch
+        assert tracker.events == []
+
+    for time in (6.6, 6.8, 7.0):
+        assert not tracker.update(frame(time), [settled], {3: B})
+    (visitor,) = tracker.update(frame(7.2), [settled], {3: B})
+    assert visitor.person_id == 2
+    assert not visitor.is_primary
     assert not tracker.mismatch
-    visitor = Observation(LEFT, 2)
-    assert not tracker.update(frame(4.2), [visitor])[0].is_primary
-    assert tracker.update(frame(5.3), [visitor])[0].is_primary
+    (visitor,) = tracker.update(frame(8.3), [settled], {3: B})
+    assert visitor.is_primary
     assert tracker.mismatch
     assert tracker.events[-1].event == "subject_mismatch"
-    assert tracker.events[-1].is_primary
     assert tracker.events[-1].state == PresenceState.PRESENT
-    tracker.update(frame(5.6), [Observation(SHIFT, 3), visitor], {3: A})
+
+    tracker.update(frame(8.6), [Observation(BBox(0.12, 0.1, 0.42, 0.95), 4), settled], {4: A, 3: B})
     assert tracker.primary_id == 1
     assert not tracker.mismatch
     assert tracker.events[0].event == "returned"
+
+
+def test_new_bytetrack_id_bridges_recent_motion_with_no_embedding() -> None:
+    tracker = PeopleTracker(2)
+    tracker.update(frame(0), [Observation(LEFT, 1), Observation(RIGHT, 2)])
+    tracker.update(frame(0.6), [Observation(RIGHT, 2)])
+    assert tracker.events[0].event == "left"
+    people = tracker.update(frame(1.0), [Observation(SHIFT, 3), Observation(RIGHT, 2)])
+    assert {item.track_id: item.person_id for item in people} == {3: 1, 2: 2}
+    assert [event.event for event in tracker.events] == ["returned"]
 
 
 def test_background_appearance_job_is_bounded_and_crops_exclude_head() -> None:
@@ -190,10 +216,10 @@ def test_tracker_waits_for_background_reidentification() -> None:
     worker.vectors = {}
     tracker.update(frame(1), [])
     new = Observation(LEFT, 2)
-    assert not tracker.update(frame(2), [new])
+    assert not tracker.update(frame(3), [new])
     assert worker.submitted == [1, 2]
     worker.vectors = {2: A}
-    assert tracker.update(frame(2.2), [new])[0].person_id == 1
+    assert tracker.update(frame(3.2), [new])[0].person_id == 1
     assert tracker.events[0].event == "returned"
     tracker.close()
     assert worker.closed

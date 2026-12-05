@@ -21,11 +21,25 @@ log = structlog.get_logger(__name__)
 @dataclass(frozen=True)
 class TrackingThresholds:
     left_after_s: float = 0.6
-    reid_wait_s: float = 0.6
+    # ByteTrack's ten-update buffer at the target 5 FPS.
+    fragment_s: float = 2.0
+    # Allow a short motion step only with substantial overlap or close centers at comparable scale.
+    fragment_iou: float = 0.25
+    fragment_center: float = 0.12
+    # Leave a wide abstention band for clothing similarity across pose and lighting changes.
     reid_similarity: float = 0.92
-    reid_radius: float = 0.35
-    position_penalty: float = 0.12
+    settled_similarity: float = 0.82
+    different_similarity: float = 0.60
+    # A returning subject can enter away from their seat, but relinks still need position support.
+    reid_radius: float = 0.45
+    position_penalty: float = 0.10
+    # Relative to the stored crop, reject likely partial crops and close-match only seated geometry.
+    comparable_scale: float = 0.65
+    immediate_iou: float = 0.50
     untracked_iou: float = 0.35
+    # Sample settled candidates on successive frames. Established people refresh less often.
+    pending_sample_s: float = 0.18
+    min_distinct_samples: int = 3
     refresh_s: float = 2.0
     gallery_size: int = 4
     seat_settle_s: float = 1.4
@@ -54,7 +68,24 @@ class _Person:
     pending_state: PresenceState | None = None
     pending_at: float = 0.0
     gallery: deque[FloatArray] = field(default_factory=deque, repr=False)
+    different_from: set[int] = field(default_factory=set)
     samples: deque[BBox] = field(default_factory=deque)
+
+
+@dataclass(slots=True, repr=False)
+class _Sample:
+    box: BBox
+    at: float
+    vector: FloatArray
+
+
+@dataclass(slots=True, repr=False)
+class _Pending:
+    anchor: BBox
+    box: BBox
+    since: float
+    last_seen: float
+    samples: deque[_Sample]
 
 
 def distance(first: BBox, second: BBox) -> float:
@@ -91,7 +122,9 @@ class PeopleTracker:
         self._occupant: tuple[int, float] | None = None
         self._records: dict[int, _Person] = {}
         self._seats: dict[int, BBox] = {}
-        self._pending: dict[int, float] = {}
+        self._pending: dict[int, _Pending] = {}
+        self._submitted: dict[int, tuple[BBox, float]] = {}
+        self._cached_job: dict[int, FloatArray] = {}
         self._untracked: dict[int, BBox] = {}
         self._sampled: dict[int, float] = {}
         self._next_id = 1
@@ -190,38 +223,151 @@ class PeopleTracker:
         if old != nearest:
             self._event(frame, person, "seat_changed", previous_seat=old)
 
-    def _participants(
-        self, keyed: Mapping[int, Observation], vectors: Mapping[int, FloatArray]
-    ) -> dict[int, _Person]:
-        active = {p.key: p for p in self._records.values() if p.state != PresenceState.ABSENT}
+    def _comparable(self, box: BBox, reference: BBox) -> bool:
+        t = self.thresholds
+        return min(box.width, reference.width) >= t.comparable_scale * max(
+            box.width, reference.width
+        ) and min(box.height, reference.height) >= t.comparable_scale * max(box.height, reference.height)
+
+    def _fragment(self, box: BBox, previous: BBox) -> bool:
+        t = self.thresholds
+        return self._comparable(box, previous) and (
+            box.iou(previous) >= t.fragment_iou or distance(box, previous) <= t.fragment_center
+        )
+
+    def _anchor(self, person: _Person) -> BBox:
+        return self._seats.get(person.seat, person.bbox) if person.seat is not None else person.bbox
+
+    def _continuity(self, keyed: Mapping[int, Observation], ts: float) -> dict[int, _Person]:
+        t = self.thresholds
+        active = {
+            person.key: person
+            for person in self._records.values()
+            if person.state != PresenceState.ABSENT and ts - person.last_seen <= t.fragment_s
+        }
         matches = {key: active[key] for key in keyed if key in active}
         used = {person.person_id for person in matches.values()}
-        free = [person for person in self._records.values() if person.person_id not in used]
-        pairs = []
-        t = self.thresholds
-        for key, item in keyed.items():
-            if key in matches:
-                continue
-            for person in free:
-                nearby = distance(item.bbox, person.bbox)
-                if nearby > t.reid_radius:
-                    continue
-                if person.state != PresenceState.ABSENT and (key < 0 or person.key < 0):
-                    overlap = item.bbox.iou(person.bbox)
-                    if overlap >= t.untracked_iou:
-                        pairs.append((overlap, key, person.person_id))
-                        continue
-                vec = vectors.get(key)
-                if vec is not None and person.gallery:
-                    similarity = max(float(np.dot(vec, item)) for item in person.gallery)
-                    score = similarity - t.position_penalty * nearby / t.reid_radius
-                    if score >= t.reid_similarity:
-                        pairs.append((score, key, person.person_id))
-        for _, key, person_id in sorted(pairs, reverse=True):
+        pairs = [
+            (item.bbox.iou(person.bbox), -distance(item.bbox, person.bbox), key, person.person_id)
+            for key, item in keyed.items()
+            if key not in matches
+            for person in self._records.values()
+            if person.person_id not in used
+            and ts - person.last_seen <= t.fragment_s
+            and self._fragment(item.bbox, person.bbox)
+        ]
+        for _, _, key, person_id in sorted(pairs, reverse=True):
             if key not in matches and person_id not in used:
                 matches[key] = self._records[person_id]
                 used.add(person_id)
         return matches
+
+    def _sample(
+        self,
+        frame: Frame,
+        keyed: Mapping[int, Observation],
+        active: set[int],
+        embeddings: Mapping[int, FloatArray] | None,
+        cached: Mapping[BBox, FloatArray] | None,
+    ) -> dict[int, _Sample]:
+        if embeddings is not None:
+            return {
+                key: _Sample(keyed[key].bbox, frame.timestamp, unit(vector))
+                for key, vector in embeddings.items()
+                if key in keyed and np.any(vector)
+            }
+        vectors: Mapping[int, FloatArray] = {}
+        if cached is not None:
+            vectors, self._cached_job = self._cached_job, {}
+        elif self.worker is not None:
+            try:
+                vectors = self.worker.poll()
+            except Exception:
+                log.warning("appearance_inference_failed")
+        samples = {
+            key: _Sample(*self._submitted[key], vector)
+            for key, vector in vectors.items()
+            if key in self._submitted and np.any(vector)
+        }
+        t = self.thresholds
+        self._sampled = {key: at for key, at in self._sampled.items() if key in keyed}
+        requests = {
+            key: item.bbox
+            for key, item in keyed.items()
+            if frame.timestamp - self._sampled.get(key, float("-inf"))
+            >= (t.refresh_s if key in active else t.pending_sample_s)
+        }
+        if requests and cached is not None:
+            self._cached_job = {key: cached[box] for key, box in requests.items() if box in cached}
+        if requests and (
+            cached is not None or (self.worker is not None and self.worker.submit(frame, requests))
+        ):
+            self._sampled.update(dict.fromkeys(requests, frame.timestamp))
+            self._submitted = {key: (box, frame.timestamp) for key, box in requests.items()}
+        return samples
+
+    def _candidate(self, key: int, box: BBox, ts: float, live: set[int]) -> _Pending:
+        t = self.thresholds
+        pending = self._pending.get(key)
+        if pending is None:
+            carry = min(
+                (
+                    prior
+                    for prior, item in self._pending.items()
+                    if prior not in live
+                    and ts - item.last_seen <= t.fragment_s
+                    and item.last_seen < ts
+                    and self._fragment(box, item.box)
+                ),
+                key=lambda prior: distance(box, self._pending[prior].box),
+                default=None,
+            )
+            pending = self._pending.pop(carry) if carry is not None else None
+        if pending is None or (
+            distance(box, pending.anchor) > t.seat_stability or not self._comparable(box, pending.anchor)
+        ):
+            pending = _Pending(box, box, ts, ts, deque(maxlen=t.gallery_size))
+        pending.box, pending.last_seen = box, ts
+        self._pending[key] = pending
+        return pending
+
+    @staticmethod
+    def _cosine(vector: FloatArray, gallery: Sequence[FloatArray]) -> float:
+        return max(float(np.dot(vector, reference)) for reference in gallery)
+
+    def _decide(
+        self,
+        item: Observation,
+        pending: _Pending,
+        ts: float,
+        free: list[_Person],
+    ) -> tuple[_Person | None, set[int]]:
+        t = self.thresholds
+        settled = not item.standing and ts - pending.since >= t.seat_settle_s
+        same = []
+        distinct = set()
+        for person in free:
+            anchor = self._anchor(person)
+            samples = [sample for sample in pending.samples if self._comparable(sample.box, anchor)]
+            if not samples or not person.gallery:
+                continue
+            gallery = list(person.gallery)
+            scores = [self._cosine(sample.vector, gallery) for sample in samples]
+            nearby = min(distance(item.bbox, anchor), distance(item.bbox, person.bbox))
+            if nearby <= t.reid_radius:
+                score = (
+                    median(scores) if settled else scores[-1]
+                ) - t.position_penalty * nearby / t.reid_radius
+                if (settled and score >= t.settled_similarity) or (
+                    not item.standing
+                    and item.bbox.iou(anchor) >= t.immediate_iou
+                    and score >= t.reid_similarity
+                ):
+                    same.append((score, person.person_id))
+            if settled and len(scores) >= t.min_distinct_samples and max(scores) <= t.different_similarity:
+                distinct.add(person.person_id)
+        match = self._records[max(same)[1]] if same else None
+        return match, distinct
 
     def _subject(self, frame: Frame, visible: list[_Person]) -> None:
         if self.enrolled is None:
@@ -231,7 +377,24 @@ class PeopleTracker:
         seat = self._seats.get(self._primary_seat) if self._primary_seat is not None else None
         occupant = None
         if enrolled.state == PresenceState.ABSENT and seat is not None:
-            candidates = [p for p in visible if not p.standing and self._seat_distance(p.bbox, seat) <= 1.0]
+            candidates = [
+                person
+                for person in visible
+                if not person.standing
+                and self._seat_distance(person.bbox, seat) <= 1.0
+                and (
+                    enrolled.person_id in person.different_from
+                    or (
+                        len(person.gallery) >= self.thresholds.min_distinct_samples
+                        and enrolled.gallery
+                        and all(
+                            self._cosine(vector, list(enrolled.gallery))
+                            <= self.thresholds.different_similarity
+                            for vector in person.gallery
+                        )
+                    )
+                )
+            ]
             occupant = min(candidates, key=lambda p: self._seat_distance(p.bbox, seat), default=None)
         if occupant is None:
             self._occupant = None
@@ -258,30 +421,13 @@ class PeopleTracker:
         self._last_ts = ts
         self.events.clear()
         keyed = self._keys(observations[: self.limit])
-        vectors = {key: unit(value) for key, value in (embeddings or {}).items()}
-        if cached_appearance is not None:
-            vectors = {
-                key: cached_appearance[item.bbox]
-                for key, item in keyed.items()
-                if item.bbox in cached_appearance
-            }
-        elif self.worker is not None:
-            try:
-                vectors = self.worker.poll()
-            except Exception:
-                log.warning("appearance_inference_failed")
-            self._sampled = {key: value for key, value in self._sampled.items() if key in keyed}
-            requests = {
-                key: item.bbox
-                for key, item in keyed.items()
-                if ts - self._sampled.get(key, float("-inf")) >= t.refresh_s
-            }
-            if self.worker.submit(frame, requests):
-                self._sampled.update(dict.fromkeys(requests, ts))
-        matches = self._participants(keyed, vectors)
-        matched = {p.person_id for p in matches.values()}
+        matches = self._continuity(keyed, ts)
+        samples = self._sample(frame, keyed, set(matches), embeddings, cached_appearance)
+        matched = {person.person_id for person in matches.values()}
         self._pending = {
-            key: value for key, value in self._pending.items() if key in keyed and key not in matches
+            key: pending
+            for key, pending in self._pending.items()
+            if key not in matches and ts - pending.last_seen <= t.fragment_s
         }
         for missing in self._records.values():
             if (
@@ -294,36 +440,41 @@ class PeopleTracker:
                 missing.stable_box = None
                 missing.pending_state = None
                 self._event(frame, missing, "left")
+        live_keys = set(keyed)
         for key, item in keyed.items():
             person = matches.get(key)
+            sample = samples.get(key)
             if person is None:
-                waiting = (
-                    self.worker is not None
-                    and key not in vectors
-                    and any(
-                        p.person_id not in matched
-                        and p.gallery
-                        and distance(item.bbox, p.bbox) <= t.reid_radius
-                        for p in self._records.values()
-                    )
-                )
-                if waiting and ts - self._pending.setdefault(key, ts) < t.reid_wait_s:
+                pending = self._candidate(key, item.bbox, ts, live_keys)
+                if (
+                    sample is not None
+                    and sample.at >= pending.since
+                    and self._fragment(item.bbox, sample.box)
+                ):
+                    pending.samples.append(sample)
+                free = [record for record in self._records.values() if record.person_id not in matched]
+                person, different = self._decide(item, pending, ts, free)
+                if person is None and any(record.person_id not in different for record in free):
                     continue
                 self._pending.pop(key, None)
-                person = _Person(
-                    self._next_id,
-                    key,
-                    item.bbox,
-                    ts,
-                    gallery=deque(maxlen=t.gallery_size),
-                    samples=deque(maxlen=t.seat_samples),
-                )
-                self._records[person.person_id] = person
-                self._next_id += 1
+                if person is None:
+                    person = _Person(
+                        self._next_id,
+                        key,
+                        item.bbox,
+                        ts,
+                        gallery=deque(maxlen=t.gallery_size),
+                        samples=deque(maxlen=t.seat_samples),
+                        different_from=different,
+                    )
+                    person.gallery.extend(evidence.vector.copy() for evidence in pending.samples)
+                    sample = None
+                    self._records[person.person_id] = person
+                    self._next_id += 1
+                    self._event(frame, person, "appeared")
                 matches[key] = person
                 matched.add(person.person_id)
-                self._event(frame, person, "appeared")
-            elif person.state == PresenceState.ABSENT:
+            if person.state == PresenceState.ABSENT:
                 if person.absent_at is None:
                     raise RuntimeError("Absent person is missing its transition timestamp")
                 seat = self._seats.get(person.seat) if person.seat is not None else None
@@ -336,8 +487,13 @@ class PeopleTracker:
                 person.absent_at = None
             person.key, person.bbox, person.last_seen = key, item.bbox, ts
             person.standing = item.standing
-            if key in vectors and np.any(vectors[key]):
-                person.gallery.append(vectors[key].copy())
+            if (
+                sample is not None
+                and not item.standing
+                and self._fragment(item.bbox, sample.box)
+                and self._comparable(sample.box, self._anchor(person))
+            ):
+                person.gallery.append(sample.vector.copy())
             self._seating(frame, person)
         self._subject(frame, list(matches.values()))
         primary = self.primary_id if self.enrolled is not None else None
@@ -364,4 +520,6 @@ class PeopleTracker:
         self._pending.clear()
         self._untracked.clear()
         self._sampled.clear()
+        self._submitted.clear()
+        self._cached_job.clear()
         self.events.clear()
