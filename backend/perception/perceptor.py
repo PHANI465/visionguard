@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -13,6 +13,7 @@ from backend.core.events import PersonEvent, PhoneEpisodeEvent
 from backend.core.protocols import Perceptor
 from backend.core.types import (
     BBox,
+    FloatArray,
     Frame,
     FusedFeatures,
     GazeResult,
@@ -172,7 +173,7 @@ class DefaultPerceptor:
 
     def process(self, frame: Frame) -> FusedFeatures:
         if self._tracker is not None:
-            return self._process_tracked(frame, self._tracker)
+            return self._process_tracked(frame)
         start = perf_counter()
         pose_job = self._pool.submit(
             self._pose.run, lambda: self._detect_pose(frame), PoseResult(frame.sequence, [], None)
@@ -196,7 +197,7 @@ class DefaultPerceptor:
         }
         return result
 
-    def _process_tracked(self, frame: Frame, tracker: PeopleTracker) -> FusedFeatures:
+    def _process_tracked(self, frame: Frame) -> FusedFeatures:
         start = perf_counter()
         pose_job = self._pool.submit(self._pose.run, lambda: self._pose.infer(frame), [])
         face_job = self._pool.submit(
@@ -210,6 +211,24 @@ class DefaultPerceptor:
         poses, pose_ms = pose_job.result()
         faces, face_ms = face_job.result()
         objects, objects_ms = object_job.result()
+        result = self.process_detections(frame, poses, faces, objects)
+        result.latency_ms.update(
+            pose=pose_ms, face=face_ms, objects=objects_ms, total=(perf_counter() - start) * 1000
+        )
+        return result
+
+    def process_detections(
+        self,
+        frame: Frame,
+        poses: list[PersonPose],
+        faces: Faces,
+        objects: ObjectsResult,
+        *,
+        appearance: Mapping[BBox, FloatArray] | None = None,
+    ) -> FusedFeatures:
+        tracker = self._tracker
+        if tracker is None:
+            raise RuntimeError("Tracked detections require people tracking")
         association_start = perf_counter()
         boxes = [face.bbox for face in faces.faces]
         candidates = observations(
@@ -219,7 +238,7 @@ class DefaultPerceptor:
             self._settings.max_tracked_people,
             preferred_track_id=self._primary_track_id,
         )
-        people = tracker.update(frame, candidates)
+        people = tracker.update(frame, candidates, cached_appearance=appearance)
         face_by_box = {item.bbox: item.face_index for item in candidates}
         primary = next((person for person in people if person.is_primary), None)
         self._primary_track_id = primary.track_id if primary else None
@@ -258,12 +277,8 @@ class DefaultPerceptor:
         self._last_frame = frame
         end = perf_counter()
         result.latency_ms = {
-            "pose": pose_ms,
-            "face": face_ms,
-            "objects": objects_ms,
             "tracking": (association_done - association_start + end - before_episodes) * 1000,
             "fusion": (before_episodes - association_done) * 1000,
-            "total": (end - start) * 1000,
         }
         return result
 

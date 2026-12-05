@@ -249,6 +249,8 @@ class PeopleTracker:
         frame: Frame,
         observations: Sequence[Observation],
         embeddings: Mapping[int, FloatArray] | None = None,
+        *,
+        cached_appearance: Mapping[BBox, FloatArray] | None = None,
     ) -> list[TrackedPerson]:
         ts, t = frame.timestamp, self.thresholds
         if self._last_ts is not None and ts < self._last_ts:
@@ -257,7 +259,13 @@ class PeopleTracker:
         self.events.clear()
         keyed = self._keys(observations[: self.limit])
         vectors = {key: unit(value) for key, value in (embeddings or {}).items()}
-        if self.worker is not None:
+        if cached_appearance is not None:
+            vectors = {
+                key: cached_appearance[item.bbox]
+                for key, item in keyed.items()
+                if item.bbox in cached_appearance
+            }
+        elif self.worker is not None:
             try:
                 vectors = self.worker.poll()
             except Exception:
