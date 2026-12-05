@@ -12,41 +12,10 @@ from backend.anomaly.scorer import build_scorer
 from backend.config import Settings
 from backend.core.events import PersonEvent, PhoneEpisodeEvent
 from backend.core.types import ActivityLabel, ActivityPrediction, FusedFeatures, ObjectClass, SeverityLevel
-from backend.objects.detector import EvidenceHold
 from backend.objects.region import RegionObjects
 from backend.perception.perceptor import DefaultPerceptor
-from backend.tracking.replay_inputs import InputCache, TrackerInputs
+from backend.tracking.replay_inputs import InputCache
 from backend.tracking.scoring import Replay, ReplayFrame, ReplayPerson, read_truth, score_clip
-
-
-class LegacyEvidence:
-    """Reconstruct the baseline's class hold from captured raw and regional evidence."""
-
-    def __init__(self, confidence: float) -> None:
-        self.confidence = confidence
-        self.hold = EvidenceHold()
-        self.previous: dict[ObjectClass, tuple[float, float, int]] = {}
-        self.last = float("-inf")
-
-    def objects(self, row: TrackerInputs) -> RegionObjects:
-        current = row.legacy_region.copy()
-        held = current.copy()
-        for item in row.objects.detections:
-            if item.confidence >= self.confidence:
-                current[item.label] = max(current.get(item.label, 0.0), item.confidence)
-        for kind in self.hold.classes:
-            prior = self.previous.get(kind)
-            if kind in current:
-                streak = prior[2] + 1 if prior and prior[0] == self.last else 1
-                self.previous[kind] = (row.frame.timestamp, current[kind], streak)
-            elif prior and not any(label != kind and label in current for label in self.hold.classes):
-                at, score, streak = prior
-                if streak >= self.hold.confirm_frames and row.frame.timestamp - at <= self.hold.seconds:
-                    held[kind] = score
-        self.last = row.frame.timestamp
-        return RegionObjects(
-            row.frame.sequence, row.objects.detections, row.objects.persons, row.objects.person_count, held
-        )
 
 
 def dropouts(rows: list[tuple[float, bool]], intervals: list[tuple[float, float]]) -> list[float]:
@@ -91,7 +60,6 @@ def replay(
         classifier = build_classifier(settings)
         predictions = deque(maxlen=classifier.window_size)
         scorer = build_scorer(profile, settings)
-        detector = LegacyEvidence(settings.object_confidence)
         perceptor = DefaultPerceptor(settings)
         perceptor.bind_tracking(uuid4())
         origin = rows[0].frame.timestamp
@@ -100,7 +68,18 @@ def replay(
                 at = row.frame.timestamp - origin
                 truth = {label for a, b, label in labels[name] if a <= at < b}
                 fused = perceptor.process_detections(
-                    row.frame, row.poses, row.faces, detector.objects(row), appearance=row.appearance
+                    row.frame,
+                    row.poses,
+                    row.faces,
+                    RegionObjects(
+                        row.frame.sequence,
+                        row.objects.detections,
+                        row.objects.persons,
+                        row.objects.person_count,
+                        row.legacy_region,
+                    ),
+                    appearance=row.appearance,
+                    regions=row.regions,
                 )
                 availability.append((at, fused.signals.phone_visible))
                 raw = ObjectClass.PHONE in row.legacy_region or any(

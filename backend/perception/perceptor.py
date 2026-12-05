@@ -1,9 +1,9 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Hashable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 from time import perf_counter
-from typing import Generic, Protocol, TypeVar
+from typing import Generic, Protocol, TypeVar, runtime_checkable
 from uuid import UUID
 
 import structlog
@@ -27,7 +27,8 @@ from backend.core.types import (
 )
 from backend.gaze.estimator import GazeEstimator, head_angles
 from backend.gaze.face import Faces, MediaPipeFaceBackend
-from backend.objects.detector import EvidenceHold, YoloObjectDetector
+from backend.objects.detector import YoloObjectDetector
+from backend.objects.region import HandheldHistory, RegionObjects, RegionSettings, RegionTarget
 from backend.perception.fusion import fuse
 from backend.pose.backend import MediaPipePoseBackend
 from backend.pose.features import compute_pose_features
@@ -56,6 +57,12 @@ class Detector(Protocol[T]):
     def close(self) -> None: ...
 
 
+@runtime_checkable
+class OwnedDetector(Protocol):
+    def detect_owned(self, frame: Frame, previous: RegionTarget | None) -> RegionObjects: ...
+    def score_region(self, frame: Frame, target: RegionTarget) -> dict[ObjectClass, float]: ...
+
+
 class _Branch(Generic[U]):
     def __init__(self, name: str, factory: Callable[[], Detector[U]]) -> None:
         self.name = name
@@ -63,10 +70,13 @@ class _Branch(Generic[U]):
         self.backend: Detector[U] | None = None
         self.failures = self.consecutive = 0
 
-    def infer(self, frame: Frame) -> U:
+    def get(self) -> Detector[U]:
         if self.backend is None:
             self.backend = self.factory()
-        return self.backend.detect(frame)
+        return self.backend
+
+    def infer(self, frame: Frame) -> U:
+        return self.get().detect(frame)
 
     def run(self, process: Callable[[], V], empty: V) -> tuple[V, float]:
         start = perf_counter()
@@ -119,8 +129,8 @@ class DefaultPerceptor:
         self._last_frame: Frame | None = None
         self._gaze_person: int | None = None
         self._primary_track_id: int | None = None
-        self._regional_person: int | None = None
-        self._handheld_sources: dict[ObjectClass, tuple[float, set[int]]] = {}
+        self._region_target: RegionTarget | None = None
+        self._history = HandheldHistory()
         self._gaze = GazeEstimator(settings)
         self._confidence = settings.object_confidence
 
@@ -197,6 +207,17 @@ class DefaultPerceptor:
         }
         return result
 
+    def _owned_backend(self) -> OwnedDetector | None:
+        backend = self._objects.backend
+        if hasattr(type(backend), "detect_owned") and isinstance(backend, OwnedDetector):
+            return backend
+        return None
+
+    def _detect_tracked_objects(self, frame: Frame) -> ObjectsResult:
+        detector = self._objects.get()
+        owned = self._owned_backend()
+        return owned.detect_owned(frame, self._region_target) if owned else detector.detect(frame)
+
     def _process_tracked(self, frame: Frame) -> FusedFeatures:
         start = perf_counter()
         pose_job = self._pool.submit(self._pose.run, lambda: self._pose.infer(frame), [])
@@ -206,7 +227,9 @@ class DefaultPerceptor:
             Faces(frame.timestamp, frame.width, frame.height, []),
         )
         object_job = self._pool.submit(
-            self._objects.run, lambda: self._objects.infer(frame), ObjectsResult(frame.sequence, [], [], 0)
+            self._objects.run,
+            lambda: self._detect_tracked_objects(frame),
+            ObjectsResult(frame.sequence, [], [], 0),
         )
         poses, pose_ms = pose_job.result()
         faces, face_ms = face_job.result()
@@ -225,6 +248,7 @@ class DefaultPerceptor:
         objects: ObjectsResult,
         *,
         appearance: Mapping[BBox, FloatArray] | None = None,
+        regions: Mapping[BBox, dict[ObjectClass, float]] | None = None,
     ) -> FusedFeatures:
         tracker = self._tracker
         if tracker is None:
@@ -259,16 +283,54 @@ class DefaultPerceptor:
         )
         gaze.face_count, gaze.face_boxes = len(boxes), boxes
         owners = handheld_owners(people, objects.detections, self._confidence, poses=pose.persons)
-        primary_objects = {index for index, owner in owners.items() if primary and owner == primary.person_id}
-        regional_labels = self._regional_labels(frame.timestamp, people, objects, primary, owners)
-        unambiguous = provisional is not None and len(candidates) == 1
-        if provisional is not None and not unambiguous:
+        target = (
+            RegionTarget(subject.bbox, subject.track_id, primary.person_id if primary is not None else None)
+            if subject is not None
+            else None
+        )
+        single = target is not None and len(people) + int(provisional is not None) == 1
+        if single and primary is not None:
+            owners = {
+                index: primary.person_id
+                for index, item in enumerate(objects.detections)
+                if item.label in HANDHELDS and item.confidence >= self._confidence
+            }
+        primary_objects: set[int] | None = {
+            index for index, owner in owners.items() if primary is not None and owner == primary.person_id
+        }
+        if provisional is not None and not single:
             primary_objects = {
                 index
                 for index, item in enumerate(objects.detections)
                 if index not in owners
                 and fraction_inside(item.bbox, provisional.bbox) >= PhoneThresholds.min_overlap
             }
+        if single or fallback:
+            primary_objects = None
+        region = self._subject_region(frame, objects, target, regions)
+        self._region_target = target
+        evidence: dict[Hashable, dict[ObjectClass, float]] = {
+            ("person", person.person_id): {} for person in people
+        }
+        if target is not None:
+            evidence[target.owner] = region
+        for index, item in enumerate(objects.detections):
+            if item.label not in HANDHELDS or item.confidence < self._confidence:
+                continue
+            owner: Hashable = None
+            if index in owners:
+                owner = ("person", owners[index])
+            elif target is not None and (primary_objects is None or index in primary_objects):
+                owner = target.owner
+            if owner is not None:
+                scores = evidence[owner]
+                scores[item.label] = max(scores.get(item.label, 0.0), item.confidence)
+        held = self._history.update(frame.timestamp, evidence)
+        if target is not None or not fallback:
+            visible = held.get(target.owner, {}) if target is not None else {}
+            objects = RegionObjects(
+                frame.sequence, objects.detections, objects.persons, objects.person_count, visible, target
+            )
         association_done = perf_counter()
         result = fuse(
             pose,
@@ -277,8 +339,7 @@ class DefaultPerceptor:
             frame,
             confidence=self._confidence,
             primary_visible=None if fallback else subject is not None,
-            primary_objects=None if fallback or unambiguous else primary_objects,
-            regional_labels=None if fallback or unambiguous else regional_labels,
+            primary_objects=primary_objects,
         )
         before_episodes = perf_counter()
         result.people = people
@@ -312,31 +373,32 @@ class DefaultPerceptor:
         features = compute_pose_features(poses[0]) if poses and (index is not None or fallback) else None
         return PoseResult(frame.sequence, poses, features)
 
-    def _regional_labels(
+    def _subject_region(
         self,
-        timestamp: float,
-        people: list[TrackedPerson],
+        frame: Frame,
         objects: ObjectsResult,
-        primary: TrackedPerson | None,
-        owners: dict[int, int],
-    ) -> set[ObjectClass]:
-        # A2 runs the region stage on the largest box and holds class scores across frames.
-        largest = max(objects.persons, key=lambda person: person.bbox.area, default=None)
-        target = next((person for person in people if largest and person.bbox == largest.bbox), None)
-        current = target.person_id if target else None
-        previous = self._regional_person
-        self._regional_person = current
-        labels = set(ObjectClass) - HANDHELDS
-        sources: dict[ObjectClass, set[int]] = {}
-        for index, owner in owners.items():
-            sources.setdefault(objects.detections[index].label, set()).add(owner)
-        self._handheld_sources.update({label: (timestamp, ids) for label, ids in sources.items()})
-        if primary and primary.person_id == current and previous in (None, current):
-            for label in HANDHELDS:
-                seen_at, ids = self._handheld_sources.get(label, (float("-inf"), set()))
-                if timestamp - seen_at > EvidenceHold.seconds or ids == {primary.person_id}:
-                    labels.add(label)
-        return labels
+        target: RegionTarget | None,
+        recorded: Mapping[BBox, dict[ObjectClass, float]] | None,
+    ) -> dict[ObjectClass, float]:
+        if target is None:
+            return {}
+        previous = self._region_target
+        if recorded is not None:
+            if len(objects.persons) == 1 and isinstance(objects, RegionObjects):
+                return objects.visible_scores.copy()
+            if previous is not None and target.bbox.iou(previous.bbox) >= RegionSettings.min_region_iou:
+                return recorded.get(previous.bbox, recorded.get(target.bbox, {})).copy()
+            return recorded.get(target.bbox, {}).copy()
+        if isinstance(objects, RegionObjects):
+            origin = objects.region_target
+            if origin and origin.bbox == target.bbox and origin.person_id in (None, target.person_id):
+                return objects.visible_scores.copy()
+            if origin is None:
+                largest = max(objects.persons, key=lambda person: person.bbox.area, default=None)
+                if largest is not None and largest.bbox == target.bbox:
+                    return objects.visible_scores.copy()
+        detector = self._owned_backend()
+        return detector.score_region(frame, target) if detector is not None else {}
 
     def _track_phones(
         self,

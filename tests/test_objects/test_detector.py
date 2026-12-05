@@ -138,3 +138,36 @@ def test_held_phone_ends_when_a_book_is_seen(tmp_path: Path, monkeypatch: pytest
     assert scores(1.4, {}) == phone  # nothing seen: the confirmed phone is held
     assert scores(1.6, book) == book  # a book is seen: the phone is not carried over
     det.close()
+
+
+def test_previous_primary_roi_wins_over_larger_bystander(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from backend.objects.region import RegionTarget
+
+    (tmp_path / "yolov8n.pt").touch()
+    monkeypatch.setattr(detector, "YOLO", lambda *a, **kw: Mock())
+    model = YoloObjectDetector(v8n(tmp_path), regional=False)
+    small = BBox(0.1, 0.1, 0.4, 0.8)
+    bigger = BBox(0.5, 0.05, 0.99, 1)
+    others = [
+        ObjectDetection(ObjectClass.PERSON, "person", 0.9, bigger, 8),
+        ObjectDetection(ObjectClass.PERSON, "person", 0.8, small, 7),
+    ]
+    monkeypatch.setattr(model, "_boxes", lambda _: ([], others))
+    recognizer = Mock()
+    recognizer.thresholds.min_region_iou = 0.7
+    recognizer.score.return_value = {ObjectClass.PHONE: 0.8}
+    model._region = recognizer
+    model._pool = ThreadPoolExecutor(1)
+    prior = RegionTarget(BBox(0.11, 0.1, 0.41, 0.8), 7, 1)
+    source = make_frame()
+    try:
+        result = model.detect_owned(source, prior)
+        assert result.region_target == RegionTarget(small, 7, 1)
+        assert result.visible_scores == {ObjectClass.PHONE: 0.8}
+        recognizer.score.assert_called_once_with(source, prior.bbox, owner=prior.owner)
+    finally:
+        model.close()

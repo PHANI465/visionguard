@@ -109,7 +109,7 @@ def test_primary_pose_and_phone_evidence_follow_identity(monkeypatch: pytest.Mon
     def detect_objects(frame: Frame) -> ObjectsResult:
         if frame.sequence < 10:
             return RegionObjects(frame.sequence, [], [enrolled], 1, {ObjectClass.PHONE: 0.9})
-        if frame.sequence in (10, 11):
+        if frame.sequence in (10, 11, 17):
             return RegionObjects(frame.sequence, [phone], [other, enrolled], 2, {ObjectClass.PHONE: 0.9})
         return RegionObjects(frame.sequence, [phone], [other], 1, {ObjectClass.PHONE: 0.9})
 
@@ -148,8 +148,9 @@ def test_primary_pose_and_phone_evidence_follow_identity(monkeypatch: pytest.Mon
         assert fused.pose.persons[0] is first_pose
         primary = next(person for person in fused.people if person.is_primary)
         assert primary.person_id == 1
-        assert not fused.signals.phone_visible
-        assert fused.signals.phone_interaction == "none"
+        # The original subject retains their own confirmed phone through its hold window.
+        assert fused.signals.phone_visible
+        assert fused.signals.phone_interaction == "holding"
         overlay = to_overlay_event(session, run(11), 0, SeverityLevel.NONE)
         box_only = next(person for person in overlay.persons if person.track_id == 2)
         assert box_only.person_id == 2
@@ -163,6 +164,10 @@ def test_primary_pose_and_phone_evidence_follow_identity(monkeypatch: pytest.Mon
         assert not fused.signals.subject_mismatch
         assert not fused.vector.any()
         assert not any(person.is_primary for person in fused.people)
+        fused = run(17)
+        assert any(person.is_primary for person in fused.people)
+        assert not fused.signals.phone_visible
+        assert fused.signals.phone_interaction == "none"
     finally:
         detector.close()
 
@@ -212,3 +217,24 @@ def test_identity_uncertainty_keeps_nearest_subject_signals() -> None:
         assert not p.take_tracking_events()
     finally:
         p.close()
+
+
+def test_only_subject_keeps_a2_evidence_outside_the_person_box() -> None:
+    source = DefaultPerceptor(Settings())
+    body = BBox(0.1, 0.1, 0.4, 0.85)
+    subject = ObjectDetection(ObjectClass.PERSON, "person", 0.8, body, 1)
+    phone = ObjectDetection(ObjectClass.PHONE, "cell phone", 0.8, BBox(0.45, 0.69, 0.5, 0.8))
+
+    def process(ts: float, raw: list[ObjectDetection]):
+        frame = make_frame(sequence=int(ts * 5), timestamp=ts, width=8, height=8)
+        return source.process_detections(
+            frame, [], Faces(ts, 8, 8, []), ObjectsResult(frame.sequence, raw, [subject], 1), appearance={}
+        )
+
+    try:
+        assert process(0.0, [phone]).signals.phone_visible
+        assert process(0.2, [phone]).signals.phone_visible
+        assert process(0.4, []).signals.phone_visible
+        assert not process(1.3, []).signals.phone_visible
+    finally:
+        source.close()
