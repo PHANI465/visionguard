@@ -6,12 +6,29 @@ import { join } from "node:path";
 export const E2E_USER = process.env.E2E_USER ?? "admin";
 export const E2E_PASSWORD = process.env.E2E_PASSWORD ?? "admin-password-123";
 
+let cachedApiToken: { value: string; untilMs: number } | null = null;
+
 export async function login(page: Page, username = E2E_USER, password = E2E_PASSWORD): Promise<void> {
-  await page.goto("/login");
-  await page.getByLabel("Username").fill(username);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Live Monitoring" })).toBeVisible();
+  const monitor = page.getByRole("heading", { name: "Live Monitoring" });
+  const rateLimited = page.getByRole("alert").filter({ hasText: /too many requests/i });
+  for (let attempt = 0; attempt < 8; attempt++) {
+    await page.goto("/login");
+    await page.getByLabel("Username").fill(username);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    const outcome = await Promise.race([
+      monitor.waitFor({ state: "visible", timeout: 30_000 }).then(() => "ok" as const),
+      rateLimited.waitFor({ state: "visible", timeout: 30_000 }).then(() => "limited" as const),
+    ]).catch(() => "timeout" as const);
+    if (outcome === "ok") return;
+    if (outcome === "limited") {
+      const hint = (await rateLimited.textContent()) ?? "";
+      const waitS = Number(hint.match(/(\d+)\s*seconds?/i)?.[1] ?? 10);
+      await page.waitForTimeout((waitS + 2) * 1_000);
+      continue;
+    }
+  }
+  throw new Error("Sign-in failed after retries (rate limit or credentials).");
 }
 
 export async function logout(page: Page): Promise<void> {
@@ -31,13 +48,36 @@ export async function c3Screenshot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: join(reportImgDir, name), fullPage: true });
 }
 
-export async function apiToken(request: APIRequestContext): Promise<string> {
-  const tokenRes = await request.post("/api/v1/auth/login", {
-    data: { username: E2E_USER, password: E2E_PASSWORD },
+export async function stopActiveSessions(request: APIRequestContext): Promise<void> {
+  const token = await apiToken(request);
+  const res = await request.get("/api/v1/sessions?status=active&page_size=100", {
+    headers: { Authorization: `Bearer ${token}` },
   });
-  expect(tokenRes.ok()).toBeTruthy();
-  const { access_token: accessToken } = (await tokenRes.json()) as { access_token: string };
-  return accessToken;
+  if (!res.ok()) return;
+  const data = (await res.json()) as { items?: { id: string }[] };
+  for (const session of data.items ?? []) {
+    await request.post(`/api/v1/sessions/${session.id}/stop`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  }
+}
+
+export async function apiToken(request: APIRequestContext): Promise<string> {
+  if (cachedApiToken && cachedApiToken.untilMs > Date.now()) return cachedApiToken.value;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const tokenRes = await request.post("/api/v1/auth/login", {
+      data: { username: E2E_USER, password: E2E_PASSWORD },
+    });
+    if (tokenRes.status() === 429) {
+      await new Promise((r) => setTimeout(r, 10_000));
+      continue;
+    }
+    expect(tokenRes.ok()).toBeTruthy();
+    const { access_token: accessToken } = (await tokenRes.json()) as { access_token: string };
+    cachedApiToken = { value: accessToken, untilMs: Date.now() + 25 * 60_000 };
+    return accessToken;
+  }
+  throw new Error("API login failed after retries (rate limit).");
 }
 
 export async function startFileSession(
@@ -129,7 +169,7 @@ export async function sessionIdFromTile(tile: Locator): Promise<string> {
 
 export async function importRulesRoundTrip(page: Page, newProfileName: string): Promise<void> {
   await page.getByRole("link", { name: "Settings" }).click();
-  await page.getByLabel("Profile").selectOption("exam_strict");
+  await page.locator("#rule-profile").selectOption("exam_strict");
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download JSON" }).click();
   const download = await downloadPromise;

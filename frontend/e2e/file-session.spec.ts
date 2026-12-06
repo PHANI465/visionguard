@@ -30,7 +30,7 @@ test.describe("file session on the real pipeline", () => {
     // The tile leaves the active grid on stop; go straight to its detail page.
     await page.goto(detailHref!);
     await expect(page.getByRole("heading", { name: "Session Detail" })).toBeVisible();
-    await expect(page.getByText("Activity timeline")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Activity timeline" })).toBeVisible();
     // Timeline has a phone_use segment and the report/events render with data.
     await expect(page.locator("title", { hasText: "Phone use" }).first()).toBeAttached({ timeout: 120_000 });
     await expect(page.getByRole("heading", { name: "Events" })).toBeVisible();

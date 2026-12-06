@@ -1,8 +1,6 @@
 // Lighthouse desktop audits: /login and authenticated Monitor on preview (:4173).
 // Prereqs: backend :8000 (for Monitor API), `npm run build && npm run preview`.
 // CHROME_PATH defaults to Playwright Chromium under PLAYWRIGHT_BROWSERS_PATH.
-import chromeLauncher from "chrome-launcher";
-import lighthouse from "lighthouse";
 import { chromium } from "@playwright/test";
 import puppeteer from "puppeteer-core";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -24,10 +22,11 @@ const desktopConfig = {
 const scores = [];
 
 async function writeLhr(label, lhr) {
+  const { generateReport } = await import("lighthouse");
   const jsonPath = join(outDir, `${label}.report.json`);
   const htmlPath = join(outDir, `${label}.report.html`);
   writeFileSync(jsonPath, JSON.stringify(lhr, null, 2));
-  writeFileSync(htmlPath, lighthouse.generateReport(lhr, "html"));
+  writeFileSync(htmlPath, generateReport(lhr, "html"));
 }
 
 function record(lhr, label) {
@@ -44,7 +43,8 @@ function record(lhr, label) {
 }
 
 async function withChrome(audit) {
-  const chrome = await chromeLauncher.launch({
+  const { launch } = await import("chrome-launcher");
+  const chrome = await launch({
     chromePath,
     chromeFlags: ["--headless=new", "--disable-gpu", "--no-sandbox"],
   });
@@ -63,6 +63,7 @@ async function runUrl(url, label, before) {
       await before(page);
       await browser.disconnect();
     }
+    const { default: lighthouse } = await import("lighthouse");
     const result = await lighthouse(url, { port, output: "json", logLevel: "error" }, desktopConfig);
     return result.lhr;
   });

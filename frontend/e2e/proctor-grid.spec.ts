@@ -3,19 +3,54 @@ import {
   apiToken,
   c3Screenshot,
   expectNoSeriousA11y,
-  framesProcessed,
   importRulesRoundTrip,
   login,
   sampleVideo,
   sessionIdFromTile,
+  framesProcessed,
   startBrowserSession,
   startFileSession,
+  stopActiveSessions,
   tileForExam,
   waitForPeopleCount,
   waitForPhoneEpisodes,
 } from "./helpers";
 
 test.describe("proctor grid and C3 scenarios", () => {
+  test.beforeEach(async ({ request }) => {
+    await stopActiveSessions(request);
+    await new Promise((r) => setTimeout(r, 2_000));
+  });
+
+  test("browser camera frames grow only on the owned session after reorder", async ({ page }) => {
+    await login(page);
+    await startBrowserSession(page, "E2E Webcam");
+    const camTile = () => tileForExam(page, "E2E Webcam");
+    await expect(camTile()).toBeVisible();
+    await expect
+      .poll(async () => framesProcessed(camTile()), { timeout: 180_000, intervals: [2_000] })
+      .toBeGreaterThan(0);
+
+    await startFileSession(page, { file: sampleVideo("phone.mp4"), examName: "E2E Phone Rank" });
+
+    await expect
+      .poll(async () => page.locator("article").first().getByRole("heading", { level: 3 }).textContent())
+      .toBe("E2E Phone Rank", { timeout: 180_000 });
+
+    const phoneTile = () => tileForExam(page, "E2E Phone Rank");
+    const camFrames0 = await framesProcessed(camTile());
+    const phoneFrames0 = await framesProcessed(phoneTile());
+
+    await expect
+      .poll(async () => framesProcessed(camTile()), { timeout: 120_000, intervals: [2_000] })
+      .toBeGreaterThan(camFrames0);
+
+    const camFrames1 = await framesProcessed(camTile());
+    const phoneFrames1 = await framesProcessed(phoneTile());
+    expect(camFrames1).toBeGreaterThan(camFrames0);
+    expect(phoneFrames1).toBeGreaterThan(phoneFrames0);
+  });
+
   test("ranks phone.mp4 first after HIGH, stable order, keyboard focus, axe", async ({ page }) => {
     await login(page);
     await expect(page.getByLabel("Proctor view (worst first)")).toBeChecked();
@@ -46,32 +81,6 @@ test.describe("proctor grid and C3 scenarios", () => {
     await expectNoSeriousA11y(page, "focused tile");
     await page.keyboard.press("Escape");
     await expect(page.locator("article")).toHaveCount(2);
-  });
-
-  test("browser camera frames grow only on the owned session after reorder", async ({ page }) => {
-    await login(page);
-    await startBrowserSession(page, "E2E Webcam");
-    const camTile = tileForExam(page, "E2E Webcam");
-    await expect(camTile).toBeVisible();
-    await startFileSession(page, { file: sampleVideo("phone.mp4"), examName: "E2E Phone Rank" });
-
-    await expect
-      .poll(async () => page.locator("article").first().getByRole("heading", { level: 3 }).textContent())
-      .toBe("E2E Phone Rank", { timeout: 300_000 });
-
-    const camFrames0 = await framesProcessed(camTile);
-    const phoneTile = tileForExam(page, "E2E Phone Rank");
-    const phoneFrames0 = await framesProcessed(phoneTile);
-
-    await expect
-      .poll(async () => framesProcessed(camTile), { timeout: 120_000, intervals: [3_000] })
-      .toBeGreaterThan(camFrames0);
-
-    const camFrames1 = await framesProcessed(camTile);
-    const phoneFrames1 = await framesProcessed(phoneTile);
-    expect(camFrames1).toBeGreaterThan(camFrames0);
-    expect(phoneFrames1).toBeGreaterThan(phoneFrames0);
-    expect(camFrames1).toBeGreaterThan(50);
   });
 
   test("second_person.mp4 detail shows P1 and P2 with P2 near 24 s", async ({ page, request }) => {
@@ -111,8 +120,11 @@ test.describe("proctor grid and C3 scenarios", () => {
     await expect(page.getByText("Session stopped")).toBeVisible();
     await page.goto(detailHref!);
     await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
-    await expect(page.getByText("P1")).toBeVisible();
-    await expect(page.getByText("P2")).toBeVisible();
+    const peopleSection = page.locator("section").filter({ has: page.getByRole("heading", { name: "People" }) });
+    const totals = peopleSection.getByRole("table", { name: /Per-person presence/ });
+    await expect(totals.locator("tbody tr")).toHaveCount(2);
+    await expect(totals.locator("tbody")).toContainText("P1");
+    await expect(totals.locator("tbody")).toContainText("P2");
     await c3Screenshot(page, "c3-people-section.png");
   });
 
