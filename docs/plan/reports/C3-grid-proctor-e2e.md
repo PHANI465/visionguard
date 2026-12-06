@@ -1,8 +1,8 @@
 # Stream C3 — Proctor grid + multi-person UI (feat/frontend)
 
-**Status:** Part 1 (items 1–7) and Part 2 items 8–11 **complete on MSW mocks**. Playwright E2E, Lighthouse, and `c3-*.png` screenshots **not run** (heavy-job lock + B3 backend merge pending).
+**Status:** Part 1–2 implemented; **B3 merged** (`git merge main` after coverage doc commit). Unit/lint/build **green**. **Playwright E2E, Lighthouse, and `c3-*.png` not executed** in this session (Docker Desktop engine unavailable; free RAM ~2.7–2.9 GiB, below the 3.5 GiB heavy-job floor).
 
-**Base:** `git merge --ff-only main` at `7802597` (W3 contracts).
+**Base:** merge commit includes B3 multi-person tracking (`backend/tracking/**`, sample `people.csv` / `phone_episodes.csv`).
 
 ## What was built
 
@@ -16,73 +16,77 @@
 6. Keyboard nav + `KeyboardHelp` popover.
 7. Rules JSON import/export with zod + inline 422 (`Settings.tsx`, `rulesProfileIo.ts`).
 
-### Part 2 — Multi-person UI (mock-only until B3)
+### Part 2 — Multi-person UI
 
-8. **Overlay** — per-`person_id` palette (`peopleVisual.ts`), label layer toggle, box-only, dashed `away`, phone icon (`OverlayCanvas.tsx`); W3 fields on overlay persons in `wsMessageSchema`.
-9. **Live tile** — `PeopleStrip` chips (state + phone from overlay); `subject_mismatch` banner on tile + roster until acknowledged (`store/live.ts` person WS).
-10. **Session Detail — People** — `GET /people` + `GET /phone-episodes`: swimlane, departures/away table, phone episodes, per-person totals; **Not tracked** when lists empty (`PeopleSection.tsx`, MSW fixtures on session index 2 / 5).
+8. **Overlay** — per-`person_id` palette (`peopleVisual.ts`), label layer toggle, box-only, dashed `away`, phone icon (`OverlayCanvas.tsx`).
+9. **Live tile** — `PeopleStrip` chips; `subject_mismatch` banner on tile + roster until acknowledged.
+10. **Session Detail — People** — swimlane, departures/away table, phone episodes, per-person totals; **Not tracked** when lists empty (`PeopleSection.tsx`).
 11. **Sessions list** — People count and phone time columns; client-side sort on current page (`Sessions.tsx`).
 
-## Files (Part 2 highlights)
+### Wave 3 E2E / Lighthouse (added, not run here)
 
-| Area | Paths |
-|------|--------|
-| Overlay | `components/OverlayCanvas.tsx`, `utils/peopleVisual.ts` |
-| Live / strip | `components/PeopleStrip.tsx`, `store/live.ts`, `mocks/live.ts` |
-| Detail | `components/PeopleSection.tsx`, `utils/peopleTimeline.ts`, `pages/SessionDetail.tsx` |
-| List | `pages/Sessions.tsx`, `pages/sessionsSort.test.ts` |
-| API | `api/endpoints.ts` (`usePeople`, `usePhoneEpisodes`) |
-| Mocks | `mocks/data.ts` (`peopleBySession`, `phoneEpisodesBySession`, `multiPersonSessionId()`), `mocks/handlers.ts` |
+- `frontend/e2e/proctor-grid.spec.ts` — grid ranking (`focused.mp4` + `phone.mp4`), stable order + keyboard focus + axe; camera ownership after reorder; people on `second_person.mp4` / `absent.mp4` / `phone.mp4`; rules Download → Import; extends C2 coverage via existing `e2e/*.spec.ts`.
+- `frontend/e2e/helpers.ts` — shared session starters, API polls, rules round-trip, `c3-*.png` capture helper.
+- `npm run lighthouse` → `frontend/scripts/run-lighthouse.mjs` (Playwright Chromium as `CHROME_PATH`, desktop preset, login + authenticated Monitor; HTML/JSON under `frontend/lighthouse-reports/`, git-ignored).
+- `vite.config.ts` — `preview` proxy mirrors dev (API/WS for preview + Lighthouse).
 
-## Deps added
+## Deviations / nits fixed
 
-None.
+- Removed `import.meta.env.VITEST` early-return from `downloadText` / `downloadProfileJson`; Vitest stubs `URL.createObjectURL`, `document.createElement`, and `anchor.click()` instead (`format.download.test.ts`, `rulesProfileIo.test.ts`).
 
 ## Contract requests
 
-None filed. Roster `subject_mismatch` uses per-session live stores (WS); there is no `Session.live` mismatch flag in 02-CONTRACTS — acceptable for grid-visible sessions; full roster without WS may not show mismatch until backend adds a poll field (optional future request).
+None filed.
 
-## Deviations
+## Tests / checks (2026-12-05, Windows)
 
-- Part 2 verified **mock-only** (shaped per 02-CONTRACTS W3); re-verify against B3 when merged.
-- E2E / Lighthouse deferred per work order.
-- Vitest: `downloadText` / `downloadProfileJson` skip DOM anchor clicks when `import.meta.env.VITEST` to avoid jsdom navigation noise (Part 1 nit).
-- No `docs/plan/reports/img/c3-*.png` in this slice.
+From `frontend/frontend/` (no backend):
 
-## Tests / checks (2026-12-04, Windows)
+| Check | Result |
+|-------|--------|
+| `npm run lint` | pass |
+| `npm run typecheck` | pass |
+| `npm test -- --run` | **75 tests**, 18 files, pass |
+| `npm run coverage` | **91.64% lines**, **76.46% branches** (gates ≥80% / ≥70%) |
+| `npm run build` | pass |
+| `npm run check:api` | **not run** (no API on :8000) |
+| `npm run e2e` | **not run** — Postgres/Redis via `docker compose` failed (`dockerDesktopLinuxEngine` pipe missing); RAM &lt; 3.5 GiB |
+| `npm run lighthouse` | **not run** (needs backend + `npm run preview`) |
 
-From `frontend/frontend/`:
-
-- `npm run lint` — pass  
-- `npm run typecheck` — pass  
-- `npm test -- --run` — **74 tests**, 17 files, all pass  
-- `npm run build` — pass  
-- `npm run coverage` — **91.38% lines**, **76.29% branches** (gates ≥80% / ≥70%)
-
-## How to run
+**Heavy-job lock:** not acquired (prerequisites missing). When ready:
 
 ```powershell
-cd ..\yCiC-wt\frontend\frontend
-npm ci
-npm run dev:mock
+$free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1MB
+if ($free -lt 3.5) { throw "Need ≥3.5 GiB free RAM (have $([math]::Round($free,1)) GiB)" }
+New-Item ..\yCiC-wt\HEAVY.lock -ItemType File -Value "C3 e2e+lighthouse $(Get-Date -Format o)" -ErrorAction Stop
+try {
+  cd ..\yCiC-wt\frontend
+  docker compose up -d
+  uv run uvicorn backend.main:app --port 8000   # stop when finished
+  cd frontend
+  $env:PLAYWRIGHT_BROWSERS_PATH='E:\.devcache\ms-playwright'
+  npm run e2e
+  npm run build; npm run preview               # :4173
+  $env:CHROME_PATH = (npx playwright install chromium 2>$null; node -e "import('@playwright/test').then(m=>console.log(m.chromium.executablePath()))")
+  npm run lighthouse
+} finally { Remove-Item ..\yCiC-wt\HEAVY.lock -Force -ErrorAction SilentlyContinue }
 ```
 
-- Proctor grid: Monitor → proctor mode.  
-- Multi-person detail: open `multiPersonSessionId()` session from History (mock session index 2).  
-- Not tracked: mock session index 5.
+E2E HTML report (when run): `frontend/playwright-report/index.html`.
 
-## Commits
+**Lighthouse targets:** accessibility ≥ 95, best-practices ≥ 90 on both login and Monitor; report performance scores in this file after run.
+
+**Screenshots:** `docs/plan/reports/img/c3-grid-roster.png`, `c3-focused-tile.png`, `c3-people-section.png`, `c3-phone-episodes.png` (written by passing `proctor-grid` E2E tests).
+
+## Commits (this continuation)
 
 | Commit | Summary |
 |--------|---------|
-| `231fca1` … `c7c4aaa` | Part 1 (7 commits) |
-| `378d9cf` | Part 1 report (initial) |
-| `dad7b55` | Multi-person overlay |
-| `5fa77d0` | People strip + subject mismatch |
-| `0d8a7e5` | Session Detail People section |
-| `f817131` | Sessions list columns + sort; Vitest download guard |
+| `35a1c4f` | Coverage numbers in report |
+| merge `main` | B3 backend |
+| `2c5ff22` | Download helpers + Vitest stubs |
+| `8ed95ac` | Proctor E2E + Lighthouse script, preview proxy |
 
-## Next (not started here)
+## Known limitations
 
-- Heavy-job lock: `npm run e2e` + Lighthouse after B3 on `main`.
-- Lead manual checks + screenshots for merge report.
+- E2E people assertions are strict (e.g. `absent.mp4`: one person, one departure row, `departures === 1`). If the only failure is an extra short-lived person track, report it; do not loosen assertions (Stream B).
