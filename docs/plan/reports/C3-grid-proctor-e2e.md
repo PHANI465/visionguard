@@ -1,10 +1,13 @@
 # Stream C3 — Proctor grid + multi-person UI (feat/frontend)
 
-**Status:** Parts 1–2 complete; B3 merged and verified on real backend E2E (except known tracker gap on `absent.mp4`). Lighthouse run. Screenshots in `docs/plan/reports/img/c3-*.png`.
+**Status:** Parts 1–2 complete; **`main` merged** (B3 follow-up `b6c6ec7`, merge `4b5f5aa` on `feat/frontend`). Lighthouse run. Screenshots in `docs/plan/reports/img/c3-*.png`. Full E2E not re-run after B3 follow-up (see `absent.mp4`).
 
 ## E2E (Playwright, real backend)
 
-**Last run (2026-12-05):** `frontend/playwright-report/index.html` — **13 passed / 14 total** (~4.2 min).
+**Last full suite (2026-12-05):** `frontend/playwright-report/index.html` — **13 passed / 14 total** (~4.2 min).
+
+**After B3 follow-up merge (2026-12-06, backend restarted under `HEAVY.lock`):** re-ran only  
+`npx playwright test e2e/proctor-grid.spec.ts -g "absent.mp4"` — **still fail** (departures table **2 rows**, expected **1**). Full suite **not** run (per plan when absent fails).
 
 | Scenario | Result |
 |----------|--------|
@@ -16,9 +19,22 @@
 | `phone.mp4` phone episode + interaction type | pass |
 | Rules Download → Import round-trip | pass |
 
-### Known E2E failure (Stream B — do not loosen assertions)
+### Known E2E failure (do not loosen assertions)
 
-`absent.mp4` People departures table shows **2 rows** instead of 1. Per-person totals still show **1 person** and **1** departure count. Likely a **short-lived extra person track** in B3 tracking (same class of issue as brief). Assertion left strict intentionally.
+`absent.mp4` **Departures / returns** table shows **2 rows** instead of 1. **Per-person totals** still show **1 person** and **`departures: 1`**. Assertion left strict.
+
+**Session (latest absent re-run):** `01a61158-8596-42dd-9240-fa03f7248bca` (`exam_name` = `E2E Absent`, started `2026-12-06T04:47:03Z`).
+
+Contracts expose `GET /sessions/{id}/people` (summaries + intervals), not raw `person_events`. Rows below are from Postgres `person_events` for that session (same source the API aggregates):
+
+| timestamp (UTC) | person_id | event | state | seat |
+|-----------------|-----------|-------|-------|------|
+| 2026-12-06T04:47:04.747106Z | 1 | appeared | away | — |
+| 2026-12-06T04:47:04.747106Z | 1 | state_changed | present | 1 |
+| 2026-12-06T04:47:04.747106Z | 1 | seat_changed | present | 1 |
+| 2026-12-06T04:47:19.082939Z | 1 | left | absent | 1 |
+
+`GET …/people` for that session: one person, `departures: 1`, but **three** intervals — zero-length **`away`** at first timestamp, then **`present`**, then **`absent`**. UI `departuresAndAwayRows` lists both non-present intervals → **2 table rows** (initial `away` + final `absent`). Likely **B / aggregation** (suppress zero-duration away or don’t emit `appeared` in `away` when immediately present), not an extra person track.
 
 ### E2E harness notes
 
@@ -66,4 +82,4 @@ Multi-person UI verified on **B3 backend** for `second_person`, phone episodes, 
 
 ## Commits (this session)
 
-See `git log` on `feat/frontend` after `e58597c` for E2E stabilization, global-setup admin bootstrap, Lighthouse script fixes, and this report.
+See `git log` on `feat/frontend` after `e58597c` for E2E stabilization, global-setup admin bootstrap, Lighthouse script fixes, merge `4b5f5aa` (B3 follow-up), and absent re-run notes in this report.
