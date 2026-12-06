@@ -304,3 +304,74 @@ The model suite rebuilt its activity caches after the first-run caches were arch
 | `pytest -m models` | 5.187 GiB | 2.946 GiB | 384.0 s | 0 |
 
 Raw logs and resident-memory summaries remain in the ignored `data/training/tracking/acceptance-w3-final/` directory.
+
+## Tentative identities follow-up (2026-12-05)
+
+`feat/intelligence` fast-forwarded to `1fa1264` before the follow-up. The active `data/training/clips` cache was cleared by moving the ignored stale directory to `data/training/clips-stale-mtime` after the shell rejected direct deletion. Final tracking evaluation used a fresh replay directory because the model-content fingerprint and the tracking source had changed.
+
+New tracks stay tentative until they sustain `TrackingThresholds.identity_confirm_s` or settle into an available seat under the existing geometry checks. The 1.8 s setting spans ten observations at 5 FPS, matching ByteTrack's ten-update window. It uses frame timestamps and restarts after an observed gap reaching the existing absence grace period. Confirmed identities can still relink immediately. A tentative track that was visible alongside a separate person cannot take over that person's identity. Strongly overlapping boxes can be two detections of the same person, so the tracker holds the tentative box until it separates or continues the existing identity. Tentative detections still contribute to `Signals.person_count`. They enter the session people list and emit person or phone episode events only after confirmation. The startup primary supplies frame signals while tentative, and a continuous promotion preserves its gaze and handheld evidence.
+
+Implementation and verification are in `backend/tracking/people.py`, `backend/perception/perceptor.py`, `backend/objects/region.py`, `scripts/evaluate_tracking.py`, and their tracking, perception and evaluator tests. The evaluator writes the actual middle-dot separator as UTF-8. The CLI test reads the generated Markdown using UTF-8.
+
+### Offline candidates
+
+One capture under the shared lock started with 3.748 GiB free and retained 2,433 frames of derived inputs across the eight clips. The worker replayed those inputs after releasing the lock and cleared them on exit. Results and the capture manifest are in the ignored `data/training/tracking/followup-inputs/` directory.
+
+| Candidate | Exact ID count | Presence ≥ 95% | Episodes matched | Activity |
+|---|---:|---:|---:|---:|
+| 2 s wait, with all simultaneous boxes treated as separate identities | 6/8 clips | 8/10 person/clip pairs | 2/3 | 378/436 |
+| Ten-observation span, with overlapping boxes remaining eligible for continuity | 8/8 clips | 10/10 person/clip pairs | 3/3 | 395/436 |
+
+The first candidate blocked continuity for duplicate detections in `phone.mp4` and `talking.mp4`. It also delayed the `second_person.mp4` visitor until 26.00 s, leaving their scored presence at 94.83%. The final candidate confirmed that visitor at 25.81 s and reached 95.49%. Phone recall in the final offline replay was 92/101 on `phone.mp4` and 47/74 on `idle.mp4`. Talking pose recall was 149/149. The replay had zero primary switches, zero subject mismatches, zero focused-work episode starts and zero high alerts in focused work.
+
+The earliest event now records confirmation time, so brief visitors can contribute to the scene count without appearing in the session people list. Heavily overlapping people may need to separate before both identities can be confirmed. No dependencies or contract requests were added. The OEP comparison and the two new recordings remain pending.
+
+### Model-backed HSV acceptance
+
+The evaluator ran in 179.7 s under the shared lock, starting with 6.655 GiB free. All eight session ID counts matched the labels. The report in `data/training/tracking/followup-final/clip-acceptance.md` was read as UTF-8 and displayed `·` between timeline fields.
+
+| Clip | Prior B3 IDs | Follow-up IDs | Labelled people | Presence |
+|---|---:|---:|---:|---|
+| `absent.mp4` | 1 | 1 | 1 | A 97.0% |
+| `book.mp4` | 2 | 1 | 1 | A 97.3% |
+| `focused.mp4` | 1 | 1 | 1 | A 98.3% |
+| `idle.mp4` | 2 | 1 | 1 | A 99.2% |
+| `look_away.mp4` | 1 | 1 | 1 | A 97.6% |
+| `phone.mp4` | 2 | 1 | 1 | A 97.1% |
+| `second_person.mp4` | 2 | 2 | 2 | A 97.2%, B 95.5% |
+| `talking.mp4` | 3 | 2 | 2 | A 100.0%, B 99.9% |
+
+There were zero primary switches and subject mismatches. `absent.mp4` kept ID 1, left at 15.74 s and returned at 36.46 s. Each of the three labelled phone episodes matched one prediction at temporal IoU ≥ 0.5. No episode started in labelled focused work. Calling accuracy on `phone.mp4` held at 95.6%. Browsing accuracy remained 0% under the existing low-confidence labels.
+
+The model suite rebuilt all eight activity recordings. Replaying those recordings verified the content fingerprints and reproduced 90.6% activity accuracy (395/436). Focused-work alerts stayed at none or low on every clip. `phone.mp4` reached high at 29.60 s, `second_person.mp4` reached medium at 25.20 s, and `look_away.mp4` raised its first sustained gaze alert at 9.01 s. On `absent.mp4`, the first absence alert was at 22.13 s and focused work resumed at 34.69 s.
+
+### Verification commands
+
+Ruff, Ruff formatting and mypy on 93 source files passed. The standard pytest selection was split so the model partition could run under the heavy lock. The non-model partition passed 159 tests and skipped 41 because Postgres was unavailable on port 55432. The model partition passed all 24 tests, including the existing A2 signal and B2 alert regressions. It started with 6.730 GiB free and completed in 399.5 s including startup and shutdown.
+
+| Package | Covered statements | Combined coverage |
+|---|---:|---:|
+| Tracking | 855 / 922 | 92.7% |
+| Activity | 349 / 359 | 97.2% |
+| Anomaly | 178 / 183 | 97.3% |
+| Pipeline | 267 / 280 | 95.4% |
+| Perception | 400 / 408 | 98.0% |
+
+The non-model partition was also rerun with `--cov-append` after extending the perceptor assertions for raw ID changes at confirmation and phone episode closure at session end.
+
+```powershell
+uv run --offline --no-sync ruff check .
+uv run --offline --no-sync ruff format --check .
+uv run --offline --no-sync mypy backend scripts
+uv run --offline --no-sync pytest -m 'not models and not camera' `
+  --cov=backend.tracking --cov=backend.activity --cov=backend.anomaly `
+  --cov=backend.pipeline --cov=backend.perception --cov-report=term-missing
+
+uv run --offline --no-sync python -m scripts.cache_tracking_inputs --control data/training/tracking/followup-inputs
+uv run --offline --no-sync python -m scripts.evaluate_tracking --embedder hsv `
+  --cache data/training/tracking/followup-final/replay --out data/training/tracking/followup-final/clip-acceptance.md
+Get-Content -Encoding UTF8 data/training/tracking/followup-final/clip-acceptance.md
+uv run --offline --no-sync pytest -m models --cov-append `
+  --cov=backend.tracking --cov=backend.activity --cov=backend.anomaly `
+  --cov=backend.pipeline --cov=backend.perception --cov-report=term-missing
+```

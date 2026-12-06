@@ -1,3 +1,4 @@
+from dataclasses import replace
 from threading import Barrier
 from unittest.mock import Mock
 from uuid import uuid4
@@ -6,6 +7,7 @@ import numpy as np
 import pytest
 
 from backend.config import Settings
+from backend.core.events import PhoneEpisodeEvent
 from backend.core.testing import make_frame
 from backend.core.types import (
     BBox,
@@ -107,9 +109,9 @@ def test_primary_pose_and_phone_evidence_follow_identity(monkeypatch: pytest.Mon
     phone = ObjectDetection(ObjectClass.PHONE, "cell phone", 0.9, BBox(0.55, 0.12, 0.6, 0.22))
 
     def detect_objects(frame: Frame) -> ObjectsResult:
-        if frame.sequence < 10:
+        if frame.sequence < 20:
             return RegionObjects(frame.sequence, [], [enrolled], 1, {ObjectClass.PHONE: 0.9})
-        if frame.sequence in (10, 11, 17):
+        if frame.sequence in (20, 21) or frame.sequence >= 27:
             return RegionObjects(frame.sequence, [phone], [other, enrolled], 2, {ObjectClass.PHONE: 0.9})
         return RegionObjects(frame.sequence, [phone], [other], 1, {ObjectClass.PHONE: 0.9})
 
@@ -118,11 +120,11 @@ def test_primary_pose_and_phone_evidence_follow_identity(monkeypatch: pytest.Mon
     pose = Mock()
     pose.detect.side_effect = lambda frame: (
         [first_pose]
-        if frame.sequence < 10
+        if frame.sequence < 20
         else [visitor_pose, first_pose]
-        if frame.sequence == 10
+        if frame.sequence == 20
         else [first_pose]
-        if frame.sequence == 11
+        if frame.sequence == 21 or frame.sequence >= 27
         else [visitor_pose]
     )
     faces = Mock()
@@ -138,36 +140,48 @@ def test_primary_pose_and_phone_evidence_follow_identity(monkeypatch: pytest.Mon
 
     try:
         events = []
-        for i in range(10):
+        for i in range(20):
             fused = run(i)
             events.extend(detector.take_tracking_events())
         assert fused.signals.phone_visible
         assert fused.signals.phone_interaction == "holding"
         assert any(event.type == "phone_episode" for event in events)
-        fused = run(10)
+        fused = run(20)
         assert fused.pose.persons[0] is first_pose
         primary = next(person for person in fused.people if person.is_primary)
         assert primary.person_id == 1
         # The original subject retains their own confirmed phone through its hold window.
         assert fused.signals.phone_visible
         assert fused.signals.phone_interaction == "holding"
-        overlay = to_overlay_event(session, run(11), 0, SeverityLevel.NONE)
-        box_only = next(person for person in overlay.persons if person.track_id == 2)
-        assert box_only.person_id == 2
-        assert box_only.keypoints == []
-        assert box_only.phone == "calling"
+        fused = run(21)
+        assert fused.signals.person_count == 2
+        assert not detector.take_tracking_events()
+        overlay = to_overlay_event(session, fused, 0, SeverityLevel.NONE)
+        assert all(person.track_id != 2 for person in overlay.persons)
+        assert any(item.track_id == 2 for item in overlay.objects)
         assert next(person for person in overlay.persons if person.track_id == 1).seat == 1
-        for i in range(12, 16):
+        for i in range(22, 26):
             fused = run(i)
         assert not fused.signals.pose_present
         assert fused.signals.person_count == 1
         assert not fused.signals.subject_mismatch
         assert not fused.vector.any()
         assert not any(person.is_primary for person in fused.people)
-        fused = run(17)
+        fused = run(27)
         assert any(person.is_primary for person in fused.people)
         assert not fused.signals.phone_visible
         assert fused.signals.phone_interaction == "none"
+        for i in range(28, 32):
+            fused = run(i)
+        overlay = to_overlay_event(session, fused, 0, SeverityLevel.NONE)
+        box_only = next(person for person in overlay.persons if person.track_id == 2)
+        assert box_only.person_id == 2
+        assert box_only.keypoints == []
+        assert box_only.phone == "calling"
+        (ended,) = (event for event in detector.finish_tracking() if isinstance(event, PhoneEpisodeEvent))
+        assert (ended.event, ended.person_id) == ("ended", 1)
+        assert ended.ended_at == ended.timestamp
+        assert detector.finish_tracking() == []
     finally:
         detector.close()
 
@@ -204,7 +218,8 @@ def test_identity_uncertainty_keeps_nearest_subject_signals() -> None:
     try:
         apply(0, [first], enrolled)
         apply(0.2, [first], enrolled)
-        apply(1.5, [first], enrolled)
+        (confirmed,) = apply(1.5, [replace(first, track_id=4)], enrolled).people
+        assert confirmed.person_id == 1
         apply(2.2, [], enrolled)
         apply(4.0, [larger, uncertain], ambiguous)
         fused = apply(4.2, [larger, uncertain], ambiguous)
@@ -235,7 +250,10 @@ def test_only_subject_keeps_a2_evidence_outside_the_person_box() -> None:
         assert process(0.0, [phone]).signals.phone_visible
         assert process(0.2, [phone]).signals.phone_visible
         assert process(0.4, []).signals.phone_visible
-        assert not process(1.3, []).signals.phone_visible
+        assert process(0.6, [phone]).signals.phone_visible
+        assert process(0.8, [phone]).signals.phone_visible
+        assert process(1.4, []).signals.phone_visible
+        assert not process(2.0, []).signals.phone_visible
     finally:
         source.close()
 
@@ -247,10 +265,10 @@ def test_secondary_episode_uses_its_held_evidence() -> None:
     phone = ObjectDetection(ObjectClass.PHONE, "cell phone", 0.9, BBox(0.65, 0.55, 0.7, 0.65))
     events = []
     try:
-        for sequence in range(10):
+        for sequence in range(19):
             time = sequence / 5
             frame = make_frame(sequence, time, 8, 8)
-            raw = [phone] if sequence <= 7 else []
+            raw = [phone] if 8 <= sequence <= 16 else []
             fused = source.process_detections(
                 frame,
                 [],

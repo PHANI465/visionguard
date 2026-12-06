@@ -268,12 +268,21 @@ class DefaultPerceptor:
         provisional = tracker.primary_candidate(people, candidates)
         subject = primary if primary is not None else provisional
         self._primary_track_id = subject.track_id if subject is not None else None
-        fallback = tracker.primary_id is None and not people
+        fallback = subject is None and tracker.primary_id is None
         pose_index = subject.pose_index if subject is not None else None
         pose = self._primary_pose(frame, poses, people, pose_index, fallback)
         primary_face = face_by_box.get(subject.bbox) if subject is not None else None
+        previous = self._region_target
+        promoted = (
+            self._gaze_person is None
+            and primary is not None
+            and previous is not None
+            and previous.track_id == primary.track_id
+            and previous.bbox.iou(primary.bbox) >= RegionSettings.min_region_iou
+        )
         if tracker.primary_id != self._gaze_person:
-            self._gaze = GazeEstimator(self._settings)
+            if not promoted:
+                self._gaze = GazeEstimator(self._settings)
             self._gaze_person = tracker.primary_id
         selected = faces.faces if fallback else ([] if primary_face is None else [faces.faces[primary_face]])
         gaze = self._gaze.update(
@@ -288,7 +297,7 @@ class DefaultPerceptor:
             if subject is not None
             else None
         )
-        single = target is not None and len(people) + int(provisional is not None) == 1
+        single = target is not None and len(candidates) == 1
         if single and primary is not None:
             owners = {
                 index: primary.person_id
@@ -313,6 +322,8 @@ class DefaultPerceptor:
             ("person", person.person_id): {} for person in people
         }
         if target is not None:
+            if promoted and previous is not None:
+                self._history.promote(previous.owner, target.owner)
             evidence[target.owner] = region
         for index, item in enumerate(objects.detections):
             if item.label not in HANDHELDS or item.confidence < self._confidence:

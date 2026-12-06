@@ -51,6 +51,12 @@ class HandheldHistory:
         self._last = float("-inf")
         self._seen: dict[tuple[Hashable, ObjectClass], tuple[float, float, int]] = {}
 
+    def promote(self, tentative: Hashable, confirmed: Hashable) -> None:
+        for label in self.hold.classes:
+            prior = self._seen.pop((tentative, label), None)
+            if prior is not None:
+                self._seen.setdefault((confirmed, label), prior)
+
     def update(
         self,
         ts: float,
