@@ -15,6 +15,7 @@
     "gen:api": "openapi-typescript http://localhost:8000/openapi.json -o src/types/openapi.d.ts",
     "check:api": "node scripts/check-api.mjs",
     "e2e": "playwright test",
+    "lighthouse": "node scripts/run-lighthouse.mjs",
     "screenshots": "node scripts/capture-screenshots.mjs",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"*.{ts,js,json,html}\""
   },
@@ -49,7 +50,10 @@
     "eslint-plugin-jsx-a11y": "^6.10.0",
     "eslint-plugin-react-hooks": "^5.0.0",
     "globals": "^15.0.0",
+    "chrome-launcher": "^1.2.0",
     "jsdom": "^25.0.0",
+    "lighthouse": "^12.8.2",
+    "puppeteer-core": "^24.22.3",
     "msw": "^2.6.0",
     "openapi-typescript": "^7.0.0",
     "prettier": "^3.0.0",
