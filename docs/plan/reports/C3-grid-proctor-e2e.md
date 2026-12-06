@@ -57,7 +57,7 @@ From `frontend/frontend/`:
 - `npm run typecheck` — pass  
 - `npm test -- --run` — **74 tests**, 17 files, all pass  
 - `npm run build` — pass  
-- `npm run coverage` — run before lead merge (Part 1 was ~90.7% lines / ~75.7% branches; re-run after Part 2)
+- `npm run coverage` — **91.38% lines**, **76.29% branches** (gates ≥80% / ≥70%)
 
 ## How to run
 
