@@ -156,7 +156,7 @@ def clip_report(root: Path, cache: Path, settings: Settings, embedder: Appearanc
         for event in replay.people:
             start = event.timestamp.timestamp() - offset
             extra = f" ({event.absent_s:.2f} s gone)" if event.absent_s is not None else ""
-            lines.append(f"- {start:.2f}s Â· #{event.person_id} Â· {event.event}, {event.state.value}{extra}")
+            lines.append(f"- {start:.2f}s · #{event.person_id} · {event.event}, {event.state.value}{extra}")
         lines.append("")
     return "\n".join(lines)
 
