@@ -3,7 +3,7 @@ import { useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { errorMessage } from "../api/client";
-import { sessionsApi, useEvents, usePeople, usePhoneEpisodes, useReport, useSession, useTimeline } from "../api/endpoints";
+import { recordingUrl, sessionsApi, useEvents, usePeople, usePhoneEpisodes, useReport, useSession, useTimeline } from "../api/endpoints";
 import { PeopleSection } from "../components/PeopleSection";
 import { SnapshotImage } from "../components/SnapshotImage";
 import { Badge, Empty, ErrorState, HiddenVisual, Loading, Stat } from "../components/ui";
@@ -11,6 +11,7 @@ import { useAuthStore } from "../store/auth";
 import { useUiStore } from "../store/ui";
 import type { TimelineSegment } from "../types/api";
 import { downloadText, fmtDuration, fmtTime, LABEL_COLORS, labelText, toCsv } from "../utils/format";
+import { playable, videoTime } from "../utils/recording";
 import { clampBrush, layoutSegments } from "../utils/timeline";
 
 export function ActivityTimeline({
@@ -153,9 +154,15 @@ export default function SessionDetail() {
   const summary = report.data;
   const donut = Object.entries(summary?.activity_breakdown ?? {}).map(([name, value]) => ({ name: labelText(name), value, key: name }));
 
+  const recording = s.recording ?? null;
+  const token = useAuthStore.getState().accessToken;
+  // t is seconds since the session started; a recording starts at its first frame and may have cuts.
   const seekTo = (eventId: string, t: number) => {
     setSelectedEvent(eventId);
-    if (videoRef.current) videoRef.current.currentTime = t;
+    if (!videoRef.current) return;
+    videoRef.current.currentTime = recording
+      ? videoTime(recording, Date.parse(s.started_at) + t * 1000)
+      : t;
   };
   const exportCsv = () => {
     const rows = (events.data?.items ?? []).map((e) => ({
@@ -185,7 +192,32 @@ export default function SessionDetail() {
         <Stat label="Max severity" value={`${Math.round((s.max_severity || (summary?.max_severity ?? 0)) * 100)} / 100`} />
       </div>
 
-      {s.source_type === "file" && (
+      {recording && (
+        <div>
+          <h2 className="font-semibold">Recording</h2>
+          {playable(recording) ? (
+            <video ref={videoRef} controls preload="metadata" className="mt-2 w-full max-w-3xl rounded border" src={recordingUrl(s.id, token)}>
+              <track kind="captions" label="No captions available" />
+            </video>
+          ) : (
+            <p className="mt-2 text-sm">
+              This recording uses a codec browsers can't play.{" "}
+              <a className="underline" href={recordingUrl(s.id, token)} download>Download the MP4</a>
+            </p>
+          )}
+          <p className="tnum mt-1 text-sm text-slate-600 dark:text-slate-300">
+            {fmtDuration(recording.duration_s)} at {recording.fps} fps · {recording.width}×{recording.height}
+            {recording.gaps.length > 0 ? ` · ${recording.gaps.length} long pause${recording.gaps.length > 1 ? "s" : ""} cut` : ""}
+            {" "}· event pins and snapshots seek the video
+          </p>
+        </div>
+      )}
+      {!recording && s.record && (
+        <p className="text-sm" role="status">
+          {isActive ? "Recording… the video is available when the session ends." : "Recording was requested, but no frames were saved."}
+        </p>
+      )}
+      {!recording && s.source_type === "file" && (
         <div>
           <h2 className="font-semibold">Recording</h2>
           <video ref={videoRef} controls className="mt-2 w-full max-w-3xl rounded border" src={`/api/v1/uploads/${s.source_id}/video?token=${encodeURIComponent(useAuthStore.getState().accessToken ?? "")}`}>

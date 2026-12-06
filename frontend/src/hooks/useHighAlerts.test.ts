@@ -26,6 +26,7 @@ function s(id: string, level: SessionListItem["live"] extends infer L ? L : neve
     anomaly_count: 0,
     max_severity: 0,
     live: level,
+    record: false,
   };
 }
 

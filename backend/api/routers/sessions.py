@@ -9,13 +9,14 @@ import shutil
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from functools import partial
 from typing import Annotated, Any, Literal
 
 import anyio
 import cv2
 import structlog
 from fastapi import APIRouter, Query, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from redis.exceptions import RedisError
 from sqlalchemy import Select, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +29,8 @@ from backend.api.schemas import (
     PersonSummaryOut,
     PhoneEpisodeOut,
     PresenceIntervalOut,
+    RecordingGapOut,
+    RecordingOut,
     SessionCreateIn,
     SessionLive,
     SessionOut,
@@ -39,7 +42,7 @@ from backend.api.schemas import (
 )
 from backend.api.services import get_profile
 from backend.api.state import AppState
-from backend.core.events import PipelineState, SessionLifecycleEvent
+from backend.core.events import PipelineState, SessionLifecycleEvent, ts_to_dt
 from backend.core.protocols import SourceError
 from backend.core.rules import RuleProfile
 from backend.core.types import SeverityLevel, SourceType
@@ -47,6 +50,7 @@ from backend.db import queries
 from backend.db.models import AnomalyEventRow, PhoneEpisodeRow, Session, SessionSummary, Upload
 from backend.events.subscribers import last_key
 from backend.pipeline.manager import CapacityError
+from backend.pipeline.recording import RecordingInfo, load_recording, recording_paths, remove_recording
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 log = structlog.get_logger()
@@ -128,6 +132,7 @@ def session_out(
     focus: float | None,
     summary: SessionSummary | None,
     live: SessionLive | None = None,
+    recording: RecordingInfo | None = None,
 ) -> SessionOut:
     ws = _ws_base(state)
     return SessionOut(
@@ -154,7 +159,29 @@ def session_out(
         max_severity=summary.max_severity if summary is not None else round(stats.max_severity, 4),
         live=live,
         summary=summary_out(summary) if summary is not None else None,
+        record=session.record,
+        recording=recording_out(session, recording) if recording is not None else None,
     )
+
+
+def recording_out(session: Session, info: RecordingInfo) -> RecordingOut:
+    return RecordingOut(
+        url=f"/api/v1/sessions/{session.id}/recording.mp4",
+        started_at=ts_to_dt(info.started_ts),
+        duration_s=round(info.duration_s, 3),
+        fps=info.fps,
+        width=info.width,
+        height=info.height,
+        codec=info.codec,
+        gaps=[RecordingGapOut(at_s=gap.at_s, skipped_s=gap.skipped_s) for gap in info.gaps],
+    )
+
+
+async def finished_recording(state: AppState, session: Session) -> RecordingInfo | None:
+    """The recording once the session has ended (an MP4 is unplayable until it is closed)."""
+    if not session.record or session.status == "active":
+        return None
+    return await anyio.to_thread.run_sync(load_recording, state.settings.recording_dir, session.id)
 
 
 def summary_out(summary: SessionSummary) -> SessionSummaryOut:
@@ -199,6 +226,7 @@ async def render_sessions(state: AppState, db: AsyncSession, sessions: list[Sess
                 focus,
                 summaries.get(s.id),
                 live.get(s.id),
+                await finished_recording(state, s),
             )
         )
     return out
@@ -250,13 +278,22 @@ async def create_session(body: SessionCreateIn, user: MonitorDep, state: StateDe
         status="active",
         metadata_=body.metadata,
         profile_snapshot=profile.model_dump(mode="json"),
+        record=body.record,
     )
     db.add(session)
     await db.commit()
     await db.refresh(session)
     try:
         await anyio.to_thread.run_sync(
-            state.manager.start, session.id, body.source_type, source_id, body.target_fps, profile
+            partial(
+                state.manager.start,
+                session.id,
+                body.source_type,
+                source_id,
+                body.target_fps,
+                profile,
+                record=body.record,
+            )
         )
     except CapacityError:
         await db.delete(session)
@@ -381,7 +418,28 @@ async def delete_session(session_id: uuid.UUID, _: AdminDep, state: StateDep, db
     await db.commit()
     snapshot_dir = state.settings.snapshot_dir / str(session_id)
     await anyio.to_thread.run_sync(lambda: shutil.rmtree(snapshot_dir, ignore_errors=True))
+    await anyio.to_thread.run_sync(remove_recording, state.settings.recording_dir, session_id)
     return Response(status_code=204)
+
+
+@router.get("/{session_id}/recording.mp4")
+async def recording(
+    session_id: uuid.UUID, state: StateDep, db: DbDep, token: Annotated[str | None, Query()] = None
+) -> FileResponse:
+    """The session's MP4 (supports Range requests, so the browser can seek). Token in the query, as
+    for the preview: a <video> element can't send an Authorization header."""
+    if await user_from_token(state, db, token) is None:
+        raise unauthorized("Invalid or expired token")
+    session = await load_session(db, session_id)
+    if await finished_recording(state, session) is None:
+        raise APIError(404, "no_recording", "This session has no finished recording")
+    video, _ = recording_paths(state.settings.recording_dir, session.id)
+    return FileResponse(
+        video,
+        media_type="video/mp4",
+        filename=f"visionguard-{session.id}.mp4",
+        content_disposition_type="inline",
+    )
 
 
 @router.get("/{session_id}/timeline", response_model=TimelineOut)

@@ -30,6 +30,7 @@ from backend.db import queries
 from backend.db.engine import make_engine, make_sessionmaker
 from backend.db.models import Session, Upload
 from backend.pipeline import worker as pipeline_worker
+from backend.pipeline.recording import remove_recording
 from backend.pipeline.worker import FileReplay
 
 log = structlog.get_logger()
@@ -97,6 +98,7 @@ async def purge_expired_async(settings: Settings, now: datetime | None = None) -
             await db.commit()
         for session_id in expired:
             shutil.rmtree(settings.snapshot_dir / str(session_id), ignore_errors=True)
+            remove_recording(settings.recording_dir, session_id)
         for upload in uploads:
             if str(upload.id) not in in_use:
                 await anyio.Path(upload.stored_path).unlink(missing_ok=True)

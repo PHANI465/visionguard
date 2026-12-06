@@ -26,10 +26,13 @@ describe("Monitor interactions", () => {
     renderApp(<Monitor />, "/monitor");
     await screen.findAllByText(/CS30/);
     await user.click(screen.getByRole("button", { name: "New session" }));
-    await user.click(await screen.findByLabelText(/I confirm consent/));
+    await user.click(await screen.findByLabelText(/Record this session/));
+    expect(screen.getByRole("note")).toHaveTextContent("a full video recording");
+    await user.click(screen.getByLabelText(/I confirm consent/));
     await user.click(screen.getByRole("button", { name: "Start session" }));
     await waitFor(() => expect(db.sessions[0]?.status).toBe("active"));
     expect(db.sessions[0]?.rules_profile).toBe("exam_strict");
+    expect(db.sessions[0]?.record).toBe(true);
   });
 });
 

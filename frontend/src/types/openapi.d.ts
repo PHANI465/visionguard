@@ -196,6 +196,27 @@ export interface paths {
         patch: operations["patch_session_api_v1_sessions__session_id__patch"];
         trace?: never;
     };
+    "/api/v1/sessions/{session_id}/recording.mp4": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recording
+         * @description The session's MP4 (supports Range requests, so the browser can seek). Token in the query, as
+         *     for the preview: a <video> element can't send an Authorization header.
+         */
+        get: operations["recording_api_v1_sessions__session_id__recording_mp4_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/{session_id}/timeline": {
         parameters: {
             query?: never;
@@ -1190,6 +1211,39 @@ export interface components {
             /** Rule Count */
             rule_count: number;
         };
+        /** RecordingGapOut */
+        RecordingGapOut: {
+            /** At S */
+            at_s: number;
+            /** Skipped S */
+            skipped_s: number;
+        };
+        /**
+         * RecordingOut
+         * @description A finished recording. Video second ``t`` shows session time ``started_at + t``, plus the
+         *     ``gaps`` cut before ``t``.
+         */
+        RecordingOut: {
+            /** Url */
+            url: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Duration S */
+            duration_s: number;
+            /** Fps */
+            fps: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Codec */
+            codec: string;
+            /** Gaps */
+            gaps: components["schemas"]["RecordingGapOut"][];
+        };
         /** RefreshIn */
         RefreshIn: {
             /** Refresh Token */
@@ -1313,6 +1367,11 @@ export interface components {
             metadata?: {
                 [key: string]: unknown;
             };
+            /**
+             * Record
+             * @default false
+             */
+            record: boolean;
         };
         /**
          * SessionLive
@@ -1385,6 +1444,12 @@ export interface components {
             max_severity: number;
             live?: components["schemas"]["SessionLive"] | null;
             summary: components["schemas"]["SessionSummaryOut"] | null;
+            /**
+             * Record
+             * @default false
+             */
+            record: boolean;
+            recording?: components["schemas"]["RecordingOut"] | null;
         };
         /** SessionPatchIn */
         SessionPatchIn: {
@@ -2231,6 +2296,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recording_api_v1_sessions__session_id__recording_mp4_get: {
+        parameters: {
+            query?: {
+                token?: string | null;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

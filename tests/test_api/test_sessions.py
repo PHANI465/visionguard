@@ -273,3 +273,47 @@ def test_orphaned_active_sessions_are_closed_on_startup(make_harness: Callable[.
     after = h.client.get(f"/api/v1/sessions/{sid}", headers=admin).json()
     assert after["status"] == "error"
     assert "restarted" in after["error_message"]
+
+
+def test_recorded_session_serves_its_video_and_delete_removes_it(
+    make_harness: Callable[..., Harness], tmp_path: Path
+) -> None:
+    h = make_harness(Script(file_frames=30))
+    admin = h.register_admin()
+    upload_id = _upload(h, admin, tmp_path)
+    body = {"source_type": "file", "source_id": upload_id, "rules_profile": "exam_strict"}
+    plain = h.client.post("/api/v1/sessions", headers=admin, json=body).json()["id"]
+    created = h.client.post("/api/v1/sessions", headers=admin, json={**body, "record": True}).json()
+    sid = created["id"]
+    assert created["record"] is True
+    assert created["recording"] is None or created["status"] != "active"
+
+    session = _wait_status(h, admin, sid, "completed")
+    recording = session["recording"]
+    assert isinstance(recording, dict)
+    assert recording["url"] == f"/api/v1/sessions/{sid}/recording.mp4"
+    assert recording["fps"] == 5
+    assert (recording["width"], recording["height"]) == (64, 36)
+    assert recording["duration_s"] > 0
+    assert recording["gaps"] == []
+    assert recording["codec"] in ("avc1", "mp4v")
+
+    token = h.token(admin)
+    assert h.client.get(recording["url"]).status_code == 401
+    video = h.client.get(f"{recording['url']}?token={token}")
+    assert video.status_code == 200
+    assert video.headers["content-type"] == "video/mp4"
+    assert video.content[4:8] == b"ftyp"
+    part = h.client.get(f"{recording['url']}?token={token}", headers={"Range": "bytes=0-99"})
+    assert part.status_code == 206
+    assert len(part.content) == 100
+
+    other = _wait_status(h, admin, plain, "completed")
+    assert other["record"] is False
+    assert other["recording"] is None
+    assert h.client.get(f"/api/v1/sessions/{plain}/recording.mp4?token={token}").json()["code"] == (
+        "no_recording"
+    )
+
+    assert h.client.delete(f"/api/v1/sessions/{sid}", headers=admin).status_code == 204
+    assert list(h.settings.recording_dir.iterdir()) == []

@@ -110,6 +110,11 @@ export function previewUrl(sessionId: string, token: string | null, fps?: number
   return `${API_BASE}/sessions/${sessionId}/preview.mjpg?${params.toString()}`;
 }
 
+/** The finished session recording; the token rides in the query because <video> can't send headers. */
+export function recordingUrl(sessionId: string, token: string | null): string {
+  return `${API_BASE}/sessions/${sessionId}/recording.mp4?${new URLSearchParams({ token: token ?? "" }).toString()}`;
+}
+
 export const feedbackApi = {
   get: (id: string) => get<FeedbackSummary>(`/sessions/${id}/feedback`),
   put: (id: string, b: FeedbackIn) => send<FeedbackOut>("put", `/sessions/${id}/feedback`, b),

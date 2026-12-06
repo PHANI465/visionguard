@@ -54,6 +54,8 @@ class SessionManager(Protocol):
         source_id: str,
         target_fps: float,
         profile: RuleProfile,
+        *,
+        record: bool = False,
     ) -> LiveSession: ...
 
     def stop(self, session_id: uuid.UUID | str) -> None: ...

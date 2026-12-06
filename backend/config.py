@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     models_dir: Path = ROOT_DIR / "models"
     snapshot_dir: Path = ROOT_DIR / "data" / "snapshots"
     upload_dir: Path = ROOT_DIR / "data" / "uploads"
+    recording_dir: Path = ROOT_DIR / "data" / "recordings"  # opt-in session recordings (W4 P2)
     rules_dir: Path = ROOT_DIR / "data" / "rules"
     max_upload_mb: int = 2048
 

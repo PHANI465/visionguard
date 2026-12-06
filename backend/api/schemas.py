@@ -142,6 +142,8 @@ class SessionCreateIn(BaseModel):
     rules_profile: str = Field(default="workspace_balanced", max_length=50)
     target_fps: float = Field(default=5.0, ge=1, le=30)
     metadata: dict[str, Any] = Field(default_factory=dict)
+    # Save the raw frames as an MP4 for later review and training (W4 P2). Faces are not blurred.
+    record: bool = False
 
     @field_validator("metadata")
     @classmethod
@@ -179,6 +181,27 @@ class SessionOut(BaseModel):
     max_severity: float
     live: SessionLive | None = None  # null unless the session is running in this API process
     summary: SessionSummaryOut | None
+    record: bool = False  # recording was requested at create
+    recording: RecordingOut | None = None  # set once the recording is finalized (session ended)
+
+
+class RecordingGapOut(BaseModel):
+    at_s: float  # video time of the first frame after the cut
+    skipped_s: float  # session time removed at that point
+
+
+class RecordingOut(BaseModel):
+    """A finished recording. Video second ``t`` shows session time ``started_at + t``, plus the
+    ``gaps`` cut before ``t``."""
+
+    url: str  # append ?token=<access token>: a <video> element can't send an Authorization header
+    started_at: datetime
+    duration_s: float
+    fps: float
+    width: int
+    height: int
+    codec: str  # "avc1" plays in browsers; "mp4v" is download-only
+    gaps: list[RecordingGapOut]
 
 
 class TimelineSegment(BaseModel):

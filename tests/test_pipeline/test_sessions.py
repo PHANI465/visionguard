@@ -1,4 +1,5 @@
 from collections.abc import Iterable, Iterator, Sequence
+from pathlib import Path
 from threading import Event
 from uuid import UUID, uuid4
 
@@ -33,6 +34,7 @@ from backend.core.types import (
 )
 from backend.pipeline import worker
 from backend.pipeline.manager import CapacityError, PipelineManager
+from backend.pipeline.recording import SessionRecorder, load_recording
 from backend.pipeline.runner import SessionRunner
 from backend.tracking.association import Observation
 from backend.tracking.people import PeopleTracker
@@ -400,3 +402,50 @@ def test_tracking_episodes_flush_before_lifecycle_without_synthetic_departure() 
     assert isinstance(terminal, SessionLifecycleEvent)
     assert terminal.event == "ended"
     assert badges[-1].timestamp == terminal.timestamp == ts_to_dt(frame(14).timestamp)
+
+
+class FailingRecorder(SessionRecorder):
+    def write(self, frame: Frame) -> None:
+        if frame.sequence == 3:
+            raise OSError("disk full")
+        super().write(frame)
+
+
+def test_recording_runs_with_the_session_and_a_failure_only_stops_the_recording(tmp_path: Path) -> None:
+    settings = Settings()
+    profile = load_builtin_profiles(settings.rules_dir)["exam_strict"]
+
+    def run(recorder: SessionRecorder) -> tuple[SessionRunner, Recorded]:
+        sink = Recorded()
+        runner = SessionRunner(
+            uuid4(),
+            Source(make_frame(sequence=i, timestamp=START + i / 5, width=64, height=48) for i in range(10)),
+            Perception(),
+            build_classifier(settings),
+            build_scorer(profile, settings),
+            sink,
+            None,
+            settings,
+            False,
+            overlay_builder=overlay,
+            recorder=recorder,
+        )
+        runner.run()
+        return runner, sink
+
+    sid = uuid4()
+    runner, _ = run(SessionRecorder(tmp_path, sid, fps=5))
+    info = load_recording(tmp_path, sid)
+    assert runner.error is None
+    assert info is not None
+    assert info.frames == 10
+
+    broken = uuid4()
+    runner, sink = run(FailingRecorder(tmp_path, broken, fps=5))
+    assert runner.error is None
+    assert runner.stats.frames == 10  # the session kept going
+    ended = [e for e in sink.events if isinstance(e, SessionLifecycleEvent) and e.event == "ended"]
+    assert ended[0].status == "completed"
+    partial = load_recording(tmp_path, broken)
+    assert partial is not None
+    assert partial.frames == 3

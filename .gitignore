@@ -16,6 +16,7 @@ models/*
 !models/README.md
 data/snapshots/
 data/uploads/
+data/recordings/
 data/training/
 data/sample_videos/*
 !data/sample_videos/.gitkeep

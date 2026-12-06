@@ -260,6 +260,7 @@ export function NewSessionDialog({ onCreated }: { onCreated: (id: string) => voi
   const [fps, setFps] = useState(5);
   const [metadata, setMetadata] = useState("exam_name=CS301 Midterm\nstudent_id=stu_12345");
   const [consent, setConsent] = useState(false);
+  const [record, setRecord] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const profiles = useProfiles();
@@ -284,6 +285,7 @@ export function NewSessionDialog({ onCreated }: { onCreated: (id: string) => voi
         rules_profile: profile,
         target_fps: fps,
         metadata: parseMetadata(metadata),
+        record,
       });
     },
     onSuccess: (s) => {
@@ -355,9 +357,17 @@ export function NewSessionDialog({ onCreated }: { onCreated: (id: string) => voi
               <label className="label" htmlFor="metadata">Metadata (one key=value per line)</label>
               <textarea id="metadata" className="input" rows={3} value={metadata} onChange={(e) => setMetadata(e.target.value)} />
             </div>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={record} onChange={(e) => setRecord(e.target.checked)} />
+              <span>
+                Record this session for review and training. The video is saved without face blurring and
+                deleted with the session (retention settings apply).
+              </span>
+            </label>
             <div className="rounded border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:bg-amber-950 dark:text-amber-100" role="note">
               <strong>Consent notice:</strong> this session captures video for activity monitoring and anomaly
-              detection. Snapshots of flagged events may be stored according to the retention settings.
+              detection. Snapshots of flagged events{record ? ", and a full video recording," : ""} may be stored
+              according to the retention settings.
               Do not start a camera session without the subject's knowledge and consent.
             </div>
             <label className="flex items-start gap-2 text-sm">

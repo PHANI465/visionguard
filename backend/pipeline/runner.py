@@ -39,6 +39,7 @@ from backend.core.types import (
     SeverityLevel,
     SourceType,
 )
+from backend.pipeline.recording import SessionRecorder
 
 OverlayBuilder = Callable[[UUID, FusedFeatures, float, SeverityLevel], OverlayEvent]
 log = structlog.get_logger()
@@ -88,6 +89,7 @@ class SessionRunner(Thread):
         *,
         overlay_builder: OverlayBuilder | None = None,
         source_opened: bool = False,
+        recorder: SessionRecorder | None = None,
     ) -> None:
         super().__init__(name=f"visionguard-{session_id}", daemon=True)
         self.session_id = UUID(str(session_id))
@@ -104,6 +106,7 @@ class SessionRunner(Thread):
         self.save_flagged_frames = save_flagged_frames
         self._overlay = overlay_builder or build_overlay()
         self._opened = source_opened
+        self._recorder = recorder
         self._stopping = Event()
         self._window: deque[FusedFeatures] = deque(maxlen=classifier.window_size)
         self._latencies: deque[float] = deque(maxlen=RunnerLimits.stats_window)
@@ -186,7 +189,26 @@ class SessionRunner(Thread):
             )
         )
 
+    def _record(self, frame: Frame) -> None:
+        """A recording failure (disk full, encoder gone) stops the recording, not the session."""
+        if self._recorder is None:
+            return
+        try:
+            self._recorder.write(frame)
+        except Exception:
+            log.exception("recording_failed", session_id=str(self.session_id))
+            self._close_recording()
+
+    def _close_recording(self) -> None:
+        recorder, self._recorder = self._recorder, None
+        if recorder is not None:
+            try:
+                recorder.close()
+            except Exception:
+                log.exception("recording_close_failed", session_id=str(self.session_id))
+
     def _process(self, frame: Frame) -> None:
+        self._record(frame)
         fused = self.perceptor.process(frame)
         self._last_frame_ts = fused.timestamp
         if self._tracking is not None:
@@ -263,6 +285,7 @@ class SessionRunner(Thread):
             self.error = str(exc) or type(exc).__name__
             log.exception("session_failed", session_id=str(self.session_id))
         finally:
+            self._close_recording()
             if self._tracking is not None:
                 try:
                     for event in self._tracking.finish_tracking():

@@ -20,6 +20,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    false,
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -83,6 +84,7 @@ class Session(Base):
     # The full RuleProfile JSON the session ran with (W3): later edits to the profile
     # don't change what a past session's events mean. NULL for sessions before 0002.
     profile_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    record: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     summary: Mapped[SessionSummary | None] = relationship(
         back_populates="session", uselist=False, lazy="raise", passive_deletes=True

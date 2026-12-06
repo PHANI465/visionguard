@@ -225,6 +225,7 @@ def make_settings(tmp_path: Path, **overrides: Any) -> Settings:
         "jwt_secret": "test-secret-test-secret-test-secret-123",
         "upload_dir": tmp_path / "uploads",
         "snapshot_dir": tmp_path / "snapshots",
+        "recording_dir": tmp_path / "recordings",
         "models_dir": tmp_path / "models",
         "rate_limit_per_minute": 10_000,
         "public_base_url": "http://testserver",

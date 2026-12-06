@@ -228,6 +228,20 @@ function buildDb(): MockDb {
       focus_score: summary?.focus_score ?? 72,
       anomaly_count: summary?.anomaly_count ?? 3,
       max_severity: summary?.max_severity ?? 0.4,
+      record: i === 2,
+      recording:
+        i === 2
+          ? {
+              url: `/api/v1/sessions/${id}/recording.mp4`,
+              started_at: iso(started),
+              duration_s: durationS,
+              fps: 5,
+              width: 640,
+              height: 480,
+              codec: "avc1",
+              gaps: [],
+            }
+          : null,
       live: active
         ? {
             state: "running",

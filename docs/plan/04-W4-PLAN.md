@@ -60,6 +60,7 @@ Each phase: tests first where practical; ruff, mypy, pytest (+ `-m models` when 
 * Training: look for public cheating-behaviour and phone-in-hand / earbud data; train on Kaggle (non-commercial OK).
 
 ### P2: session recording + review screen
+**P2a status (2026-12-06): built.** "Record this session" on New session; `backend/pipeline/recording.py` writes a constant-rate H.264 MP4 (Windows Media Foundation; FFMPEG/mp4v fallback) on frame time, repeating the last frame through stalls and cutting gaps over 30 s. A recording failure stops the recording, not the session. Session Detail plays it, and event pins and snapshots seek it. Still to do: offline labelling on the review page (P2b) and export to the clip format (P2c).
 * Opt-in per session: record the processed frames (or the browser stream) to `data/recordings/<session>.mp4`; purged by retention with the session.
 * Review page: video + predicted timeline + feedback rows; label at your own pace (same `label_feedback` API, keys by time).
 * Recorded sessions + labels export into the training/eval clip format (`data/sample_videos`-style CSV), so user sessions become regression clips and GRU training data.

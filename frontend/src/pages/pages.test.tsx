@@ -134,6 +134,18 @@ describe("Session Detail", () => {
     expect(screen.getByText("texting")).toBeInTheDocument();
     expect(screen.getByText(/Open/)).toBeInTheDocument();
   });
+  it("plays a finished recording and seeks it from an event pin", async () => {
+    setTestUser("admin");
+    const recorded = db.sessions.find((s) => s.recording)!;
+    renderApp(
+      <Routes><Route path="/sessions/:id" element={<SessionDetail />} /></Routes>,
+      `/sessions/${recorded.id}`,
+    );
+    expect(await screen.findByText("Recording")).toBeInTheDocument();
+    const video = document.querySelector("video")!;
+    expect(video.getAttribute("src")).toContain(`/sessions/${recorded.id}/recording.mp4?token=`);
+    expect(screen.getByText(/event pins and snapshots seek the video/)).toBeInTheDocument();
+  });
   it("shows Not tracked when people data is empty", async () => {
     setTestUser("admin");
     const untracked = db.sessions[5]!;

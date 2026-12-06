@@ -10,6 +10,7 @@ from backend.config import Settings
 from backend.core.protocols import EventSink, FrameSource, Perceptor, SnapshotStore, SourceError
 from backend.core.rules import RuleProfile
 from backend.core.types import SourceType
+from backend.pipeline.recording import SessionRecorder
 from backend.pipeline.runner import OverlayBuilder, SessionRunner
 
 
@@ -70,6 +71,8 @@ class PipelineManager:
         source_id: str,
         target_fps: float,
         profile: RuleProfile,
+        *,
+        record: bool = False,
     ) -> SessionRunner:
         key = UUID(str(session_id))
         with self._lock, ExitStack() as resources:
@@ -101,6 +104,7 @@ class PipelineManager:
                 settings.save_flagged_frames,
                 overlay_builder=self.overlay_builder,
                 source_opened=True,
+                recorder=SessionRecorder(settings.recording_dir, key, target_fps) if record else None,
             )
             runner.start()
             resources.pop_all()

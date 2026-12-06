@@ -11,6 +11,7 @@ from pathlib import Path
 import asyncpg
 import pytest
 
+from backend.pipeline.recording import recording_paths
 from backend.workers import celery_app
 from tests.test_api.conftest import PG_ADMIN_DSN, TEST_DB, Harness
 
@@ -74,6 +75,10 @@ def test_purge_expired_respects_retention(make_harness: Callable[..., Harness], 
     snap = settings.snapshot_dir / str(old)
     snap.mkdir(parents=True)
     (snap / "e.jpg").write_bytes(b"x")
+    recording = recording_paths(settings.recording_dir, old)
+    settings.recording_dir.mkdir(parents=True)
+    for path in recording:
+        path.write_bytes(b"x")
     stale = tmp_path / "stale.mp4"
     stale.write_bytes(b"x")
     asyncio.run(_upload(now - timedelta(days=40), stale))
@@ -85,6 +90,7 @@ def test_purge_expired_respects_retention(make_harness: Callable[..., Harness], 
     assert asyncio.run(_count("activity_logs")) == 8  # cascade removed the old session's rows
     assert asyncio.run(_count("uploads")) == 1
     assert not snap.exists()
+    assert not any(path.exists() for path in recording)
     assert not stale.exists()
     assert asyncio.run(celery_app.purge_expired_async(settings, now)) == 0
 

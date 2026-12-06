@@ -24,6 +24,7 @@ function session(partial: Partial<SessionListItem> & Pick<SessionListItem, "id">
     anomaly_count: 0,
     max_severity: 0,
     live: null,
+    record: false,
     ...partial,
   };
 }
