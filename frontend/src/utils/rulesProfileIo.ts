@@ -4,10 +4,6 @@ import type { RuleProfile } from "../types/api";
 export function downloadProfileJson(profile: RuleProfile): void {
   const blob = new Blob([JSON.stringify(profile, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
-  if (import.meta.env.VITEST) {
-    URL.revokeObjectURL(url);
-    return;
-  }
   const a = document.createElement("a");
   a.href = url;
   a.download = `${profile.name}-rules.json`;

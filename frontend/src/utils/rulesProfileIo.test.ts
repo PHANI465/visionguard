@@ -19,11 +19,17 @@ describe("rulesProfileIo", () => {
     }
   });
 
-  it("downloadProfileJson revokes the blob URL under Vitest", () => {
+  it("downloadProfileJson creates a blob URL and triggers an anchor download", () => {
     const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mock");
     const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const click = vi.fn();
+    const anchor = { href: "", download: "", click } as unknown as HTMLAnchorElement;
+    vi.spyOn(document, "createElement").mockReturnValue(anchor);
     downloadProfileJson(defaultProfile("exam_strict"));
     expect(create).toHaveBeenCalled();
+    expect(anchor.href).toBe("blob:mock");
+    expect(anchor.download).toBe("exam_strict-rules.json");
+    expect(click).toHaveBeenCalled();
     expect(revoke).toHaveBeenCalledWith("blob:mock");
     create.mockRestore();
     revoke.mockRestore();
