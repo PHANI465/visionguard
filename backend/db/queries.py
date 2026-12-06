@@ -260,7 +260,8 @@ async def people_report(db: AsyncSession, session: Session, now: datetime | None
 
     Each event carries the person's state *after* it, so intervals are the run-length of
     ``state`` per person. A person's last interval closes at the session end (or ``now``
-    while active). Time before a person's first event is not attributed to them.
+    while active). Time before a person's first event is not attributed to them. Several
+    events in the same instant collapse to the last state, so there are no zero-length intervals.
     """
     end = session.ended_at or now or datetime.now(UTC)
     rows = (
@@ -291,6 +292,14 @@ async def people_report(db: AsyncSession, session: Session, now: datetime | None
         own: list[dict[str, Any]] = []
         for event in events:
             seat = event.seat if event.seat is not None else seat
+            if own and own[-1]["start"] == event.timestamp:
+                # A second change in the same instant replaces the zero-length interval; if that
+                # restores the earlier state, the earlier interval simply continues.
+                own[-1]["state"] = event.state
+                if len(own) > 1 and own[-2]["state"] == event.state:
+                    own.pop()
+                    own[-1]["end"] = end
+                continue
             if own and own[-1]["state"] == event.state:
                 continue
             if own:
