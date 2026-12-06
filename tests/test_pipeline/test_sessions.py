@@ -94,6 +94,7 @@ class Perception:
             frame.timestamp,
             phone_visible=phone,
             phone_near_hand=phone,
+            phone_interaction="calling" if phone else "none",
             face_count=2 if frame.sequence == 999 else 1,
             slots={"pose_15_x": 0.123456},
         )
@@ -187,10 +188,12 @@ def test_golden_three_minute_file() -> None:
             expected.append(
                 ("activity", i, "phone_use" if 469 <= i <= 499 else "focused_work", i in (469, 504))
             )
-        if i in (450, 452, 455):
-            level = {450: "low", 452: "medium", 455: "high"}[i]
-            # phone_detected needs 2 s of visibility, so the hand contact alone carries every step.
-            expected.append(("anomaly", i, level, ("phone_in_hand",)))
+        if i in (451, 453, 456):
+            # A phone in hand is medium (0.7) and climbs low -> medium. The call (high, 0.9) holds
+            # its 1 s minimum from 455 and lifts the smoothed score to high at 456.
+            level = {451: "low", 453: "medium", 456: "high"}[i]
+            flags = ("phone_call", "phone_in_hand") if i == 456 else ("phone_in_hand",)
+            expected.append(("anomaly", i, level, flags))
         if i % 10 == 0:
             expected.append(("status", "calibrating" if i < 300 else "running", i + 1))
     expected.extend([("status", "stopped", 900), ("session", "ended", "completed")])
@@ -328,7 +331,8 @@ def test_snapshot_failure_still_emits_anomaly(monkeypatch: pytest.MonkeyPatch) -
         raise OSError("disk full")
 
     monkeypatch.setattr(Snapshots, "save", fail)
-    runner, sink, _, _ = session(Source([frame(450)]))
+    # A phone in hand is medium (0.7): the first frame's smoothed score is below low, the second is low.
+    runner, sink, _, _ = session(Source([frame(450), frame(451)]))
     (anomaly,) = [e for e in sink.events if isinstance(e, AnomalyEvent)]
     assert anomaly.flags == ["phone_in_hand"]
     assert anomaly.snapshot_url is None

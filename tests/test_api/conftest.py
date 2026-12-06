@@ -161,6 +161,8 @@ class ScriptedPerceptor:
             frame.timestamp,
             phone_visible=phone,
             phone_near_hand=phone,
+            # A scripted phone is a call: the high-severity phone case in the W4 severity table.
+            phone_interaction="calling" if phone else "none",
             person_count=2 if two else 1,
         )
 
