@@ -27,26 +27,27 @@ def thresholds(**overrides: float) -> TrackingThresholds:
 
 def test_relink_after_occlusion_and_confirmed_absence() -> None:
     tracker = PeopleTracker(2)
-    original = Observation(LEFT, 4)
-    assert tracker.update(frame(0), [original], {4: A})[0].person_id == 1
+    original = Observation(LEFT, 4, standing=True)
+    assert not tracker.update(frame(0), [original], {4: A})
+    assert tracker.update(frame(2), [original], {4: A})[0].person_id == 1
     assert tracker.events[0].state == PresenceState.AWAY
-    assert tracker.update(frame(0.5), [], {}) == []
+    assert tracker.update(frame(2.5), [], {}) == []
     assert tracker.events == []
-    assert tracker.update(frame(0.55), [original], {})[0].person_id == 1
-    tracker.update(frame(1.2), [], {})
+    assert tracker.update(frame(2.55), [original], {})[0].person_id == 1
+    tracker.update(frame(3.2), [], {})
     assert [(e.event, e.state) for e in tracker.events] == [("left", PresenceState.ABSENT)]
     shifted = Observation(BBox(0.09, 0.1, 0.39, 0.95), 10)
-    linked = tracker.update(frame(3.1), [shifted], {10: A * 2})
+    linked = tracker.update(frame(5.1), [shifted], {10: A * 2})
     assert [p.person_id for p in linked] == [1]
     (event,) = tracker.events
     assert event.event == "returned"
     assert event.absent_s == pytest.approx(1.9)
     assert event.state == PresenceState.AWAY
-    tracker.update(frame(4), [])
+    tracker.update(frame(6), [])
     stranger = Observation(LEFT, 11)
-    assert not tracker.update(frame(6), [stranger], {11: B})
-    assert not tracker.update(frame(6.5), [stranger], {11: B})
-    wrong = tracker.update(frame(7.5), [stranger], {11: B})
+    assert not tracker.update(frame(8), [stranger], {11: B})
+    assert not tracker.update(frame(8.5), [stranger], {11: B})
+    wrong = tracker.update(frame(9.5), [stranger], {11: B})
     assert [p.person_id for p in wrong] == [2]
     assert tracker.events[0].event == "appeared"
     tracker.close()
@@ -56,11 +57,14 @@ def test_relink_after_occlusion_and_confirmed_absence() -> None:
 
 def test_covisible_identities_stay_distinct_and_limit_is_respected() -> None:
     tracker = PeopleTracker(2)
-    other = Observation(SHIFT, 6)
-    first = Observation(LEFT, 5)
-    faces = tracker.update(frame(1), [first, other, Observation(RIGHT, 7)], {5: A, 6: A, 7: A})
+    other = Observation(SHIFT, 6, standing=True)
+    first = Observation(LEFT, 5, standing=True)
+    observations = [first, other, Observation(RIGHT, 7)]
+    assert not tracker.update(frame(1), observations, {5: A, 6: A, 7: A})
+    assert not tracker.events
+    faces = tracker.update(frame(3), observations, {5: A, 6: A, 7: A})
     assert [p.person_id for p in faces] == [1, 2]
-    faces = tracker.update(frame(2), [other, first], {5: A, 6: A})
+    faces = tracker.update(frame(4), [other, first], {5: A, 6: A})
     assert {p.track_id: p.person_id for p in faces} == {5: 1, 6: 2}
     assert tracker.events == []
     with pytest.raises(ValueError, match="nondecreasing"):
@@ -69,10 +73,43 @@ def test_covisible_identities_stay_distinct_and_limit_is_respected() -> None:
 
 def test_missing_raw_ids_keep_identity_using_iou_until_tracker_acquires() -> None:
     tracker = PeopleTracker(2)
-    first = tracker.update(frame(0), [Observation(LEFT, None)])
-    key = first[0].person_id
-    assert tracker.update(frame(0.2), [Observation(LEFT, None)])[0].person_id == key
-    assert tracker.update(frame(0.4), [Observation(LEFT, 6)])[0].person_id == key
+    assert not tracker.update(frame(0), [Observation(LEFT, None)])
+    assert not tracker.update(frame(0.2), [Observation(LEFT, None)])
+    assert not tracker.update(frame(0.4), [Observation(LEFT, 6)])
+    assert not tracker.events
+    (person,) = tracker.update(frame(1.4), [Observation(LEFT, 6)])
+    assert (person.person_id, person.seat) == (1, 1)
+    assert tracker.update(frame(1.6), [Observation(LEFT, None)])[0].person_id == 1
+
+
+def test_short_sightings_do_not_emit_events_or_spend_an_identity() -> None:
+    tracker = PeopleTracker(1)
+    ghost = Observation(LEFT, 1, standing=True)
+    for ts, visible in [(0, [ghost]), (0.4, [ghost]), (1, []), (1.4, [ghost]), (2.2, [ghost]), (3, [])]:
+        assert not tracker.update(frame(ts), visible)
+        assert not tracker.events
+    visitor = Observation(RIGHT, 2, standing=True)
+    assert not tracker.update(frame(4), [visitor])
+    assert not tracker.update(frame(5), [replace(visitor, bbox=LEFT)])
+    (person,) = tracker.update(frame(6), [visitor])
+    assert (person.person_id, person.seat, person.state) == (1, None, PresenceState.AWAY)
+    assert [event.event for event in tracker.events] == ["appeared"]
+    tracker.update(frame(7), [])
+    assert [event.event for event in tracker.events] == ["left"]
+
+
+def test_sustained_duplicate_can_continue_the_identity_once_its_old_box_disappears() -> None:
+    tracker = PeopleTracker(2)
+    original = Observation(LEFT, 1)
+    duplicate = Observation(BBox(0.08, 0.10, 0.38, 0.95), 2)
+    tracker.update(frame(0), [original])
+    tracker.update(frame(1.4), [original])
+    for ts in (1.6, 2, 3, 3.6):
+        assert [person.person_id for person in tracker.update(frame(ts), [original, duplicate])] == [1]
+        assert not tracker.events
+    (person,) = tracker.update(frame(3.8), [duplicate])
+    assert (person.track_id, person.person_id) == (2, 1)
+    assert not tracker.events
 
 
 def test_seat_swap_and_visible_presence_hysteresis() -> None:
@@ -84,7 +121,8 @@ def test_seat_swap_and_visible_presence_hysteresis() -> None:
         (1, PresenceState.PRESENT),
         (2, PresenceState.PRESENT),
     ]
-    assert [(e.event, e.state) for e in tracker.events[:2]] == [
+    assert [(e.event, e.state) for e in tracker.events if e.person_id == 1] == [
+        ("appeared", PresenceState.AWAY),
         ("state_changed", PresenceState.PRESENT),
         ("seat_changed", PresenceState.PRESENT),
     ]
@@ -147,10 +185,12 @@ def test_ambiguous_crops_cannot_raise_mismatch_but_settled_distinct_subject_can(
 
 def test_new_bytetrack_id_bridges_recent_motion_with_no_embedding() -> None:
     tracker = PeopleTracker(2)
-    tracker.update(frame(0), [Observation(LEFT, 1), Observation(RIGHT, 2)])
-    tracker.update(frame(0.6), [Observation(RIGHT, 2)])
+    originals = [Observation(LEFT, 1), Observation(RIGHT, 2)]
+    tracker.update(frame(0), originals)
+    tracker.update(frame(1.4), originals)
+    tracker.update(frame(2.1), [originals[1]])
     assert tracker.events[0].event == "left"
-    people = tracker.update(frame(1.0), [Observation(SHIFT, 3), Observation(RIGHT, 2)])
+    people = tracker.update(frame(2.5), [Observation(SHIFT, 3), originals[1]])
     assert {item.track_id: item.person_id for item in people} == {3: 1, 2: 2}
     assert [event.event for event in tracker.events] == ["returned"]
 
@@ -213,13 +253,14 @@ def test_tracker_waits_for_background_reidentification() -> None:
     tracker.update(frame(0), [original])
     worker.vectors = {1: A}
     tracker.update(frame(0.2), [original])
+    tracker.update(frame(1.4), [original])
     worker.vectors = {}
-    tracker.update(frame(1), [])
+    tracker.update(frame(2.1), [])
     new = Observation(LEFT, 2)
-    assert not tracker.update(frame(3), [new])
-    assert worker.submitted == [1, 2]
+    assert not tracker.update(frame(4), [new])
+    assert worker.submitted == [1, 1, 1, 2]
     worker.vectors = {2: A}
-    assert tracker.update(frame(3.2), [new])[0].person_id == 1
+    assert tracker.update(frame(4.2), [new])[0].person_id == 1
     assert tracker.events[0].event == "returned"
     tracker.close()
     assert worker.closed
@@ -290,10 +331,12 @@ def test_leaning_visitor_cannot_create_overlapping_seat_but_uses_separate_chair(
     leaning = Observation(BBox(0.33, 0.15, 0.63, 0.9), 2)
     tracker.update(frame(0), [primary, leaning])
     people = tracker.update(frame(1.2), [primary, leaning])
+    assert [(p.seat, p.state) for p in people] == [(1, PresenceState.PRESENT)]
+    people = tracker.update(frame(2), [primary, leaning])
     assert [(p.seat, p.state) for p in people] == [(1, PresenceState.PRESENT), (None, PresenceState.AWAY)]
     separate = Observation(BBox(0.7, 0.25, 0.9, 0.8), 2)
-    tracker.update(frame(1.4), [primary, separate])
-    people = tracker.update(frame(2.5), [primary, separate])
+    tracker.update(frame(2.2), [primary, separate])
+    people = tracker.update(frame(3.3), [primary, separate])
     assert [(p.seat, p.state) for p in people] == [(1, PresenceState.PRESENT), (2, PresenceState.PRESENT)]
 
 

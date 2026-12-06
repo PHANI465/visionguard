@@ -23,6 +23,8 @@ class TrackingThresholds:
     left_after_s: float = 0.6
     # ByteTrack's ten-update buffer at the target 5 FPS.
     fragment_s: float = 2.0
+    # Ten consecutive observations at 5 FPS span nine 0.2 s intervals.
+    identity_confirm_s: float = 1.8
     # Allow a short motion step only with substantial overlap or close centers at comparable scale.
     fragment_iou: float = 0.25
     fragment_center: float = 0.12
@@ -63,23 +65,32 @@ class TrackingThresholds:
 
 
 @dataclass(slots=True)
+class _SeatDwell:
+    samples: deque[BBox]
+    anchor: BBox | None = None
+    since: float = 0.0
+    inside: bool = False
+
+    def reset(self) -> None:
+        self.samples.clear()
+        self.anchor = None
+
+
+@dataclass(slots=True)
 class _Person:
     person_id: int
     key: int
     bbox: BBox
     last_seen: float
+    dwell: _SeatDwell
     state: PresenceState = PresenceState.AWAY
     seat: int | None = None
     standing: bool = False
     absent_at: float | None = None
-    stable_at: float | None = None
-    stable_box: BBox | None = None
-    learning_seat: bool = False
     pending_state: PresenceState | None = None
     pending_at: float = 0.0
     gallery: deque[FloatArray] = field(default_factory=deque, repr=False)
     different_from: set[int] = field(default_factory=set)
-    samples: deque[BBox] = field(default_factory=deque)
 
 
 @dataclass(slots=True, repr=False)
@@ -94,8 +105,11 @@ class _Pending:
     anchor: BBox
     box: BBox
     since: float
+    visible_since: float
     last_seen: float
     samples: deque[_Sample]
+    dwell: _SeatDwell
+    covisible: set[int] = field(default_factory=set)
 
 
 def distance(first: BBox, second: BBox) -> float:
@@ -226,43 +240,55 @@ class PeopleTracker:
             person.pending_state, person.pending_at = desired, ts
         elif ts - person.pending_at >= t.presence_confirm_s:
             self._presence(frame, person, desired)
-        if person.standing or (seat is not None and not self._seat_scale(box, seat)):
-            person.samples.clear()
-            person.stable_box = None
+        blocked = person.standing or (seat is not None and not self._seat_scale(box, seat))
+        settled = self._settled_box(person.dwell, box, ts, inside=inside, blocked=blocked)
+        if settled is None:
             return
-        if (
-            person.stable_box is None
-            or distance(box, person.stable_box) > t.seat_stability
-            or not self._seat_scale(box, person.stable_box)
-            or inside != person.learning_seat
-        ):
-            person.stable_box, person.stable_at, person.learning_seat = box, ts, inside
-            person.samples.clear()
-        person.samples.append(box)
-        dwell = t.seat_adapt_s if inside else t.seat_settle_s
-        if person.stable_at is None or ts - person.stable_at < dwell:
-            return
-        settled = median_box(list(person.samples))
         if inside and person.seat is not None:
             if not self._overlapping_seat(settled, except_seat=person.seat):
                 self._seats[person.seat] = settled
             return
+        nearest = self._available_seat(settled, claimed, person.person_id)
+        if nearest is not None:
+            self._assign_seat(frame, person, claimed, nearest, settled)
+
+    def _settled_box(
+        self, dwell: _SeatDwell, box: BBox, ts: float, *, inside: bool = False, blocked: bool
+    ) -> BBox | None:
+        t = self.thresholds
+        if blocked:
+            dwell.reset()
+            return None
+        if (
+            dwell.anchor is None
+            or distance(box, dwell.anchor) > t.seat_stability
+            or not self._seat_scale(box, dwell.anchor)
+            or inside != dwell.inside
+        ):
+            dwell.reset()
+            dwell.anchor, dwell.since, dwell.inside = box, ts, inside
+        dwell.samples.append(box)
+        duration = t.seat_adapt_s if inside else t.seat_settle_s
+        return median_box(list(dwell.samples)) if ts - dwell.since >= duration else None
+
+    def _available_seat(self, settled: BBox, claimed: Mapping[int, int], person_id: int) -> int | None:
         candidates = [seat_id for seat_id, zone in self._seats.items() if self._in_seat(settled, zone)]
         nearest = min(candidates, key=lambda i: self._seat_distance(settled, self._seats[i]), default=None)
         if nearest is None:
-            if self._overlapping_seat(settled):
-                return
-            nearest = len(self._seats) + 1
-            self._seats[nearest] = settled
-        if claimed.get(nearest, person.person_id) != person.person_id:
-            return
+            return None if self._overlapping_seat(settled) else len(self._seats) + 1
+        return nearest if claimed.get(nearest, person_id) == person_id else None
+
+    def _assign_seat(
+        self, frame: Frame, person: _Person, claimed: dict[int, int], seat: int, box: BBox
+    ) -> None:
         old = person.seat
-        person.seat = nearest
-        claimed[nearest] = person.person_id
+        self._seats.setdefault(seat, box)
+        person.seat = seat
+        claimed[seat] = person.person_id
         if self.enrolled is None:
-            self.enrolled, self.primary_id, self._primary_seat = person.person_id, person.person_id, nearest
+            self.enrolled, self.primary_id, self._primary_seat = person.person_id, person.person_id, seat
         self._presence(frame, person, PresenceState.PRESENT)
-        if old != nearest:
+        if old != seat:
             self._event(frame, person, "seat_changed", previous_seat=old)
 
     def _comparable(self, box: BBox, reference: BBox) -> bool:
@@ -289,12 +315,14 @@ class PeopleTracker:
         }
         matches = {key: active[key] for key in keyed if key in active}
         used = {person.person_id for person in matches.values()}
+        covisible = {key: pending.covisible for key, pending in self._pending.items()}
         pairs = [
             (item.bbox.iou(person.bbox), -distance(item.bbox, person.bbox), key, person.person_id)
             for key, item in keyed.items()
             if key not in matches
             for person in self._records.values()
             if person.person_id not in used
+            and person.person_id not in covisible.get(key, ())
             and ts - person.last_seen <= t.fragment_s
             and self._fragment(item.bbox, person.bbox)
         ]
@@ -365,10 +393,20 @@ class PeopleTracker:
                 default=None,
             )
             pending = self._pending.pop(carry) if carry is not None else None
-        if pending is None or (
-            distance(box, pending.anchor) > t.seat_stability or not self._comparable(box, pending.anchor)
+        if pending is None:
+            pending = _Pending(
+                box, box, ts, ts, ts, deque(maxlen=t.gallery_size), _SeatDwell(deque(maxlen=t.seat_samples))
+            )
+        elif distance(box, pending.anchor) > t.seat_stability or not self._comparable(box, pending.anchor):
+            pending.anchor, pending.since = box, ts
+            pending.samples.clear()
+        if (
+            self._last_ts is not None
+            and pending.last_seen < self._last_ts
+            and ts - pending.last_seen >= t.left_after_s
         ):
-            pending = _Pending(box, box, ts, ts, deque(maxlen=t.gallery_size))
+            pending.visible_since = ts
+            pending.dwell.reset()
         pending.box, pending.last_seen = box, ts
         self._pending[key] = pending
         return pending
@@ -460,7 +498,6 @@ class PeopleTracker:
         ts, t = frame.timestamp, self.thresholds
         if self._last_ts is not None and ts < self._last_ts:
             raise ValueError("Tracking timestamps must be nondecreasing within a session")
-        self._last_ts = ts
         self.events.clear()
         keyed = self._keys(observations[: self.limit])
         matches = self._continuity(keyed, ts)
@@ -478,8 +515,7 @@ class PeopleTracker:
                 and ts - missing.last_seen >= t.left_after_s
             ):
                 missing.state, missing.absent_at = PresenceState.ABSENT, ts
-                missing.samples.clear()
-                missing.stable_box = None
+                missing.dwell.reset()
                 missing.pending_state = None
                 self._event(frame, missing, "left")
         claimed = {
@@ -493,27 +529,45 @@ class PeopleTracker:
         for key, item in keyed.items():
             person = matches.get(key)
             sample = samples.get(key)
+            seated = None
             if person is None:
                 pending = self._candidate(key, item.bbox, ts, live_keys)
+                # Overlapping detections can be two raw boxes for the same person.
+                overlapping = {
+                    other.person_id
+                    for other_key, other in matches.items()
+                    if item.bbox.iou(keyed[other_key].bbox) >= t.immediate_iou
+                }
+                pending.covisible.update(matched - overlapping)
+                settled = self._settled_box(pending.dwell, item.bbox, ts, blocked=item.standing)
                 if (
                     sample is not None
                     and sample.at >= pending.since
                     and self._fragment(item.bbox, sample.box)
                 ):
                     pending.samples.append(sample)
-                free = [record for record in self._records.values() if record.person_id not in matched]
+                incompatible = matched | pending.covisible
+                free = [record for record in self._records.values() if record.person_id not in incompatible]
                 person, different = self._decide(item, pending, ts, free)
-                if person is None and any(record.person_id not in different for record in free):
+                if person is None and (
+                    overlapping or any(record.person_id not in different for record in free)
+                ):
                     continue
-                self._pending.pop(key, None)
                 if person is None:
+                    seat_id = (
+                        self._available_seat(settled, claimed, self._next_id) if settled is not None else None
+                    )
+                    if seat_id is not None and settled is not None:
+                        seated = (seat_id, settled)
+                    elif ts - pending.visible_since < t.identity_confirm_s:
+                        continue
                     person = _Person(
                         self._next_id,
                         key,
                         item.bbox,
                         ts,
+                        pending.dwell,
                         gallery=deque(maxlen=t.gallery_size),
-                        samples=deque(maxlen=t.seat_samples),
                         different_from=different,
                     )
                     person.gallery.extend(evidence.vector.copy() for evidence in pending.samples)
@@ -521,6 +575,7 @@ class PeopleTracker:
                     self._records[person.person_id] = person
                     self._next_id += 1
                     self._event(frame, person, "appeared")
+                self._pending.pop(key, None)
                 matches[key] = person
                 matched.add(person.person_id)
             if person.state == PresenceState.ABSENT:
@@ -543,7 +598,11 @@ class PeopleTracker:
                 and self._comparable(sample.box, self._anchor(person))
             ):
                 person.gallery.append(sample.vector.copy())
-            self._seating(frame, person, claimed)
+            if seated is not None:
+                self._assign_seat(frame, person, claimed, *seated)
+            else:
+                self._seating(frame, person, claimed)
+        self._last_ts = ts
         self._subject(frame, list(matches.values()))
         primary = self.primary_id if self.enrolled is not None else None
         self.events[:] = [
@@ -567,15 +626,21 @@ class PeopleTracker:
         visible: Sequence[TrackedPerson],
         observations: Sequence[Observation],
     ) -> Observation | None:
-        primary = self._records.get(self.primary_id) if self.primary_id is not None else None
+        if self.primary_id is None:
+            return next(iter(observations), None)
+        primary = self._records.get(self.primary_id)
         if primary is None or any(person.is_primary for person in visible):
             return None
         anchor = self._anchor(primary)
-        assigned = {person.bbox for person in visible}
+        eligible = {
+            pending.box
+            for pending in self._pending.values()
+            if pending.last_seen == self._last_ts and primary.person_id not in pending.covisible
+        }
         ranked = [
             (min(distance(item.bbox, primary.bbox), distance(item.bbox, anchor)), index, item)
             for index, item in enumerate(observations)
-            if item.bbox not in assigned
+            if item.bbox in eligible
         ]
         best = min(ranked, default=None)
         return best[2] if best is not None and best[0] <= self.thresholds.reid_radius else None
