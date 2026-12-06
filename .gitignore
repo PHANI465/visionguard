@@ -17,6 +17,7 @@ models/*
 data/snapshots/
 data/uploads/
 data/recordings/
+data/recorded_clips/
 data/training/
 data/sample_videos/*
 !data/sample_videos/.gitkeep
