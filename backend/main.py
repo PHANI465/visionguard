@@ -28,6 +28,7 @@ from backend.api.routers import (
     auth,
     config,
     events,
+    feedback,
     health,
     sessions,
     uploads,
@@ -151,7 +152,7 @@ def create_app(
     )
     install_error_handlers(app)
     api = APIRouter(prefix="/api/v1", dependencies=[Depends(rate_limit)])
-    for module in (auth, users, sessions, uploads, events, analytics, config, webhooks):
+    for module in (auth, users, sessions, feedback, uploads, events, analytics, config, webhooks):
         api.include_router(module.router)
     app.include_router(api)
     app.include_router(ws.router)

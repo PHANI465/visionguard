@@ -97,6 +97,34 @@ OWNED BY THE LEAD. Stream D implements it, and stream C builds against it (MSW m
 
 focus_score = 100 × seconds(focused_work + reading + writing) / seconds(all labels except absent). It is 0 if the subject was absent the whole time.
 
+### Live label feedback (added 2026-12-06)
+
+Human verdicts on live predictions, from the Monitor feedback panel. Used to grade live tests and as corrected ground truth.
+
+```
+PUT    /sessions/{id}/feedback              (monitor) FeedbackIn → FeedbackOut; upsert by item_key
+DELETE /sessions/{id}/feedback/{item_key}   (monitor) 204 | 404
+GET    /sessions/{id}/feedback              (any)     FeedbackSummaryOut
+```
+
+```jsonc
+// FeedbackIn
+{"item_key": "activity:120",          // [A-Za-z0-9_:.-]{1,80}; unique per session
+ "kind": "activity"|"anomaly"|"person"|"phone_episode",
+ "predicted": "phone_use",            // activity label, sorted comma-joined anomaly flags, "<event>:<state>", interaction
+ "verdict": "correct"|"wrong",
+ "corrected_label": "reading"|null,   // activity + wrong only; must differ from predicted
+ "start_at": "...", "end_at": null,   // end_at null while the segment is open; the UI re-sends on close
+ "frame_number": 120}
+// FeedbackSummaryOut
+{"session_id": "uuid", "total": 5, "correct": 2, "wrong": 3, "accuracy": 0.4,   // accuracy null when total = 0
+ "by_prediction": [{"kind": "activity", "predicted": "focused_work", "correct": 0, "wrong": 2, "accuracy": 0.0}],
+ "confusion": [{"predicted": "focused_work", "actual": "reading", "count": 2}],  // count desc
+ "items": [FeedbackOut]}                                                          // by start_at, item_key
+```
+
+Item keys the dashboard uses: `activity:<frame of the segment's first message>`, `anomaly:<event_id>`, `person:<person_id>:<frame>:<event>`, `phone:<episode_id>`. Rows are deleted with their session (FK cascade, so retention covers them).
+
 ## Uploads
 
 `POST /uploads` multipart `file` (video/*, ≤ MAX_UPLOAD_MB) → 201 `{upload_id, filename, size_bytes, duration_s, fps, width, height}`. Use `upload_id` as `source_id` with `source_type:"file"`.

@@ -1,5 +1,5 @@
 import { http, HttpResponse } from "msw";
-import { ACTIVITY_LABELS } from "../types/api";
+import { ACTIVITY_LABELS, type ActivityLabel, type FeedbackIn, type FeedbackOut, type FeedbackSummary } from "../types/api";
 import { PASSWORDS, SIGNALS, db, defaultProfile, uuid } from "./data";
 
 const B = "*/api/v1";
@@ -44,6 +44,43 @@ function filteredSessions(params: URLSearchParams) {
     return b.started_at.localeCompare(a.started_at);
   });
   return out;
+}
+/** Same shape and maths as backend/api/routers/feedback.py summarize(). */
+function feedbackSummary(sessionId: string): FeedbackSummary {
+  const items = [...(db.feedbackBySession.get(sessionId) ?? [])].sort((a, b) =>
+    a.start_at === b.start_at ? a.item_key.localeCompare(b.item_key) : a.start_at.localeCompare(b.start_at),
+  );
+  const groups = new Map<string, { kind: FeedbackOut["kind"]; predicted: string; correct: number; wrong: number }>();
+  const confusion = new Map<string, number>();
+  for (const f of items) {
+    const k = `${f.kind}\u0000${f.predicted}`;
+    const g = groups.get(k) ?? { kind: f.kind, predicted: f.predicted, correct: 0, wrong: 0 };
+    g[f.verdict] += 1;
+    groups.set(k, g);
+    if (f.kind === "activity" && f.corrected_label) {
+      const c = `${f.predicted}\u0000${f.corrected_label}`;
+      confusion.set(c, (confusion.get(c) ?? 0) + 1);
+    }
+  }
+  const correct = items.filter((f) => f.verdict === "correct").length;
+  const round4 = (x: number) => Math.round(x * 10_000) / 10_000;
+  return {
+    session_id: sessionId,
+    total: items.length,
+    correct,
+    wrong: items.length - correct,
+    accuracy: items.length ? round4(correct / items.length) : null,
+    by_prediction: [...groups.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, g]) => ({ ...g, accuracy: round4(g.correct / (g.correct + g.wrong)) })),
+    confusion: [...confusion.entries()]
+      .map(([k, count]) => {
+        const [predicted, actual] = k.split("\u0000") as [string, ActivityLabel];
+        return { predicted, actual, count };
+      })
+      .sort((a, b) => b.count - a.count || a.predicted.localeCompare(b.predicted)),
+    items,
+  };
 }
 function analyticsFilter(params: URLSearchParams) {
   let out = filteredSessions(params);
@@ -195,6 +232,43 @@ export const handlers = [
     if (!s) return err(404, "Session not found", "not_found");
     const data = db.peopleBySession.get(id);
     return HttpResponse.json(data ?? { session_id: id, people: [], intervals: [] });
+  }),
+  http.get(`${B}/sessions/:id/feedback`, ({ params }) => {
+    const id = String(params.id);
+    if (!db.sessions.some((x) => x.id === id)) return err(404, "Session not found", "not_found");
+    return HttpResponse.json(feedbackSummary(id));
+  }),
+  http.put(`${B}/sessions/:id/feedback`, async ({ params, request }) => {
+    const id = String(params.id);
+    if (!db.sessions.some((x) => x.id === id)) return err(404, "Session not found", "not_found");
+    const me = userFrom(request);
+    if (!me || me.role === "viewer") return err(403, "Requires role monitor", "forbidden");
+    const body = (await request.json()) as FeedbackIn;
+    const items = db.feedbackBySession.get(id) ?? [];
+    const prior = items.find((f) => f.item_key === body.item_key);
+    const row: FeedbackOut = {
+      id: prior?.id ?? uuid(items.length + 1000),
+      session_id: id,
+      item_key: body.item_key,
+      kind: body.kind,
+      predicted: body.predicted,
+      verdict: body.verdict,
+      corrected_label: body.corrected_label ?? null,
+      start_at: body.start_at,
+      end_at: body.end_at ?? null,
+      frame_number: body.frame_number ?? null,
+      updated_at: new Date().toISOString(),
+    };
+    db.feedbackBySession.set(id, [...items.filter((f) => f.item_key !== body.item_key), row]);
+    return HttpResponse.json(row);
+  }),
+  http.delete(`${B}/sessions/:id/feedback/:key`, ({ params }) => {
+    const id = String(params.id);
+    const items = db.feedbackBySession.get(id) ?? [];
+    const key = decodeURIComponent(String(params.key));
+    if (!items.some((f) => f.item_key === key)) return err(404, "Feedback not found", "not_found");
+    db.feedbackBySession.set(id, items.filter((f) => f.item_key !== key));
+    return new HttpResponse(null, { status: 204 });
   }),
   http.get(`${B}/sessions/:id/phone-episodes`, ({ params, request }) => {
     const id = String(params.id);

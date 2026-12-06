@@ -181,6 +181,38 @@ class PhoneEpisodeRow(Base):
     interaction_seconds: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
 
 
+class LabelFeedbackRow(Base):
+    """A human verdict on one live prediction (the Monitor feedback panel).
+
+    ``item_key`` identifies the prediction within the session (``activity:<frame>``,
+    ``anomaly:<event_id>``, ...), so marking the same item again updates the verdict.
+    Activity rows carry the segment ``[start_at, end_at)`` they judge, which makes
+    corrected rows usable as ground-truth intervals.
+    """
+
+    __tablename__ = "label_feedback"
+    __table_args__ = (
+        Index("uq_label_feedback_session_item", "session_id", "item_key", unique=True),
+        Index("idx_label_feedback_session_start", "session_id", "start_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    session_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sessions.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    item_key: Mapped[str] = mapped_column(String(80))
+    kind: Mapped[str] = mapped_column(String(20))
+    predicted: Mapped[str] = mapped_column(String(200))
+    verdict: Mapped[str] = mapped_column(String(10))
+    corrected_label: Mapped[str | None] = mapped_column(String(30))
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    frame_number: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class RulesProfileRow(Base):
     __tablename__ = "rules_profiles"
 

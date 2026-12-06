@@ -59,6 +59,9 @@ export type PresenceInterval = Schemas["PresenceIntervalOut"];
 export type PresenceState = Schemas["PresenceState"];
 export type PhoneEpisode = Schemas["PhoneEpisodeOut"];
 export type PhoneInteraction = Schemas["PhoneInteraction"];
+export type FeedbackIn = Schemas["FeedbackIn"];
+export type FeedbackOut = Schemas["FeedbackOut"];
+export type FeedbackSummary = Schemas["FeedbackSummaryOut"];
 
 export interface Paginated<T> {
   items: T[];

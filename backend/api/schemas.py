@@ -8,7 +8,7 @@ from typing import Annotated, Any, Generic, Literal, TypeVar
 from uuid import UUID
 
 from email_validator import EmailNotValidError, validate_email
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend.core.events import PipelineState, WebhookEventType
 from backend.core.types import ActivityLabel, PhoneInteraction, PresenceState, SeverityLevel, SourceType
@@ -244,6 +244,83 @@ class PhoneEpisodeOut(BaseModel):
     duration_s: float
     interaction: PhoneInteraction
     interaction_seconds: dict[PhoneInteraction, float]
+
+
+# --------------------------------------------------------------------------- label feedback
+
+FeedbackKind = Literal["activity", "anomaly", "person", "phone_episode"]
+FeedbackVerdict = Literal["correct", "wrong"]
+
+
+class FeedbackIn(BaseModel):
+    """A verdict on one live prediction. Re-sending the same ``item_key`` updates it."""
+
+    item_key: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_:.-]+$")
+    kind: FeedbackKind
+    predicted: str = Field(min_length=1, max_length=200)
+    verdict: FeedbackVerdict
+    corrected_label: ActivityLabel | None = None  # activity rows marked wrong only
+    start_at: datetime
+    end_at: datetime | None = None  # null while the activity segment is still open
+    frame_number: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> FeedbackIn:
+        if self.corrected_label is not None:
+            if self.kind != "activity":
+                raise ValueError("corrected_label is only valid for activity feedback")
+            if self.verdict != "wrong":
+                raise ValueError("corrected_label requires verdict 'wrong'")
+            if self.corrected_label.value == self.predicted:
+                raise ValueError("corrected_label must differ from the predicted label")
+        if self.end_at is not None and self.end_at < self.start_at:
+            raise ValueError("end_at must not be before start_at")
+        return self
+
+
+class FeedbackOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    session_id: UUID
+    item_key: str
+    kind: FeedbackKind
+    predicted: str
+    verdict: FeedbackVerdict
+    corrected_label: ActivityLabel | None
+    start_at: datetime
+    end_at: datetime | None
+    frame_number: int | None
+    updated_at: datetime
+
+
+class FeedbackLabelStats(BaseModel):
+    """Verdict counts for one predicted value (an activity label, an anomaly flag set, ...)."""
+
+    kind: FeedbackKind
+    predicted: str
+    correct: int
+    wrong: int
+    accuracy: float
+
+
+class FeedbackConfusion(BaseModel):
+    """Activity segments marked wrong with a correction: predicted → what it really was."""
+
+    predicted: str
+    actual: ActivityLabel
+    count: int
+
+
+class FeedbackSummaryOut(BaseModel):
+    session_id: UUID
+    total: int
+    correct: int
+    wrong: int
+    accuracy: float | None  # null until something has been marked
+    by_prediction: list[FeedbackLabelStats]
+    confusion: list[FeedbackConfusion]
+    items: list[FeedbackOut]
 
 
 # --------------------------------------------------------------------------- uploads / events

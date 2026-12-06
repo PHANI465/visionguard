@@ -1,6 +1,7 @@
 import {
   ACTIVITY_LABELS,
   type AnomalyEventOut,
+  type FeedbackOut,
   type PeopleOut,
   type PhoneEpisode,
   type RuleProfile,
@@ -98,6 +99,7 @@ export interface MockDb {
   timelines: Map<string, RawTimeline>;
   peopleBySession: Map<string, PeopleOut>;
   phoneEpisodesBySession: Map<string, PhoneEpisode[]>;
+  feedbackBySession: Map<string, FeedbackOut[]>;
   users: User[];
   webhooks: Webhook[];
   profiles: RuleProfile[];
@@ -314,6 +316,7 @@ function buildDb(): MockDb {
     retention: { retention_days: 30, save_flagged_frames: true, blur_faces: true },
     peopleBySession,
     phoneEpisodesBySession,
+    feedbackBySession: new Map<string, FeedbackOut[]>(),
   };
 }
 
@@ -367,4 +370,5 @@ export function resetDb(): void {
   db.retention = fresh.retention;
   db.peopleBySession = fresh.peopleBySession;
   db.phoneEpisodesBySession = fresh.phoneEpisodesBySession;
+  db.feedbackBySession = fresh.feedbackBySession;
 }

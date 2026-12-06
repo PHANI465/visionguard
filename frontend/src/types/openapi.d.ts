@@ -305,6 +305,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{session_id}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Feedback */
+        get: operations["get_feedback_api_v1_sessions__session_id__feedback_get"];
+        /**
+         * Put Feedback
+         * @description Create or replace the verdict for ``body.item_key``.
+         */
+        put: operations["put_feedback_api_v1_sessions__session_id__feedback_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{session_id}/feedback/{item_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Feedback
+         * @description Undo a verdict.
+         */
+        delete: operations["delete_feedback_api_v1_sessions__session_id__feedback__item_key__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/uploads": {
         parameters: {
             query?: never;
@@ -826,6 +867,130 @@ export interface components {
         CompareOut: {
             /** Items */
             items: components["schemas"]["CompareItem"][];
+        };
+        /**
+         * FeedbackConfusion
+         * @description Activity segments marked wrong with a correction: predicted → what it really was.
+         */
+        FeedbackConfusion: {
+            /** Predicted */
+            predicted: string;
+            actual: components["schemas"]["ActivityLabel"];
+            /** Count */
+            count: number;
+        };
+        /**
+         * FeedbackIn
+         * @description A verdict on one live prediction. Re-sending the same ``item_key`` updates it.
+         */
+        FeedbackIn: {
+            /** Item Key */
+            item_key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "activity" | "anomaly" | "person" | "phone_episode";
+            /** Predicted */
+            predicted: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "correct" | "wrong";
+            corrected_label?: components["schemas"]["ActivityLabel"] | null;
+            /**
+             * Start At
+             * Format: date-time
+             */
+            start_at: string;
+            /** End At */
+            end_at?: string | null;
+            /** Frame Number */
+            frame_number?: number | null;
+        };
+        /**
+         * FeedbackLabelStats
+         * @description Verdict counts for one predicted value (an activity label, an anomaly flag set, ...).
+         */
+        FeedbackLabelStats: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "activity" | "anomaly" | "person" | "phone_episode";
+            /** Predicted */
+            predicted: string;
+            /** Correct */
+            correct: number;
+            /** Wrong */
+            wrong: number;
+            /** Accuracy */
+            accuracy: number;
+        };
+        /** FeedbackOut */
+        FeedbackOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Item Key */
+            item_key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "activity" | "anomaly" | "person" | "phone_episode";
+            /** Predicted */
+            predicted: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "correct" | "wrong";
+            corrected_label: components["schemas"]["ActivityLabel"] | null;
+            /**
+             * Start At
+             * Format: date-time
+             */
+            start_at: string;
+            /** End At */
+            end_at: string | null;
+            /** Frame Number */
+            frame_number: number | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** FeedbackSummaryOut */
+        FeedbackSummaryOut: {
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Total */
+            total: number;
+            /** Correct */
+            correct: number;
+            /** Wrong */
+            wrong: number;
+            /** Accuracy */
+            accuracy: number | null;
+            /** By Prediction */
+            by_prediction: components["schemas"]["FeedbackLabelStats"][];
+            /** Confusion */
+            confusion: components["schemas"]["FeedbackConfusion"][];
+            /** Items */
+            items: components["schemas"]["FeedbackOut"][];
         };
         /** FocusPoint */
         FocusPoint: {
@@ -2262,6 +2427,102 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_feedback_api_v1_sessions__session_id__feedback_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackSummaryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_feedback_api_v1_sessions__session_id__feedback_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_feedback_api_v1_sessions__session_id__feedback__item_key__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                item_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

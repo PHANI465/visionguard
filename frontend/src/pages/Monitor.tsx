@@ -13,6 +13,7 @@ import { useHighAlerts } from "../hooks/useHighAlerts";
 import { useLiveSession } from "../hooks/useLiveSession";
 import { useAuthStore } from "../store/auth";
 import { liveStoreFor, subjectMismatchActive } from "../store/live";
+import { FeedbackPanel } from "../components/FeedbackPanel";
 import { KeyboardHelp } from "../components/KeyboardHelp";
 import { overlayPeople, PeopleStrip, SubjectMismatchBanner } from "../components/PeopleStrip";
 import { Roster, sessionTitle } from "../components/Roster";
@@ -553,31 +554,37 @@ export default function Monitor() {
           </div>
         </section>
       )}
-      <div
-        className={`grid gap-4 ${cols}`}
-        role="toolbar"
-        tabIndex={0}
-        aria-label="Session grid keyboard shortcuts"
-        onKeyDown={onGridKeyDown}
-      >
-        {visible.map((s) => (
-          <LiveTile
-            key={s.id}
-            session={s}
-            enableCamera={cameraEnabledFor(s.id, ownedCameraId)}
-            wsEnabled
-            previewFps={focused === s.id ? s.target_fps : Math.min(GRID_PREVIEW_FPS, s.target_fps)}
-            alerted={s.id in highAlerts.alerts}
-            flashing={highAlerts.flashing.has(s.id)}
-            tabIndex={cursor === s.id ? 0 : -1}
-            tileRef={(el) => {
-              if (el) tileRefs.current.set(s.id, el);
-              else tileRefs.current.delete(s.id);
-            }}
-            onSelect={() => setFocused(s.id)}
-            onAcknowledge={() => highAlerts.acknowledge(s.id)}
-          />
-        ))}
+      <div className={focused ? "grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_26rem]" : undefined}>
+        <div
+          className={`grid gap-4 ${cols}`}
+          role="toolbar"
+          tabIndex={0}
+          aria-label="Session grid keyboard shortcuts"
+          onKeyDown={onGridKeyDown}
+        >
+          {visible.map((s) => (
+            <LiveTile
+              key={s.id}
+              session={s}
+              enableCamera={cameraEnabledFor(s.id, ownedCameraId)}
+              wsEnabled
+              previewFps={focused === s.id ? s.target_fps : Math.min(GRID_PREVIEW_FPS, s.target_fps)}
+              alerted={s.id in highAlerts.alerts}
+              flashing={highAlerts.flashing.has(s.id)}
+              tabIndex={cursor === s.id ? 0 : -1}
+              tileRef={(el) => {
+                if (el) tileRefs.current.set(s.id, el);
+                else tileRefs.current.delete(s.id);
+              }}
+              onSelect={() => setFocused(s.id)}
+              onAcknowledge={() => highAlerts.acknowledge(s.id)}
+            />
+          ))}
+        </div>
+        {/* Feedback is for the one session being watched closely, so it shows only in focus. */}
+        {focused && visible.some((s) => s.id === focused) && (
+          <FeedbackPanel key={focused} sessionId={focused} canMark={canCreate} />
+        )}
       </div>
     </div>
   );

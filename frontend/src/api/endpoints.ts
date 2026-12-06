@@ -6,6 +6,9 @@ import type {
   AnalyticsSummary,
   AuthConfig,
   CompareItem,
+  FeedbackIn,
+  FeedbackOut,
+  FeedbackSummary,
   Paginated,
   PeopleOut,
   PhoneEpisode,
@@ -32,6 +35,7 @@ export const keys = {
   timeline: (id: string) => ["timeline", id] as const,
   people: (id: string) => ["people", id] as const,
   phoneEpisodes: (id: string, p: Record<string, unknown> = {}) => ["phone-episodes", id, p] as const,
+  feedback: (id: string) => ["feedback", id] as const,
   report: (id: string, live = false) => ["report", id, live] as const,
   events: (id: string, p: Record<string, unknown> = {}) => ["events", id, p] as const,
   event: (id: string) => ["event", id] as const,
@@ -105,6 +109,13 @@ export function previewUrl(sessionId: string, token: string | null, fps?: number
   if (fps != null) params.set("fps", String(fps));
   return `${API_BASE}/sessions/${sessionId}/preview.mjpg?${params.toString()}`;
 }
+
+export const feedbackApi = {
+  get: (id: string) => get<FeedbackSummary>(`/sessions/${id}/feedback`),
+  put: (id: string, b: FeedbackIn) => send<FeedbackOut>("put", `/sessions/${id}/feedback`, b),
+  remove: (id: string, itemKey: string) =>
+    send<void>("delete", `/sessions/${id}/feedback/${encodeURIComponent(itemKey)}`),
+};
 
 export const eventsApi = { get: (id: string) => get<AnomalyEventOut>(`/events/${id}`) };
 export const uploadsApi = {
@@ -209,6 +220,9 @@ export function usePhoneEpisodes(id: string, params: Record<string, unknown> = {
     queryFn: () => sessionsApi.phoneEpisodes(id, params),
     enabled: Boolean(id),
   });
+}
+export function useFeedback(id: string) {
+  return useQuery({ queryKey: keys.feedback(id), queryFn: () => feedbackApi.get(id), enabled: Boolean(id) });
 }
 export function useReport(id: string, live = false) {
   return useQuery({ queryKey: keys.report(id, live), queryFn: () => sessionsApi.report(id, live), enabled: Boolean(id), retry: false });
