@@ -1,3 +1,4 @@
+from dataclasses import replace
 from threading import Barrier
 from unittest.mock import Mock
 from uuid import uuid4
@@ -6,6 +7,7 @@ import numpy as np
 import pytest
 
 from backend.config import Settings
+from backend.core.events import PhoneEpisodeEvent
 from backend.core.testing import make_frame
 from backend.core.types import (
     BBox,
@@ -176,6 +178,10 @@ def test_primary_pose_and_phone_evidence_follow_identity(monkeypatch: pytest.Mon
         assert box_only.person_id == 2
         assert box_only.keypoints == []
         assert box_only.phone == "calling"
+        (ended,) = (event for event in detector.finish_tracking() if isinstance(event, PhoneEpisodeEvent))
+        assert (ended.event, ended.person_id) == ("ended", 1)
+        assert ended.ended_at == ended.timestamp
+        assert detector.finish_tracking() == []
     finally:
         detector.close()
 
@@ -212,7 +218,8 @@ def test_identity_uncertainty_keeps_nearest_subject_signals() -> None:
     try:
         apply(0, [first], enrolled)
         apply(0.2, [first], enrolled)
-        apply(1.5, [first], enrolled)
+        (confirmed,) = apply(1.5, [replace(first, track_id=4)], enrolled).people
+        assert confirmed.person_id == 1
         apply(2.2, [], enrolled)
         apply(4.0, [larger, uncertain], ambiguous)
         fused = apply(4.2, [larger, uncertain], ambiguous)
