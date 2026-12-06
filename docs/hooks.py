@@ -57,11 +57,17 @@ def _signal_type(annotation: object) -> str:
 
 SIGNAL_DOCS: dict[str, str] = {
     "person_count": (
-        "People in frame: the largest of the YOLO person-box count, the face count and the pose count."
+        "People in frame. Each pose with both shoulders visible is a person. A YOLO person box adds one "
+        "only if it is not a person already counted and is at least 60 % confident, 40 % of the frame "
+        "tall, and less than 80 % inside the first person's box (so a page someone holds up is not a "
+        "person). A face or box alone gives 1, never 2."
     ),
     "pose_present": "True while `person_count` is above zero.",
     "face_present": "The face landmarker found a face this frame.",
-    "face_count": "Faces the landmarker returned (capped by `FACE_MAX_FACES`).",
+    "face_count": (
+        "Faces the landmarker returned, capped by `FACE_MAX_FACES` and by `person_count`: a face with no "
+        "person behind it does not count. Snapshot blurring still blurs every face."
+    ),
     "head_yaw_deg": (
         "Head rotation left/right, degrees, positive toward the image's right. Null without a face."
     ),
@@ -81,7 +87,9 @@ SIGNAL_DOCS: dict[str, str] = {
     ),
     "mouth_open": "`mar` above 0.5.",
     "posture": (
-        "`upright`, `slouching`, `turning` or `unknown`, from shoulder line, torso lean and nose height."
+        "`upright`, `slouching`, `turning` or `unknown`, from shoulder line, torso lean and nose height. "
+        "`standing` when the tracker sees the legs extended under the hips. Standing is labelled, never "
+        "flagged."
     ),
     "hand_near_face": "A wrist or index finger is within 0.8 shoulder widths of the nose.",
     "hand_near_ear": (
@@ -112,7 +120,17 @@ SIGNAL_DOCS: dict[str, str] = {
     ),
     "phone_interaction": (
         "How the primary person uses a phone: `calling`, `texting`, `browsing`, `holding`, or `none`. "
-        "Rules compare it with `eq`."
+        "Rules compare it with `eq`. `calling` needs a phone beside the face within ear range of a visible "
+        "ear (not covering the face, not larger than a phone at head depth), or a held phone while the "
+        "mouth moves as in speech for 3 s."
+    ),
+    "presence": (
+        "Where the enrolled subject is: `present` (in their seat), `away` (visible, out of their seat) or "
+        "`absent` (out of frame). Without people tracking: `present` or `absent` from pose and face."
+    ),
+    "down_glances": (
+        "Head-down looks of at least 2 s (pitch at or below -20 degrees) in the last 60 s, not counting "
+        "looks with writing-like wrist motion. Never phone use by itself."
     ),
 }
 
@@ -124,8 +142,9 @@ ACTIVITY_DOCS: dict[str, str] = {
     "writing": "Wrists at desk level, or writing-range wrist motion with the head down.",
     "talking": "Mouth aspect ratio varies around a raised mean across the evidence window.",
     "phone_use": (
-        "A phone linked to a hand or the face, a hand held at the ear, or a phone visible on most of the "
-        "window."
+        "A phone linked to a hand or the face, a hand held at the ear with a phone seen in the window, or a "
+        "phone visible on most of the window (unless the wrists show a writing pattern). Looking down alone "
+        "is never phone use."
     ),
     "looking_away": (
         "Head yaw or pitch past the away thresholds, a profile view, or gaze off-screen while not reading or "

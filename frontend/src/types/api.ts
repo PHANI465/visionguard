@@ -141,6 +141,7 @@ export const wsMessageSchema = z.discriminatedUnion("type", [
         phone: z
           .union([z.enum(["none", "calling", "texting", "browsing", "holding"]), z.null()])
           .optional(),
+        posture: z.enum(["upright", "slouching", "turning", "standing", "unknown"]).nullable().optional(),
         keypoints: z.array(z.tuple([z.number(), z.number(), z.number()])),
         bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).nullable().optional(),
       }),

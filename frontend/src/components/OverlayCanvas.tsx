@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { OverlayMessage } from "../types/api";
-import { hasPhoneInteraction, personChipLabel, personColor } from "../utils/peopleVisual";
+import { hasPhoneInteraction, personChipLabel, personColor, postureNote } from "../utils/peopleVisual";
 import { gazeArrow, letterbox, POSE_CONNECTIONS, toCanvas } from "../utils/pose";
 
 export interface OverlayLayers {
@@ -116,7 +116,9 @@ export function drawOverlay(
         drawPhoneIcon(ctx, b.x - 16, a.y + 2);
       }
       if (layers.labels && person.person_id != null) {
-        const label = personChipLabel(person.person_id, person.seat);
+        const chip = personChipLabel(person.person_id, person.seat);
+        const note = postureNote(person.posture, person.state);
+        const label = note ? `${chip} · ${note}` : chip;
         drawLabelChip(ctx, label, a.x, Math.max(0, a.y - 18), color);
       }
     }

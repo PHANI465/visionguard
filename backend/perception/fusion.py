@@ -12,12 +12,15 @@ from backend.core.types import (
     GazeResult,
     ObjectClass,
     ObjectsResult,
+    PersonPose,
     PoseResult,
+    PresenceState,
     Signals,
 )
 from backend.core.types import PoseLandmark as L
 from backend.objects.region import RegionObjects
 from backend.pose.features import THRESHOLDS as POSE
+from backend.tracking.association import fraction_inside
 
 
 @dataclass(frozen=True)
@@ -28,12 +31,54 @@ class FusionThresholds:
     # A screen narrower than this fraction of the frame is far behind the subject (room
     # furniture, ~3 m away). A readable second screen or laptop near the desk spans more.
     min_screen_width: float = 0.2
+    # People are bodies (a pose with both shoulders) plus person boxes that are not a body
+    # already counted. A box-only person must be confident, tall, and mostly outside the first
+    # body: a page held up by the subject (live test d919b657) sits inside their box. The
+    # visitor in second_person.mp4 has no pose; their box is 0.85-0.96 confident, 0.5-1.0
+    # tall and 42% inside the subject's.
+    body_match_iou: float = 0.3
+    body_match_containment: float = 0.6
+    extra_box_confidence: float = 0.6
+    extra_box_height: float = 0.4
+    extra_box_inside_subject: float = 0.8
 
 
 def _near_face(phone: BBox, face: BBox, t: FusionThresholds) -> bool:
     dx = max(0.0, phone.x1 - face.x2, face.x1 - phone.x2)
     dy = max(0.0, phone.y1 - face.y2, face.y1 - phone.y2)
     return face.height > 0 and hypot(dx, dy) <= face.height * t.phone_face_heights
+
+
+def _body_box(person: PersonPose) -> BBox | None:
+    """The pose's box when both shoulders are visible, else None (not a body)."""
+    shoulders = person.keypoints[[L.LEFT_SHOULDER, L.RIGHT_SHOULDER]]
+    width = float(np.linalg.norm(shoulders[0, :2] - shoulders[1, :2]))
+    if not (shoulders[:, 3] >= POSE.visibility).all() or width < POSE.min_width:
+        return None
+    if person.bbox is not None:
+        return person.bbox
+    visible = person.keypoints[person.keypoints[:, 3] >= POSE.visibility, :2]
+    (x1, y1), (x2, y2) = visible.min(axis=0), visible.max(axis=0)
+    return BBox(float(x1), float(y1), float(x2), float(y2))
+
+
+def count_people(pose: PoseResult, objects: ObjectsResult, t: FusionThresholds) -> int:
+    """Bodies, then person boxes that are plausibly another person (see FusionThresholds)."""
+    counted = [box for box in map(_body_box, pose.persons) if box is not None]
+    for item in sorted(objects.persons, key=lambda person: -person.confidence):
+        box = item.bbox
+        if any(
+            box.iou(other) >= t.body_match_iou or fraction_inside(other, box) >= t.body_match_containment
+            for other in counted
+        ):
+            continue
+        if not counted or (
+            item.confidence >= t.extra_box_confidence
+            and box.height >= t.extra_box_height
+            and fraction_inside(box, counted[0]) < t.extra_box_inside_subject
+        ):
+            counted.append(box)
+    return len(counted)
 
 
 def fuse(
@@ -91,12 +136,17 @@ def fuse(
             inside = (xy >= (box.x1 - dx, box.y1 - dy)) & (xy <= (box.x2 + dx, box.y2 + dy))
             near_hand |= bool(inside.all(axis=1).any())
     f = pose.primary_features
-    count = max(objects.person_count, gaze.face_count, len(pose.persons))
+    # A face alone (a handwritten page in live test d919b657 raised one) shows that someone is
+    # there, never a second someone: faces cannot outnumber people. Snapshot blurring keeps
+    # the raw gaze.face_count.
+    anyone = bool(objects.person_count or gaze.face_count or pose.persons)
+    count = max(count_people(pose, objects, thresholds), int(anyone))
+    pose_present = count > 0 if primary_visible is None else primary_visible
     signals = Signals(
         person_count=count,
-        pose_present=count > 0 if primary_visible is None else primary_visible,
+        pose_present=pose_present,
         face_present=gaze.face_detected,
-        face_count=gaze.face_count,
+        face_count=min(gaze.face_count, count),
         head_yaw_deg=gaze.yaw_deg,
         head_pitch_deg=gaze.pitch_deg,
         head_roll_deg=gaze.roll_deg,
@@ -120,6 +170,9 @@ def fuse(
         second_screen_visible=ObjectClass.SECOND_SCREEN in visible,
         earbuds_visible=ObjectClass.EARBUDS in visible,
         unauthorized_device_visible=ObjectClass.UNAUTHORIZED_DEVICE in visible,
+        presence=(
+            PresenceState.PRESENT if pose_present or gaze.face_detected else PresenceState.ABSENT
+        ).value,
     )
     if f:
         signals.posture = f.posture.value

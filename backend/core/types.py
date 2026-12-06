@@ -142,6 +142,7 @@ class Posture(StrEnum):
     UPRIGHT = "upright"
     SLOUCHING = "slouching"
     TURNING = "turning"
+    STANDING = "standing"  # W4: legs extended under the hips (tracker); labelled, never flagged
     UNKNOWN = "unknown"
 
 
@@ -273,6 +274,11 @@ class Signals:
     # PhoneInteraction value, or "none".
     subject_mismatch: bool = False
     phone_interaction: str = "none"
+    # W4. presence: the primary's PresenceState value. "away" = visible outside their own seat,
+    # "absent" = the enrolled subject is not visible. Without tracking it is present/absent from
+    # pose/face. down_glances: head-down looks of >= 2 s without writing motion in the last 60 s.
+    presence: str = "present"
+    down_glances: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -317,6 +323,7 @@ class TrackedPerson:
     is_primary: bool = False  # activity, gaze and Signals describe this person
     pose_index: int | None = None  # index into PoseResult.persons; None for box-only tracks
     phone: PhoneInteraction | None = None  # current interaction; None without a phone
+    standing: bool = False  # W4: legs extended under the hips this frame
 
 
 @dataclass(slots=True)

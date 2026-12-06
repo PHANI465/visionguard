@@ -23,6 +23,8 @@ from backend.core.types import (
     PersonPose,
     PhoneInteraction,
     PoseResult,
+    Posture,
+    PresenceState,
     TrackedPerson,
 )
 from backend.gaze.estimator import GazeEstimator, head_angles
@@ -30,6 +32,7 @@ from backend.gaze.face import Faces, MediaPipeFaceBackend
 from backend.objects.detector import YoloObjectDetector
 from backend.objects.region import HandheldHistory, RegionObjects, RegionSettings, RegionTarget
 from backend.perception.fusion import fuse
+from backend.perception.glances import GlanceCounter
 from backend.pose.backend import MediaPipePoseBackend
 from backend.pose.features import compute_pose_features
 from backend.tracking.appearance import AppearanceEmbedder, AppearanceWorker, HistogramEmbedder
@@ -132,6 +135,7 @@ class DefaultPerceptor:
         )
         self._episodes = PhoneEpisodes()
         self._speakerphone = Speakerphone()
+        self._glances = GlanceCounter()
         self._events: list[TrackingEvent] = []
         self._last_frame: Frame | None = None
         self._gaze_person: int | None = None
@@ -204,6 +208,7 @@ class DefaultPerceptor:
         objects, obj_ms = object_job.result()
         before_fusion = perf_counter()
         result = fuse(pose, gaze, objects, frame, confidence=self._confidence)
+        result.signals.down_glances = self._glances.update(result)
         end = perf_counter()
         result.latency_ms = {
             "pose": pose_ms,
@@ -362,6 +367,13 @@ class DefaultPerceptor:
         before_episodes = perf_counter()
         result.people = people
         result.signals.subject_mismatch = tracker.mismatch
+        if primary is not None:
+            result.signals.presence = primary.state.value
+            if primary.standing:
+                result.signals.posture = Posture.STANDING.value
+        elif tracker.primary_id is not None:
+            result.signals.presence = PresenceState.ABSENT.value
+        result.signals.down_glances = self._glances.update(result)
         self._track_phones(frame, result, faces, face_by_box, owners, held)
         self._events = [*tracker.events, *self._events]
         self._last_frame = frame

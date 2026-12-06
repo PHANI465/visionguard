@@ -21,6 +21,7 @@ describe("PeopleStrip", () => {
             seat: 2,
             state: "away",
             phone: "none",
+            posture: "standing",
             keypoints: [],
             bbox: [0, 0, 1, 1],
           },
@@ -31,6 +32,7 @@ describe("PeopleStrip", () => {
     expect(screen.getByText(/texting/)).toBeInTheDocument();
     expect(screen.getByText(/P2 · seat 2/)).toBeInTheDocument();
     expect(screen.getByText(/away/)).toBeInTheDocument();
+    expect(screen.getByText(/standing/)).toBeInTheDocument();
   });
 
   it("subject mismatch banner calls acknowledge", async () => {

@@ -14,6 +14,15 @@ export function personChipLabel(personId: number, seat: number | null | undefine
   return base;
 }
 
+export type OverlayPosture = "upright" | "slouching" | "turning" | "standing" | "unknown" | null | undefined;
+
+/** Standing is labelled (never flagged); a seated person outside their seat reads "out of seat". */
+export function postureNote(posture: OverlayPosture, state: string | null | undefined): string | null {
+  if (posture === "standing") return "standing";
+  if (state === "away") return "out of seat";
+  return null;
+}
+
 export function phoneInteractionLabel(phone: PhoneInteraction | null | undefined): string | null {
   if (!phone) return null;
   return phone;

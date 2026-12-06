@@ -617,6 +617,7 @@ class PeopleTracker:
                 person.seat,
                 person.person_id == self.primary_id,
                 keyed[key].pose_index,
+                standing=keyed[key].standing,
             )
             for key, person in matches.items()
         ]

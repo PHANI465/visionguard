@@ -21,6 +21,9 @@ export function PeopleStrip({ persons }: { persons: OverlayMessage["persons"] })
             >
               {personChipLabel(pid, person.seat)}
               <span className="text-slate-700 dark:text-slate-200">· {state}</span>
+              {person.posture === "standing" && (
+                <span className="text-slate-700 dark:text-slate-200">· standing</span>
+              )}
               {hasPhoneInteraction(person.phone) && (
                 <span className="tnum text-slate-700 dark:text-slate-200">· {person.phone}</span>
               )}

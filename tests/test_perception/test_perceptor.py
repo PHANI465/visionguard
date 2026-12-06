@@ -60,7 +60,8 @@ def test_parallelism_and_recovery(monkeypatch: pytest.MonkeyPatch, tracking_enab
     p = DefaultPerceptor(Settings(people_tracking_enabled=tracking_enabled))
     try:
         result = p.process(make_frame())
-        assert result.signals.person_count == 2
+        # Two person boxes and no pose: someone is there (1), but boxes never add a second person.
+        assert result.signals.person_count == 1
         stages = {"pose", "face", "objects", "fusion", "total"}
         assert set(result.latency_ms) == (stages | {"tracking"} if tracking_enabled else stages)
         assert all(0 <= t <= result.latency_ms["total"] for t in result.latency_ms.values())
@@ -69,7 +70,7 @@ def test_parallelism_and_recovery(monkeypatch: pytest.MonkeyPatch, tracking_enab
         for i in range(1, 11):
             assert p.process(make_frame(i)).signals.person_count == 0
         broken.close.assert_called_once()
-        assert p.process(make_frame(11)).signals.person_count == 2
+        assert p.process(make_frame(11)).signals.person_count == 1
         assert p.failures == {"objects": 10, "pose": 0, "face": 0}
     finally:
         p.close()
@@ -154,12 +155,16 @@ def test_primary_pose_and_phone_evidence_follow_identity(monkeypatch: pytest.Mon
         assert fused.signals.phone_visible
         assert fused.signals.phone_interaction == "holding"
         fused = run(21)
+        # The visitor has no pose this frame, but a confident, tall box beside the subject is a person.
         assert fused.signals.person_count == 2
         assert not detector.take_tracking_events()
         overlay = to_overlay_event(session, fused, 0, SeverityLevel.NONE)
         assert all(person.track_id != 2 for person in overlay.persons)
         assert any(item.track_id == 2 for item in overlay.objects)
-        assert next(person for person in overlay.persons if person.track_id == 1).seat == 1
+        subject = next(person for person in overlay.persons if person.track_id == 1)
+        assert subject.seat == 1
+        assert subject.posture == "unknown"  # the primary's pose posture; zero keypoints
+        assert fused.signals.presence == "present"
         for i in range(22, 26):
             fused = run(i)
         assert not fused.signals.pose_present
@@ -167,6 +172,8 @@ def test_primary_pose_and_phone_evidence_follow_identity(monkeypatch: pytest.Mon
         assert not fused.signals.subject_mismatch
         assert not fused.vector.any()
         assert not any(person.is_primary for person in fused.people)
+        # The enrolled subject is out of frame while the visitor sits elsewhere.
+        assert fused.signals.presence == "absent"
         fused = run(27)
         assert any(person.is_primary for person in fused.people)
         assert not fused.signals.phone_visible
@@ -177,6 +184,7 @@ def test_primary_pose_and_phone_evidence_follow_identity(monkeypatch: pytest.Mon
         box_only = next(person for person in overlay.persons if person.track_id == 2)
         assert box_only.person_id == 2
         assert box_only.keypoints == []
+        assert box_only.posture is None
         # A phone high in a box-only track is not a call: there is no ear to put it against.
         assert box_only.phone == "holding"
         (ended,) = (event for event in detector.finish_tracking() if isinstance(event, PhoneEpisodeEvent))

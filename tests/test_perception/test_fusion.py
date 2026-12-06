@@ -63,7 +63,8 @@ def test_fusion_layout_and_overlay() -> None:
         head_roll=0.3,
         ear=0.3,
         mar=0.6,
-        extra_persons=1,
+        # Six person boxes and two faces, but one body: boxes and faces never add people.
+        extra_persons=0,
     )
     for label in ("phone", "book", "second_screen", "cheat_sheet", "earbuds"):
         expected["obj_" + label] = max(obj.confidence for obj in detections if obj.label.value == label)
@@ -74,8 +75,10 @@ def test_fusion_layout_and_overlay() -> None:
     assert sig.phone_near_hand
     assert sig.phone_near_face
     assert sig.mouth_open
-    assert sig.person_count == 6
-    assert sig.face_count == 2
+    assert sig.person_count == 1
+    assert sig.face_count == 1
+    assert fused.gaze.face_count == 2  # snapshot blurring still sees every face
+    assert sig.presence == "present"
     assert sig.gaze_off_screen
     assert all(
         (
@@ -147,3 +150,39 @@ def test_distant_background_screens_are_not_second_screens() -> None:
     empty = (PoseResult(0, [], None), GazeResult(0, False))
     assert not fuse(*empty, ObjectsResult(0, [far], [], 0), frame).signals.second_screen_visible
     assert fuse(*empty, ObjectsResult(0, [far, near], [], 0), frame).signals.second_screen_visible
+
+
+def _body(x: float, shoulders_visible: bool = True) -> PersonPose:
+    points = np.zeros((33, 4), np.float32)
+    points[11] = (x - 0.1, 0.5, 0, 1 if shoulders_visible else 0.2)
+    points[12] = (x + 0.1, 0.5, 0, 1)
+    return PersonPose(points, BBox(x - 0.2, 0.2, x + 0.2, 0.95), 0.9)
+
+
+def test_a_second_person_needs_a_body() -> None:
+    frame = make_frame()
+    page = ObjectDetection(ObjectClass.PERSON, "person", 0.8, BBox(0.6, 0.3, 0.8, 0.6))
+    subject = ObjectDetection(ObjectClass.PERSON, "person", 0.9, BBox(0.1, 0.1, 0.5, 0.95))
+    boxes = ObjectsResult(0, [], [subject, page], 2)
+    two_faces = GazeResult(0, True, 2)
+    paper = fuse(PoseResult(0, [_body(0.3), _body(0.7, False)], None), two_faces, boxes, frame)
+    assert (paper.signals.person_count, paper.signals.face_count) == (1, 1)
+    visitor = fuse(PoseResult(0, [_body(0.3), _body(0.7)], None), two_faces, boxes, frame)
+    assert (visitor.signals.person_count, visitor.signals.face_count) == (2, 2)
+    nobody = fuse(PoseResult(0, [], None), GazeResult(0, False), ObjectsResult(0, [], [], 0), frame)
+    assert (nobody.signals.person_count, nobody.signals.presence) == (0, "absent")
+
+
+def test_overlay_posture_labels_standing_people_and_the_primary() -> None:
+    from backend.core.types import PresenceState, TrackedPerson
+
+    fused = fuse(
+        PoseResult(0, [_body(0.3)], None), GazeResult(0, True, 1), ObjectsResult(0, [], [], 1), make_frame()
+    )
+    fused.signals.posture = "slouching"
+    seated = TrackedPerson(1, BBox(0.1, 0.2, 0.5, 0.95), PresenceState.PRESENT, is_primary=True, pose_index=0)
+    standing = TrackedPerson(2, BBox(0.6, 0.0, 0.9, 1.0), PresenceState.AWAY, standing=True)
+    other = TrackedPerson(3, BBox(0.5, 0.5, 0.6, 0.9), PresenceState.AWAY)
+    fused.people = [seated, standing, other]
+    persons = to_overlay_event(uuid4(), fused, 0, SeverityLevel.NONE).persons
+    assert [person.posture for person in persons] == ["slouching", "standing", None]

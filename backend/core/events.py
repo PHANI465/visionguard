@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from backend.core.types import ActivityLabel, PhoneInteraction, PresenceState, SeverityLevel
+from backend.core.types import ActivityLabel, PhoneInteraction, Posture, PresenceState, SeverityLevel
 
 
 def utcnow() -> datetime:
@@ -117,6 +117,7 @@ class OverlayPerson(BaseModel):
     seat: int | None = None
     state: PresenceState | None = None
     phone: PhoneInteraction | None = None
+    posture: Posture | None = None  # W4: "standing" for anyone; the primary's pose posture otherwise
 
 
 class OverlayFace(BaseModel):

@@ -7,7 +7,14 @@ from backend.anomaly.rules import RuleEngine
 from backend.config import Settings
 from backend.core.protocols import AnomalyScorer
 from backend.core.rules import RuleProfile
-from backend.core.types import ActivityPrediction, AnomalyResult, FusedFeatures, SeverityLevel
+from backend.core.types import (
+    ActivityPrediction,
+    AnomalyResult,
+    FusedFeatures,
+    Posture,
+    PresenceState,
+    SeverityLevel,
+)
 
 
 @dataclass(frozen=True)
@@ -46,6 +53,11 @@ class HybridAnomalyScorer:
         ts = features.timestamp
         evaluated = self.engine.update(features.signals, activity.label if activity else None, ts)
         deviation = self.baseline.update(features, bool(evaluated.active)) if self.baseline else 0.0
+        # Standing and leaving the seat are labelled states with their own rules. The seated
+        # baseline would read every one of them as unusual behaviour (live test d919b657).
+        signals = features.signals
+        if signals.presence == PresenceState.AWAY or signals.posture == Posture.STANDING:
+            deviation = 0.0
         levels = self.profile.thresholds
         # Calibrated distance alone can support a low alert. Higher levels require rule evidence.
         cap = levels.low + ScoringThresholds.deviation_low_band_fraction * (levels.medium - levels.low)

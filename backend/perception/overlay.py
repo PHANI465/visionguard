@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from backend.core.events import OverlayEvent, OverlayFace, OverlayObject, OverlayPerson, ts_to_dt
-from backend.core.types import BBox, FusedFeatures, PersonPose, SeverityLevel
+from backend.core.types import BBox, FusedFeatures, PersonPose, Posture, SeverityLevel, TrackedPerson
 
 
 def coordinates(box: BBox) -> tuple[float, float, float, float]:
@@ -10,6 +10,12 @@ def coordinates(box: BBox) -> tuple[float, float, float, float]:
 
 def _keypoints(pose: PersonPose) -> list[tuple[float, float, float]]:
     return [(float(x), float(y), float(v)) for x, y, _, v in pose.keypoints]
+
+
+def _posture(fused: FusedFeatures, person: TrackedPerson) -> Posture | None:
+    if person.standing:
+        return Posture.STANDING
+    return Posture(fused.signals.posture) if person.is_primary else None
 
 
 def _people(fused: FusedFeatures) -> list[OverlayPerson]:
@@ -22,6 +28,7 @@ def _people(fused: FusedFeatures) -> list[OverlayPerson]:
                 seat=person.seat,
                 state=person.state,
                 phone=person.phone,
+                posture=_posture(fused, person),
                 keypoints=_keypoints(fused.pose.persons[person.pose_index])
                 if person.pose_index is not None
                 else [],
