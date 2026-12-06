@@ -1,13 +1,60 @@
 import { useEffect, useRef } from "react";
 import type { OverlayMessage } from "../types/api";
+import { hasPhoneInteraction, personChipLabel, personColor } from "../utils/peopleVisual";
 import { gazeArrow, letterbox, POSE_CONNECTIONS, toCanvas } from "../utils/pose";
 
 export interface OverlayLayers {
   skeleton: boolean;
   face: boolean;
   objects: boolean;
+  labels: boolean;
 }
-export const DEFAULT_LAYERS: OverlayLayers = { skeleton: true, face: true, objects: true };
+export const DEFAULT_LAYERS: OverlayLayers = { skeleton: true, face: true, objects: true, labels: true };
+
+function personKey(person: OverlayMessage["persons"][number], index: number): number {
+  return person.person_id ?? person.track_id ?? index + 1;
+}
+
+/** Small handset glyph at the bbox corner (unit-testable). */
+export function drawPhoneIcon(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size = 14,
+): void {
+  const w = size * 0.55;
+  const h = size;
+  ctx.save();
+  ctx.fillStyle = "#f8fafc";
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x + w / 2, y + h - 3, 1.2, 0, Math.PI * 2);
+  ctx.fillStyle = "#0f172a";
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawLabelChip(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string): void {
+  ctx.save();
+  ctx.font = "11px system-ui, sans-serif";
+  const pad = 4;
+  const w = ctx.measureText(text).width + pad * 2;
+  const h = 16;
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.92;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 3);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#fff";
+  ctx.fillText(text, x + pad, y + h - 4);
+  ctx.restore();
+}
 
 /** Draw one overlay frame. Exported for unit tests (canvas ctx is injectable via drawTo). */
 export function drawOverlay(
@@ -20,10 +67,19 @@ export function drawOverlay(
   ctx.clearRect(0, 0, width, height);
   const box = letterbox(width, height, overlay.width, overlay.height);
   const pt = (x: number, y: number) => toCanvas(x, y, box, overlay.width, overlay.height);
-  for (const person of overlay.persons) {
-    if (layers.skeleton) {
-      ctx.strokeStyle = "#22c55e";
+
+  overlay.persons.forEach((person, index) => {
+    const pid = personKey(person, index);
+    const color = personColor(pid);
+    const away = person.state === "away";
+    const boxOnly = person.keypoints.length === 0;
+
+    if (layers.skeleton && !boxOnly) {
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
       ctx.lineWidth = 2;
+      if (away) ctx.setLineDash([6, 4]);
+      else ctx.setLineDash([]);
       for (const [a, b] of POSE_CONNECTIONS) {
         const ka = person.keypoints[a];
         const kb = person.keypoints[b];
@@ -35,7 +91,6 @@ export function drawOverlay(
         ctx.lineTo(pb.x, pb.y);
         ctx.stroke();
       }
-      ctx.fillStyle = "#16a34a";
       for (const k of person.keypoints) {
         if (k[2] < 0.3) continue;
         const p = pt(k[0], k[1]);
@@ -43,22 +98,37 @@ export function drawOverlay(
         ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.setLineDash([]);
     }
+
     if (person.bbox) {
-      ctx.strokeStyle = "#0ea5e9";
-      ctx.lineWidth = 1.5;
       const [x1, y1, x2, y2] = person.bbox;
       const a = pt(x1, y1);
       const b = pt(x2, y2);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = boxOnly ? 2.5 : 1.5;
+      if (away) ctx.setLineDash([6, 4]);
+      else ctx.setLineDash([]);
       ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      ctx.setLineDash([]);
+
+      if (hasPhoneInteraction(person.phone)) {
+        drawPhoneIcon(ctx, b.x - 16, a.y + 2);
+      }
+      if (layers.labels && person.person_id != null) {
+        const label = personChipLabel(person.person_id, person.seat);
+        drawLabelChip(ctx, label, a.x, Math.max(0, a.y - 18), color);
+      }
     }
-  }
+  });
+
   if (layers.face && overlay.face?.bbox) {
     const [x1, y1, x2, y2] = overlay.face.bbox;
     const a = pt(x1, y1);
     const b = pt(x2, y2);
     ctx.strokeStyle = "#eab308";
     ctx.lineWidth = 2;
+    ctx.setLineDash([]);
     ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
     if (overlay.face.yaw != null && overlay.face.pitch != null) {
       const cx = (a.x + b.x) / 2;
@@ -73,6 +143,7 @@ export function drawOverlay(
   }
   if (layers.objects) {
     ctx.font = "12px system-ui";
+    ctx.setLineDash([]);
     for (const obj of overlay.objects) {
       const [x1, y1, x2, y2] = obj.bbox;
       const a = pt(x1, y1);

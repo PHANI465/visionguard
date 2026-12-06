@@ -37,6 +37,7 @@ export type SessionSummary = Schemas["SessionSummaryOut"];
 export type Session = Schemas["SessionOut"];
 /** Session list items are the same Session shape (lead decision 2026-12-03). */
 export type SessionListItem = Schemas["SessionOut"];
+export type SessionLive = Schemas["SessionLive"];
 export type UploadResult = Schemas["UploadOut"];
 export type AnalyticsSummary = Schemas["AnalyticsSummaryOut"];
 export type CompareItem = Schemas["CompareItem"];
@@ -52,6 +53,12 @@ export type AnomalyEventOut = Omit<Schemas["AnomalyEventOut"], "level" | "activi
   level: Exclude<SeverityLevel, "none">;
   activity_label: ActivityLabel | null;
 };
+export type PeopleOut = Schemas["PeopleOut"];
+export type PersonSummary = Schemas["PersonSummaryOut"];
+export type PresenceInterval = Schemas["PresenceIntervalOut"];
+export type PresenceState = Schemas["PresenceState"];
+export type PhoneEpisode = Schemas["PhoneEpisodeOut"];
+export type PhoneInteraction = Schemas["PhoneInteraction"];
 
 export interface Paginated<T> {
   items: T[];
@@ -125,6 +132,12 @@ export const wsMessageSchema = z.discriminatedUnion("type", [
     persons: z.array(
       z.object({
         track_id: z.number().nullable().optional(),
+        person_id: z.number().optional(),
+        seat: z.number().nullable().optional(),
+        state: z.enum(["present", "away", "absent"]).optional(),
+        phone: z
+          .union([z.enum(["none", "calling", "texting", "browsing", "holding"]), z.null()])
+          .optional(),
         keypoints: z.array(z.tuple([z.number(), z.number(), z.number()])),
         bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).nullable().optional(),
       }),
@@ -171,6 +184,31 @@ export const wsMessageSchema = z.discriminatedUnion("type", [
     total_frames: z.number(),
     message: z.string().nullable(),
   }),
+  z.object({
+    ...base,
+    type: z.literal("person"),
+    person_id: z.number(),
+    event: z.enum(["appeared", "state_changed", "left", "returned", "seat_changed", "subject_mismatch"]),
+    state: z.enum(["present", "away", "absent"]),
+    seat: z.number().nullable(),
+    previous_seat: z.number().nullable().optional(),
+    absent_s: z.number().nullable().optional(),
+    is_primary: z.boolean(),
+    frame_number: z.number(),
+  }),
+  z.object({
+    ...base,
+    type: z.literal("phone_episode"),
+    episode_id: z.string(),
+    person_id: z.number(),
+    event: z.enum(["started", "ended"]),
+    started_at: z.string(),
+    ended_at: z.string().nullable(),
+    duration_s: z.number(),
+    interaction: z.enum(["calling", "texting", "browsing", "holding"]),
+    interaction_seconds: z.record(z.number()),
+    frame_number: z.number(),
+  }),
   z.object({ ...base, type: z.literal("pong") }),
 ]);
 export type WsMessage = z.infer<typeof wsMessageSchema>;
@@ -178,6 +216,8 @@ export type ActivityMessage = Extract<WsMessage, { type: "activity" }>;
 export type AnomalyMessage = Extract<WsMessage, { type: "anomaly" }>;
 export type OverlayMessage = Extract<WsMessage, { type: "overlay" }>;
 export type StatusMessage = Extract<WsMessage, { type: "status" }>;
+export type PersonMessage = Extract<WsMessage, { type: "person" }>;
+export type PhoneEpisodeMessage = Extract<WsMessage, { type: "phone_episode" }>;
 
 export const loginSchema = z.object({
   username: z.string().min(1, "Username is required"),
@@ -188,3 +228,42 @@ export const registerSchema = z.object({
   email: z.string().email("Valid email required"),
   password: z.string().min(10, "Password must be at least 10 characters"),
 });
+
+const ruleOpSchema = z.enum(["==", "!=", ">", ">=", "<", "<="]);
+
+/** Mirrors OpenAPI `Rule` / `RuleProfile` for import JSON validation (02-CONTRACTS). */
+export const ruleSchema = z.object({
+  id: z.string().min(1),
+  description: z.string(),
+  signal: z.string().min(1),
+  op: ruleOpSchema,
+  value: z.union([z.boolean(), z.number(), z.string()]),
+  min_duration_s: z.number(),
+  severity: z.number(),
+  cooldown_s: z.number(),
+  enabled: z.boolean(),
+});
+
+export const ruleProfileSchema = z.object({
+  name: z.string().min(1, "Profile name is required"),
+  description: z.string(),
+  rules: z.array(ruleSchema).min(1, "At least one rule is required"),
+  thresholds: z.object({
+    low: z.number(),
+    medium: z.number(),
+    high: z.number(),
+  }),
+  baseline_enabled: z.boolean(),
+  baseline_window_s: z.number(),
+  ema_alpha: z.number(),
+  alerts_enabled: z.boolean(),
+  severity_enabled: z.boolean(),
+  event_cooldown_s: z.number(),
+});
+
+export function zodFieldMessages(error: z.ZodError): string[] {
+  return error.issues.map((issue) => {
+    const path = issue.path.length ? issue.path.join(".") : "profile";
+    return `${path}: ${issue.message}`;
+  });
+}

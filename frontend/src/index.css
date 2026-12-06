@@ -40,6 +40,24 @@ body {
   outline: 2px solid #059669;
   outline-offset: 2px;
 }
+@keyframes vg-flash {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.75);
+  }
+}
+.vg-flash {
+  animation: vg-flash 1s ease-in-out 6;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vg-flash {
+    animation: none;
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.8);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -27,7 +27,28 @@ export function liveMessage(sessionId: string, tick: number): WsMessage[] {
   const msgs: WsMessage[] = [
     {
       type: "overlay", session_id: sessionId, timestamp: t, sequence: tick, width: 960, height: 540,
-      persons: [{ track_id: 1, keypoints, bbox: [0.3, 0.1, 0.7, 0.95] }],
+      persons: [
+        {
+          track_id: 1,
+          person_id: 1,
+          seat: 1,
+          state: "present",
+          phone: label === "phone_use" ? "texting" : "none",
+          keypoints,
+          bbox: [0.3, 0.1, 0.7, 0.95],
+        },
+        ...(tick > 120
+          ? [{
+              track_id: 2,
+              person_id: 2,
+              seat: 2,
+              state: "away" as const,
+              phone: "none" as const,
+              keypoints: [] as [number, number, number][],
+              bbox: [0.72, 0.15, 0.92, 0.9] as [number, number, number, number],
+            }]
+          : []),
+      ],
       face: { bbox: [0.44, 0.12, 0.56, 0.3], yaw: Math.sin(tick / 8) * 18, pitch: Math.cos(tick / 9) * 6, roll: 1, gaze_region: 4, off_screen: false, eyes_closed: false },
       objects: label === "phone_use" ? [{ label: "phone", confidence: 0.82, bbox: [0.6, 0.5, 0.7, 0.65], track_id: 3 }] : [],
       severity, level: severity >= 0.8 ? "high" : severity >= 0.6 ? "medium" : severity >= 0.3 ? "low" : "none",
@@ -42,6 +63,19 @@ export function liveMessage(sessionId: string, tick: number): WsMessage[] {
     msgs.push({
       type: "activity", session_id: sessionId, timestamp: t, label, confidence: 0.91, changed: tick % 25 === 0,
       probabilities: { [label]: 0.91 }, model: "heuristic-v1", frame_number: tick * 5,
+    });
+  }
+  if (tick === 130) {
+    msgs.push({
+      type: "person",
+      session_id: sessionId,
+      timestamp: t,
+      person_id: 2,
+      event: "subject_mismatch",
+      state: "present",
+      seat: 1,
+      is_primary: false,
+      frame_number: tick * 5,
     });
   }
   if (anomalyTick) {

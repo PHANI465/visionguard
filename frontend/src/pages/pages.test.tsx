@@ -13,6 +13,7 @@ import Monitor from "./Monitor";
 import SessionDetail from "./SessionDetail";
 import Sessions from "./Sessions";
 import Settings from "./Settings";
+import { defaultProfile, multiPersonSessionId } from "../mocks/data";
 
 beforeEach(() => {
   FakeWebSocket.instances = [];
@@ -86,6 +87,17 @@ describe("Session History", () => {
     expect(screen.getByLabelText("Status")).toBeInTheDocument();
     expect(screen.getByLabelText("Search metadata")).toBeInTheDocument();
     expect(screen.getAllByText("exam_strict").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "People" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Phone time" })).toBeInTheDocument();
+  });
+  it("client-sorts people count on the current page", async () => {
+    setTestUser("admin");
+    const user = userEvent.setup();
+    renderApp(<Sessions />, "/sessions");
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "People" }));
+    const peopleHeader = screen.getByRole("button", { name: "People" }).closest("th");
+    expect(peopleHeader).toHaveAttribute("aria-sort", "descending");
   });
 });
 
@@ -107,6 +119,29 @@ describe("Session Detail", () => {
     await user.click(screen.getByRole("button", { name: "Save notes" }));
     await waitFor(() => expect(db.sessions.find((s) => s.id === completed.id)?.notes).toBe("Checked the phone event."));
     expect(screen.getByRole("button", { name: "Export events CSV" })).toBeInTheDocument();
+  });
+  it("renders People swimlane, phone episodes and totals for the multi-person mock session", async () => {
+    setTestUser("admin");
+    const id = multiPersonSessionId();
+    renderApp(
+      <Routes><Route path="/sessions/:id" element={<SessionDetail />} /></Routes>,
+      `/sessions/${id}`,
+    );
+    expect(await screen.findByText("People")).toBeInTheDocument();
+    expect(await screen.findByText("Presence swimlane")).toBeInTheDocument();
+    expect(screen.getByText("Phone episodes")).toBeInTheDocument();
+    expect(screen.getByText("Per-person totals")).toBeInTheDocument();
+    expect(screen.getByText("texting")).toBeInTheDocument();
+    expect(screen.getByText(/Open/)).toBeInTheDocument();
+  });
+  it("shows Not tracked when people data is empty", async () => {
+    setTestUser("admin");
+    const untracked = db.sessions[5]!;
+    renderApp(
+      <Routes><Route path="/sessions/:id" element={<SessionDetail />} /></Routes>,
+      `/sessions/${untracked.id}`,
+    );
+    expect(await screen.findByText("Not tracked")).toBeInTheDocument();
   });
   it("hides delete for non-admins", async () => {
     setTestUser("viewer");
@@ -148,6 +183,30 @@ describe("Settings", () => {
     expect(await screen.findByLabelText("Webhook URL")).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Camera defaults" }));
     expect(screen.getByLabelText("Default target FPS")).toBeInTheDocument();
+  });
+  it("imports exam_strict JSON as a new profile", async () => {
+    setTestUser("admin");
+    const user = userEvent.setup();
+    renderApp(<Settings />, "/settings");
+    await screen.findByLabelText("Profile");
+    const imported = defaultProfile("exam_strict_roundtrip");
+    const file = new File([JSON.stringify(imported)], "exam_strict_roundtrip.json", { type: "application/json" });
+    const input = document.getElementById("rules-import-file") as HTMLInputElement;
+    await user.upload(input, file);
+    await waitFor(() => {
+      expect(screen.getByRole("option", { name: /exam_strict_roundtrip/ })).toBeInTheDocument();
+    });
+  });
+  it("shows server 422 inline when importing a duplicate profile name", async () => {
+    setTestUser("admin");
+    const user = userEvent.setup();
+    renderApp(<Settings />, "/settings");
+    await screen.findByLabelText("Profile");
+    const dup = defaultProfile("exam_strict");
+    const file = new File([JSON.stringify(dup)], "dup.json", { type: "application/json" });
+    const input = document.getElementById("rules-import-file") as HTMLInputElement;
+    await user.upload(input, file);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/name: Profile name already exists/);
   });
   it("non-admin only sees camera defaults", async () => {
     setTestUser("viewer");

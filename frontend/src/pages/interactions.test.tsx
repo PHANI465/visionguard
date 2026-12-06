@@ -61,6 +61,7 @@ describe("SessionDetail interactions", () => {
     await screen.findByRole("table", { name: /Anomaly events/ });
     await user.click(screen.getByRole("button", { name: "Export events CSV" }));
     expect(URL.createObjectURL).toHaveBeenCalled();
+    expect(URL.revokeObjectURL).toHaveBeenCalled();
   });
 });
 

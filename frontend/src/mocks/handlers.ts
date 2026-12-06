@@ -142,6 +142,14 @@ export const handlers = [
       websocket_url: `ws://localhost:5173/ws/session/${id}`,
       ingest_url: body.source_type === "browser" ? `ws://localhost:5173/ws/ingest/${id}` : null,
       summary: null, duration_s: 0, focus_score: 0, anomaly_count: 0, max_severity: 0,
+      live: {
+        state: "starting",
+        level: "none",
+        severity: 0,
+        activity: null,
+        people: 0,
+        fps: 0,
+      },
     };
     db.sessions.unshift(session as never);
     db.eventsBySession.set(id, []);
@@ -180,6 +188,23 @@ export const handlers = [
       anomaly_count_by_level: { low: 0, medium: 0, high: 0 }, max_severity: s.max_severity,
       avg_severity: 0, focus_score: s.focus_score, top_flags: [], generated_at: new Date().toISOString(),
     });
+  }),
+  http.get(`${B}/sessions/:id/people`, ({ params }) => {
+    const id = String(params.id);
+    const s = db.sessions.find((x) => x.id === id);
+    if (!s) return err(404, "Session not found", "not_found");
+    const data = db.peopleBySession.get(id);
+    return HttpResponse.json(data ?? { session_id: id, people: [], intervals: [] });
+  }),
+  http.get(`${B}/sessions/:id/phone-episodes`, ({ params, request }) => {
+    const id = String(params.id);
+    const s = db.sessions.find((x) => x.id === id);
+    if (!s) return err(404, "Session not found", "not_found");
+    const p = new URL(request.url).searchParams;
+    let out = [...(db.phoneEpisodesBySession.get(id) ?? [])];
+    const personFilter = p.get("person_id");
+    if (personFilter) out = out.filter((e) => e.person_id === Number(personFilter));
+    return HttpResponse.json(page(out, p));
   }),
   http.get(`${B}/sessions/:id/events`, ({ params, request }) => {
     const p = new URL(request.url).searchParams;
@@ -296,6 +321,12 @@ export const handlers = [
   http.get(`${B}/config/profiles`, () => HttpResponse.json(db.profiles.map((p) => ({ name: p.name, description: p.description, is_builtin: ["exam_strict", "workspace_balanced", "self_track"].includes(p.name), rule_count: p.rules.length })))),
   http.post(`${B}/config/profiles`, async ({ request }) => {
     const body = (await request.json()) as typeof db.profiles[number];
+    if (db.profiles.some((p) => p.name === body.name)) {
+      return HttpResponse.json(
+        { detail: [{ loc: ["body", "name"], msg: "Profile name already exists", type: "value_error" }] },
+        { status: 422 },
+      );
+    }
     db.profiles.push(body);
     return HttpResponse.json(body, { status: 201 });
   }),

@@ -15,6 +15,15 @@ export default defineConfig({
       "/readyz": "http://localhost:8000",
     },
   },
+  preview: {
+    port: 4173,
+    proxy: {
+      "/api": "http://localhost:8000",
+      "/ws": { target: "http://localhost:8000", ws: true },
+      "/healthz": "http://localhost:8000",
+      "/readyz": "http://localhost:8000",
+    },
+  },
   test: {
     // Playwright specs live in e2e/ and run via `npm run e2e`, not Vitest.
     exclude: ["**/node_modules/**", "**/dist/**", "**/e2e/**"],

@@ -1,19 +1,49 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Volume2, VolumeX } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { errorMessage } from "../api/client";
-import { sessionsApi, uploadsApi, useProfiles, useSessions, useStopSession } from "../api/endpoints";
+import { GRID_PREVIEW_FPS, previewUrl, sessionsApi, uploadsApi, useActiveSessions, useProfiles, useStopSession } from "../api/endpoints";
 import { OverlayCanvas, type OverlayLayers, DEFAULT_LAYERS } from "../components/OverlayCanvas";
 import { SnapshotImage } from "../components/SnapshotImage";
 import { ActivityBadge, Badge, Empty, ErrorState, Loading, SeverityGauge } from "../components/ui";
 import { useBrowserCamera } from "../hooks/useBrowserCamera";
+import { useHighAlerts } from "../hooks/useHighAlerts";
 import { useLiveSession } from "../hooks/useLiveSession";
 import { useAuthStore } from "../store/auth";
-import { liveStoreFor } from "../store/live";
-import { useCameraDefaults, useUiStore } from "../store/ui";
+import { liveStoreFor, subjectMismatchActive } from "../store/live";
+import { KeyboardHelp } from "../components/KeyboardHelp";
+import { overlayPeople, PeopleStrip, SubjectMismatchBanner } from "../components/PeopleStrip";
+import { Roster, sessionTitle } from "../components/Roster";
+import { nextTileIndex } from "./monitorKeyboard";
+import { advanceOrder, applyOrder, emptyOrderState, rankedSessions } from "../utils/ranking";
+import { useCameraDefaults, useCameraOwner, useProctorPrefs, useUiStore } from "../store/ui";
 import type { AnomalyMessage, SessionListItem } from "../types/api";
 import { fmtTime, labelText, levelFromSeverity } from "../utils/format";
+
+export function cameraEnabledFor(sessionId: string, ownedSessionId: string | null): boolean {
+  return ownedSessionId !== null && sessionId === ownedSessionId;
+}
+
+export function gridTiles(
+  sessions: readonly SessionListItem[],
+  opts: { page: number; grid: number; focusedId: string | null; ownedId: string | null },
+): SessionListItem[] {
+  if (opts.focusedId) {
+    const focus = sessions.find((s) => s.id === opts.focusedId);
+    if (!focus) return [];
+    const owned =
+      opts.ownedId && opts.ownedId !== focus.id ? sessions.find((s) => s.id === opts.ownedId) : undefined;
+    return owned ? [focus, owned] : [focus];
+  }
+  const slice = sessions.slice(opts.page * opts.grid, opts.page * opts.grid + opts.grid);
+  const owned = opts.ownedId ? sessions.find((s) => s.id === opts.ownedId) : undefined;
+  if (owned && !slice.some((s) => s.id === owned.id)) {
+    return slice.length < opts.grid ? [...slice, owned] : [...slice.slice(0, opts.grid - 1), owned];
+  }
+  return slice;
+}
 
 function EventDrawer({ event, onClose }: { event: AnomalyMessage | null; onClose: () => void }) {
   return (
@@ -42,12 +72,37 @@ function EventDrawer({ event, onClose }: { event: AnomalyMessage | null; onClose
   );
 }
 
-export function LiveTile({ session, enableCamera, onSelect }: { session: SessionListItem; enableCamera: boolean; onSelect?: () => void }) {
-  const { connection } = useLiveSession(session.id, true, session.websocket_url);
+export function LiveTile({
+  session,
+  enableCamera,
+  wsEnabled,
+  previewFps,
+  alerted,
+  flashing,
+  onSelect,
+  onAcknowledge,
+  tabIndex,
+  tileRef,
+}: {
+  session: SessionListItem;
+  enableCamera: boolean;
+  wsEnabled: boolean;
+  previewFps: number;
+  alerted?: boolean;
+  flashing?: boolean;
+  onSelect?: () => void;
+  onAcknowledge?: () => void;
+  tabIndex?: number;
+  tileRef?: (el: HTMLElement | null) => void;
+}) {
+  const { connection } = useLiveSession(session.id, wsEnabled, session.websocket_url);
   const [previewFailed, setPreviewFailed] = useState(false);
   const store = liveStoreFor(session.id);
   const activity = store((s) => s.activity);
   const overlay = store((s) => s.overlay);
+  const mismatch = store((s) =>
+    subjectMismatchActive(s) && s.subjectMismatchPersonId != null ? s.subjectMismatchPersonId : null,
+  );
   const status = store((s) => s.status);
   const anomalies = store((s) => s.anomalies);
   const [layers, setLayers] = useState<OverlayLayers>(DEFAULT_LAYERS);
@@ -61,6 +116,7 @@ export function LiveTile({ session, enableCamera, onSelect }: { session: Session
   const getOverlay = useCallback(() => liveStoreFor(session.id).getState().overlay, [session.id]);
   const severity = overlay?.severity ?? (anomalies[0]?.severity ?? 0);
   const latestHigh = anomalies.find((a) => a.level === "high");
+  const token = useAuthStore((s) => s.accessToken);
 
   useEffect(() => {
     if (latestHigh) setAnnounce(`High severity alert: ${latestHigh.flags.join(", ")} at ${fmtTime(latestHigh.timestamp)}`);
@@ -69,7 +125,12 @@ export function LiveTile({ session, enableCamera, onSelect }: { session: Session
   const toggleLayer = (key: keyof OverlayLayers) => setLayers((l) => ({ ...l, [key]: !l[key] }));
 
   return (
-    <article className="card overflow-hidden" aria-label={`Live session ${session.id}`}>
+    <article
+      ref={tileRef}
+      tabIndex={tabIndex}
+      className={`card overflow-hidden ${flashing ? "vg-flash" : ""}`}
+      aria-label={`Live session ${session.id}`}
+    >
       <div className="sr-only" aria-live="assertive" aria-atomic="true">{announce}</div>
       <div className="relative aspect-video bg-slate-900">
         {isBrowser ? (
@@ -86,7 +147,7 @@ export function LiveTile({ session, enableCamera, onSelect }: { session: Session
           </>
         ) : (
           <img
-            src={`/api/v1/sessions/${session.id}/preview.mjpg?token=${encodeURIComponent(useAuthStore.getState().accessToken ?? "")}`}
+            src={previewUrl(session.id, token, previewFps)}
             alt="Server camera preview with overlay drawn by the server"
             className="h-full w-full object-contain"
             onError={() => setPreviewFailed(true)}
@@ -98,6 +159,19 @@ export function LiveTile({ session, enableCamera, onSelect }: { session: Session
         </div>
       </div>
       <div className="space-y-3 p-4">
+        {alerted && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100">
+            <strong>New high-severity alert.</strong>
+            {onAcknowledge && <button type="button" className="btn-secondary" onClick={onAcknowledge}>Acknowledge</button>}
+          </div>
+        )}
+        {mismatch != null && (
+          <SubjectMismatchBanner
+            personId={mismatch}
+            onAcknowledge={() => store.getState().acknowledgeSubjectMismatch()}
+          />
+        )}
+        <PeopleStrip persons={overlayPeople(overlay)} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-semibold">{String(session.metadata.exam_name ?? "Live session")}</h3>
@@ -141,7 +215,8 @@ export function LiveTile({ session, enableCamera, onSelect }: { session: Session
           <legend className="font-medium">Overlay layers</legend>
           {(Object.keys(layers) as (keyof OverlayLayers)[]).map((key) => (
             <label key={key} className="flex items-center gap-1">
-              <input type="checkbox" checked={layers[key]} onChange={() => toggleLayer(key)} /> {key}
+              <input type="checkbox" checked={layers[key]} onChange={() => toggleLayer(key)} />
+              {key === "labels" ? "person labels" : key}
             </label>
           ))}
         </fieldset>
@@ -189,6 +264,7 @@ export function NewSessionDialog({ onCreated }: { onCreated: (id: string) => voi
   const profiles = useProfiles();
   const toast = useUiStore((s) => s.toast);
   const defaults = useCameraDefaults();
+  const claimCamera = useCameraOwner((s) => s.claim);
   const qc = useQueryClient();
 
   const create = useMutation({
@@ -213,6 +289,7 @@ export function NewSessionDialog({ onCreated }: { onCreated: (id: string) => voi
       toast("Session started");
       setOpen(false);
       setProgress(null);
+      if (s.source_type === "browser") claimCamera(s.id);
       void qc.invalidateQueries({ queryKey: ["sessions"] });
       onCreated(s.id);
     },
@@ -302,45 +379,131 @@ export function NewSessionDialog({ onCreated }: { onCreated: (id: string) => voi
 
 export default function Monitor() {
   const canCreate = useAuthStore((s) => s.hasRole("monitor"));
-  const { data, isLoading, isError, error, refetch } = useSessions({ status: "active", page: 1, page_size: 20 });
+  const { data, isLoading, isError, error, refetch } = useActiveSessions();
   const [grid, setGrid] = useState<1 | 4 | 9>(4);
-  const [proctor, setProctor] = useState(false);
+  const [proctor, setProctor] = useState(true);
   const [focused, setFocused] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const [announce, setAnnounce] = useState("");
+  const [cursor, setCursor] = useState<string | null>(null);
+  const tileRefs = useRef(new Map<string, HTMLElement>());
+  const pinned = useProctorPrefs((s) => s.pinned);
+  const togglePin = useProctorPrefs((s) => s.togglePin);
+  const orderRef = useRef(emptyOrderState());
+  const [order, setOrder] = useState<string[]>([]);
+
+  const items = useMemo(() => data ?? [], [data]);
+  const alertSound = useProctorPrefs((s) => s.alertSound);
+  const setAlertSound = useProctorPrefs((s) => s.setAlertSound);
+  const highAlerts = useHighAlerts(items, alertSound);
+  const ownedCameraId = useCameraOwner((s) => s.sessionId);
+  const releaseCamera = useCameraOwner((s) => s.release);
+
+  useEffect(() => {
+    if (ownedCameraId && items.length > 0 && !items.some((s) => s.id === ownedCameraId)) releaseCamera();
+  }, [ownedCameraId, items, releaseCamera]);
+
+  useEffect(() => {
+    if (!proctor) {
+      orderRef.current = emptyOrderState();
+      setOrder([...items].sort((a, b) => b.started_at.localeCompare(a.started_at)).map((s) => s.id));
+      return;
+    }
+    const result = advanceOrder(orderRef.current, items, { now: Date.now(), pinned });
+    orderRef.current = result.state;
+    setOrder(result.order);
+    if (result.promoted.length > 0) {
+      const names = result.promoted
+        .map((id) => items.find((s) => s.id === id))
+        .filter((s): s is SessionListItem => Boolean(s))
+        .map(sessionTitle);
+      setAnnounce(`High severity: ${names.join(", ")} moved to the top.`);
+    } else if (result.changed) {
+      setAnnounce("Session order updated.");
+    }
+  }, [items, proctor, pinned]);
 
   const sessions = useMemo(() => {
-    const items = [...(data?.items ?? [])];
-    if (proctor) {
-      items.sort((a, b) => {
-        const storeA = liveStoreFor(a.id).getState();
-        const storeB = liveStoreFor(b.id).getState();
-        const sevB = (storeB.overlay?.severity ?? 0) - (storeA.overlay?.severity ?? 0);
-        return sevB !== 0 ? sevB : storeB.anomalies.length - storeA.anomalies.length;
-      });
+    if (!proctor) {
+      return [...items].sort((a, b) => b.started_at.localeCompare(a.started_at));
     }
-    return items;
-  }, [data, proctor]);
+    return order.length ? applyOrder(items, order) : rankedSessions(items);
+  }, [items, proctor, order]);
 
-  const visible = focused ? sessions.filter((s) => s.id === focused) : sessions.slice(0, grid);
+  const pages = Math.max(1, Math.ceil(sessions.length / grid));
+  const currentPage = Math.min(page, pages - 1);
+  const visible = gridTiles(sessions, { page: currentPage, grid, focusedId: focused, ownedId: ownedCameraId });
+  const visibleIds = visible.map((s) => s.id);
   const cols = focused || grid === 1 ? "md:grid-cols-1" : grid === 4 ? "md:grid-cols-2" : "md:grid-cols-3";
+  const colCount = focused || grid === 1 ? 1 : grid === 4 ? 2 : 3;
+
+  useEffect(() => {
+    if (cursor && visibleIds.includes(cursor)) return;
+    setCursor(visibleIds[0] ?? null);
+  }, [cursor, visibleIds]);
+
+  const focusTile = useCallback((id: string) => {
+    setCursor(id);
+    tileRefs.current.get(id)?.focus();
+  }, []);
+
+  const onGridKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const tag = (event.target as HTMLElement).tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    const ids = visible.map((s) => s.id);
+    if (ids.length === 0) return;
+    const at = Math.max(0, ids.indexOf(cursor ?? ids[0]!));
+    if (event.key === "Enter") {
+      event.preventDefault();
+      setFocused(ids[at]!);
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setFocused(null);
+      return;
+    }
+    if (event.key === "p" || event.key === "P") {
+      event.preventDefault();
+      togglePin(ids[at]!);
+      return;
+    }
+    const next = nextTileIndex(event.key, at, ids.length, colCount);
+    if (next === null || next === at) return;
+    event.preventDefault();
+    focusTile(ids[next]!);
+  };
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">Live Monitoring</h1>
+        {highAlerts.count > 0 && (
+          <p role="status" className="text-sm font-semibold text-red-700 dark:text-red-300">
+            <span className="tnum">{highAlerts.count}</span> unacknowledged high alert{highAlerts.count === 1 ? "" : "s"}{" "}
+            <button type="button" className="btn-secondary" onClick={highAlerts.acknowledgeAll}>Acknowledge all</button>
+          </p>
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <label className="text-sm" htmlFor="grid-size">Grid</label>
-          <select id="grid-size" className="input w-auto" value={grid} onChange={(e) => { setGrid(Number(e.target.value) as 1 | 4 | 9); setFocused(null); }}>
+          <select id="grid-size" className="input w-auto" value={grid} onChange={(e) => { setGrid(Number(e.target.value) as 1 | 4 | 9); setPage(0); setFocused(null); }}>
             <option value={1}>1×1</option>
             <option value={4}>2×2</option>
             <option value={9}>3×3</option>
           </select>
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={proctor} onChange={(e) => setProctor(e.target.checked)} /> Proctor view (sort by severity)
+            <input type="checkbox" checked={proctor} onChange={(e) => setProctor(e.target.checked)} /> Proctor view (worst first)
           </label>
+          <button type="button" className="btn-secondary" aria-pressed={alertSound} onClick={() => setAlertSound(!alertSound)}>
+            {alertSound ? <Volume2 size={16} aria-hidden="true" /> : <VolumeX size={16} aria-hidden="true" />}
+            Alert sound {alertSound ? "on" : "off"}
+          </button>
+          <KeyboardHelp />
           {focused && <button type="button" className="btn-secondary" onClick={() => setFocused(null)}>Show grid</button>}
-          {canCreate && <NewSessionDialog onCreated={(id) => setFocused(id)} />}
+          {canCreate && <NewSessionDialog onCreated={(id) => { setFocused(id); focusTile(id); }} />}
         </div>
       </div>
+      <p aria-live="polite" className="sr-only">{announce}</p>
       {isLoading && <Loading label="Loading active sessions" />}
       {isError && <ErrorState message={errorMessage(error)} onRetry={() => void refetch()} />}
       {!isLoading && !isError && sessions.length === 0 && (
@@ -348,9 +511,72 @@ export default function Monitor() {
           <p className="mt-1 text-sm">Start a new session to see the live skeleton, activity and alerts here.</p>
         </Empty>
       )}
-      <div className={`grid gap-4 ${cols}`}>
-        {visible.map((s, i) => (
-          <LiveTile key={s.id} session={s} enableCamera={i === 0} onSelect={() => setFocused(s.id)} />
+      {sessions.length > 0 && (
+        <section className="card p-4" aria-label="Session roster">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-lg font-semibold">Roster</h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              <span className="tnum">{sessions.length}</span> active · grid page{" "}
+              <span className="tnum">{currentPage + 1}</span> of <span className="tnum">{pages}</span>
+            </p>
+            <div className="ml-auto flex gap-2">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={currentPage === 0 || Boolean(focused)}
+                onClick={() => setPage(currentPage - 1)}
+              >
+                Previous page
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={currentPage >= pages - 1 || Boolean(focused)}
+                onClick={() => setPage(currentPage + 1)}
+              >
+                Next page
+              </button>
+            </div>
+          </div>
+          <div className="mt-2">
+            <Roster
+              sessions={sessions}
+              visibleIds={visibleIds}
+              focusedId={focused}
+              pinned={pinned}
+              alerts={highAlerts.alerts}
+              flashing={highAlerts.flashing}
+              onFocus={setFocused}
+              onTogglePin={togglePin}
+              onAcknowledge={highAlerts.acknowledge}
+            />
+          </div>
+        </section>
+      )}
+      <div
+        className={`grid gap-4 ${cols}`}
+        role="toolbar"
+        tabIndex={0}
+        aria-label="Session grid keyboard shortcuts"
+        onKeyDown={onGridKeyDown}
+      >
+        {visible.map((s) => (
+          <LiveTile
+            key={s.id}
+            session={s}
+            enableCamera={cameraEnabledFor(s.id, ownedCameraId)}
+            wsEnabled
+            previewFps={focused === s.id ? s.target_fps : Math.min(GRID_PREVIEW_FPS, s.target_fps)}
+            alerted={s.id in highAlerts.alerts}
+            flashing={highAlerts.flashing.has(s.id)}
+            tabIndex={cursor === s.id ? 0 : -1}
+            tileRef={(el) => {
+              if (el) tileRefs.current.set(s.id, el);
+              else tileRefs.current.delete(s.id);
+            }}
+            onSelect={() => setFocused(s.id)}
+            onAcknowledge={() => highAlerts.acknowledge(s.id)}
+          />
         ))}
       </div>
     </div>

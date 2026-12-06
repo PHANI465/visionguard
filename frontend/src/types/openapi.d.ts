@@ -230,6 +230,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{session_id}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Profile Snapshot
+         * @description The rule profile exactly as the session ran with it (404 for sessions before W3).
+         */
+        get: operations["profile_snapshot_api_v1_sessions__session_id__profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{session_id}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** People */
+        get: operations["people_api_v1_sessions__session_id__people_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{session_id}/phone-episodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Phone Episodes */
+        get: operations["phone_episodes_api_v1_sessions__session_id__phone_episodes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/{session_id}/preview.mjpg": {
         parameters: {
             query?: never;
@@ -237,7 +291,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Preview */
+        /**
+         * Preview
+         * @description MJPEG with the server-drawn overlay. ``fps`` lowers the rate for grid tiles (capped at the
+         *     session's target_fps).
+         */
         get: operations["preview_api_v1_sessions__session_id__preview_mjpg_get"];
         put?: never;
         post?: never;
@@ -641,6 +699,11 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /**
+         * ActivityLabel
+         * @enum {string}
+         */
+        ActivityLabel: "focused_work" | "reading" | "writing" | "talking" | "phone_use" | "looking_away" | "reaching" | "idle" | "absent" | "multiple_people";
         /** AnalyticsSummaryOut */
         AnalyticsSummaryOut: {
             /** Sessions */
@@ -823,6 +886,17 @@ export interface components {
             /** Page Size */
             page_size: number;
         };
+        /** Page[PhoneEpisodeOut] */
+        Page_PhoneEpisodeOut_: {
+            /** Items */
+            items: components["schemas"]["PhoneEpisodeOut"][];
+            /** Total */
+            total: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+        };
         /** Page[SessionOut] */
         Page_SessionOut_: {
             /** Items */
@@ -845,6 +919,101 @@ export interface components {
             /** Page Size */
             page_size: number;
         };
+        /** PeopleOut */
+        PeopleOut: {
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** People */
+            people: components["schemas"]["PersonSummaryOut"][];
+            /** Intervals */
+            intervals: components["schemas"]["PresenceIntervalOut"][];
+        };
+        /** PersonSummaryOut */
+        PersonSummaryOut: {
+            /** Person Id */
+            person_id: number;
+            /** Label */
+            label: string;
+            /** Seat */
+            seat: number | null;
+            /** Is Primary */
+            is_primary: boolean;
+            /** First Seen */
+            first_seen: string | null;
+            /** Last Seen */
+            last_seen: string | null;
+            /** Present S */
+            present_s: number;
+            /** Away S */
+            away_s: number;
+            /** Absent S */
+            absent_s: number;
+            /** Departures */
+            departures: number;
+            /** Phone S */
+            phone_s: number;
+            /** Phone Episodes */
+            phone_episodes: number;
+        };
+        /** PhoneEpisodeOut */
+        PhoneEpisodeOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Person Id */
+            person_id: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Ended At */
+            ended_at: string | null;
+            /** Duration S */
+            duration_s: number;
+            interaction: components["schemas"]["PhoneInteraction"];
+            /** Interaction Seconds */
+            interaction_seconds: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * PhoneInteraction
+         * @description Face-phone interaction type (FPI) of one person's current phone use.
+         * @enum {string}
+         */
+        PhoneInteraction: "calling" | "texting" | "browsing" | "holding";
+        /** PresenceIntervalOut */
+        PresenceIntervalOut: {
+            /** Person Id */
+            person_id: number;
+            state: components["schemas"]["PresenceState"];
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+        };
+        /**
+         * PresenceState
+         * @enum {string}
+         */
+        PresenceState: "present" | "away" | "absent";
         /** ProfileListItem */
         ProfileListItem: {
             /** Name */
@@ -980,6 +1149,25 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * SessionLive
+         * @description Live pipeline state of an active session served by this API process (proctor ranking).
+         */
+        SessionLive: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "starting" | "calibrating" | "running" | "reconnecting" | "stopped" | "error";
+            level: components["schemas"]["SeverityLevel"];
+            /** Severity */
+            severity: number;
+            activity: components["schemas"]["ActivityLabel"] | null;
+            /** People */
+            people: number;
+            /** Fps */
+            fps: number;
+        };
         /** SessionOut */
         SessionOut: {
             /**
@@ -1030,6 +1218,7 @@ export interface components {
             anomaly_count: number;
             /** Max Severity */
             max_severity: number;
+            live?: components["schemas"]["SessionLive"] | null;
             summary: components["schemas"]["SessionSummaryOut"] | null;
         };
         /** SessionPatchIn */
@@ -1077,11 +1266,31 @@ export interface components {
                 [key: string]: unknown;
             }[];
             /**
+             * People Count
+             * @default 0
+             */
+            people_count: number;
+            /**
+             * Phone Seconds
+             * @default 0
+             */
+            phone_seconds: number;
+            /**
+             * Phone Episode Count
+             * @default 0
+             */
+            phone_episode_count: number;
+            /**
              * Generated At
              * Format: date-time
              */
             generated_at: string;
         };
+        /**
+         * SeverityLevel
+         * @enum {string}
+         */
+        SeverityLevel: "none" | "low" | "medium" | "high";
         /** SignalInfo */
         SignalInfo: {
             /** Name */
@@ -1291,7 +1500,7 @@ export interface components {
             /** Url */
             url: string;
             /** Event Types */
-            event_types: ("anomaly" | "activity" | "session")[];
+            event_types: ("anomaly" | "activity" | "session" | "person" | "phone_episode")[];
             /**
              * Min Level
              * @default low
@@ -1360,7 +1569,7 @@ export interface components {
             /** Is Active */
             is_active?: boolean | null;
             /** Event Types */
-            event_types?: ("anomaly" | "activity" | "session")[] | null;
+            event_types?: ("anomaly" | "activity" | "session" | "person" | "phone_episode")[] | null;
             /** Min Level */
             min_level?: ("low" | "medium" | "high") | null;
         };
@@ -1934,10 +2143,108 @@ export interface operations {
             };
         };
     };
+    profile_snapshot_api_v1_sessions__session_id__profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleProfile"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    people_api_v1_sessions__session_id__people_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    phone_episodes_api_v1_sessions__session_id__phone_episodes_get: {
+        parameters: {
+            query?: {
+                person_id?: number | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_PhoneEpisodeOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     preview_api_v1_sessions__session_id__preview_mjpg_get: {
         parameters: {
             query?: {
                 token?: string | null;
+                fps?: number | null;
             };
             header?: never;
             path: {

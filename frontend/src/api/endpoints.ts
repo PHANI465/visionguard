@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "./client";
+import { api, API_BASE } from "./client";
 import type {
   ActivityLabel,
   AnomalyEventOut,
@@ -7,6 +7,8 @@ import type {
   AuthConfig,
   CompareItem,
   Paginated,
+  PeopleOut,
+  PhoneEpisode,
   ProfileInfo,
   Retention,
   RuleProfile,
@@ -25,8 +27,11 @@ import type { components } from "../types/openapi";
 
 export const keys = {
   sessions: (p: Record<string, unknown> = {}) => ["sessions", p] as const,
+  activeRoster: ["sessions", "active-roster"] as const,
   session: (id: string) => ["session", id] as const,
   timeline: (id: string) => ["timeline", id] as const,
+  people: (id: string) => ["people", id] as const,
+  phoneEpisodes: (id: string, p: Record<string, unknown> = {}) => ["phone-episodes", id, p] as const,
   report: (id: string, live = false) => ["report", id, live] as const,
   events: (id: string, p: Record<string, unknown> = {}) => ["events", id, p] as const,
   event: (id: string) => ["event", id] as const,
@@ -87,8 +92,20 @@ export const sessionsApi = {
     };
   },
   report: (id: string, live = false) => get<SessionSummary>(`/sessions/${id}/report`, live ? { live: true } : undefined),
+  people: (id: string) => get<PeopleOut>(`/sessions/${id}/people`),
+  phoneEpisodes: (id: string, p: Record<string, unknown> = {}) =>
+    get<Paginated<PhoneEpisode>>(`/sessions/${id}/phone-episodes`, p),
   events: (id: string, p: Record<string, unknown>) => get<Paginated<AnomalyEventOut>>(`/sessions/${id}/events`, p),
 };
+/** Grid tiles use a low preview rate; the focused tile uses the session target_fps. */
+export const GRID_PREVIEW_FPS = 2;
+
+export function previewUrl(sessionId: string, token: string | null, fps?: number): string {
+  const params = new URLSearchParams({ token: token ?? "" });
+  if (fps != null) params.set("fps", String(fps));
+  return `${API_BASE}/sessions/${sessionId}/preview.mjpg?${params.toString()}`;
+}
+
 export const eventsApi = { get: (id: string) => get<AnomalyEventOut>(`/events/${id}`) };
 export const uploadsApi = {
   upload: async (file: File, onProgress?: (pct: number) => void): Promise<UploadResult> => {
@@ -154,11 +171,44 @@ export function useUserDirectory(enabled = true) {
 export function useSessions(params: Record<string, unknown>) {
   return useQuery({ queryKey: keys.sessions(params), queryFn: () => sessionsApi.list(params) });
 }
+
+export const ROSTER_PAGE_SIZE = 100;
+export const ROSTER_POLL_MS = 2500;
+const ROSTER_MAX_PAGES = 20;
+
+export async function fetchActiveSessions(): Promise<SessionListItem[]> {
+  const out: SessionListItem[] = [];
+  for (let page = 1; page <= ROSTER_MAX_PAGES; page += 1) {
+    const res = await sessionsApi.list({ status: "active", page, page_size: ROSTER_PAGE_SIZE });
+    out.push(...res.items);
+    if (res.items.length === 0 || out.length >= res.total) break;
+  }
+  return out;
+}
+
+export function useActiveSessions(enabled = true) {
+  return useQuery({
+    queryKey: keys.activeRoster,
+    queryFn: fetchActiveSessions,
+    enabled,
+    refetchInterval: ROSTER_POLL_MS,
+  });
+}
 export function useSession(id: string) {
   return useQuery({ queryKey: keys.session(id), queryFn: () => sessionsApi.get(id), enabled: Boolean(id) });
 }
 export function useTimeline(id: string) {
   return useQuery({ queryKey: keys.timeline(id), queryFn: () => sessionsApi.timeline(id), enabled: Boolean(id) });
+}
+export function usePeople(id: string) {
+  return useQuery({ queryKey: keys.people(id), queryFn: () => sessionsApi.people(id), enabled: Boolean(id) });
+}
+export function usePhoneEpisodes(id: string, params: Record<string, unknown> = { page: 1, page_size: 50 }) {
+  return useQuery({
+    queryKey: keys.phoneEpisodes(id, params),
+    queryFn: () => sessionsApi.phoneEpisodes(id, params),
+    enabled: Boolean(id),
+  });
 }
 export function useReport(id: string, live = false) {
   return useQuery({ queryKey: keys.report(id, live), queryFn: () => sessionsApi.report(id, live), enabled: Boolean(id), retry: false });

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 
 export type Theme = "light" | "dark";
 interface UiState {
@@ -29,6 +29,41 @@ export const useUiStore = create<UiState>()(
       dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
     }),
     { name: "vg-ui", partialize: (s) => ({ theme: s.theme }) as UiState },
+  ),
+);
+
+interface ProctorPrefs {
+  pinned: string[];
+  togglePin: (id: string) => void;
+  alertSound: boolean;
+  setAlertSound: (on: boolean) => void;
+}
+export const useProctorPrefs = create<ProctorPrefs>()(
+  persist(
+    (set, get) => ({
+      pinned: [],
+      togglePin: (id) =>
+        set({ pinned: get().pinned.includes(id) ? get().pinned.filter((p) => p !== id) : [...get().pinned, id] }),
+      alertSound: false,
+      setAlertSound: (alertSound) => set({ alertSound }),
+    }),
+    { name: "vg-proctor" },
+  ),
+);
+
+interface CameraOwner {
+  sessionId: string | null;
+  claim: (id: string) => void;
+  release: () => void;
+}
+export const useCameraOwner = create<CameraOwner>()(
+  persist(
+    (set) => ({
+      sessionId: null,
+      claim: (sessionId) => set({ sessionId }),
+      release: () => set({ sessionId: null }),
+    }),
+    { name: "vg-camera-owner", storage: createJSONStorage(() => sessionStorage) },
   ),
 );
 

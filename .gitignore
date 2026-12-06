@@ -9,6 +9,7 @@ htmlcov/
 .env
 node_modules/
 frontend/dist/
+frontend/lighthouse-reports/
 # model weights & data (downloaded / recorded locally)
 models/*
 !models/.gitkeep

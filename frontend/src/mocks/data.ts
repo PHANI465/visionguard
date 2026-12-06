@@ -1,4 +1,14 @@
-import { ACTIVITY_LABELS, type AnomalyEventOut, type RuleProfile, type SessionListItem, type SessionSummary, type User, type Webhook } from "../types/api";
+import {
+  ACTIVITY_LABELS,
+  type AnomalyEventOut,
+  type PeopleOut,
+  type PhoneEpisode,
+  type RuleProfile,
+  type SessionListItem,
+  type SessionSummary,
+  type User,
+  type Webhook,
+} from "../types/api";
 import type { components } from "../types/openapi";
 
 /** Raw timeline exactly as the API sends it (ISO datetimes). */
@@ -75,6 +85,9 @@ function summaryFor(seed: number, sessionId: string, durationS: number, started:
     avg_severity: 0.32,
     focus_score: Math.min(100, focus),
     top_flags: FLAGS.slice(0, 3).map((flag, i) => ({ flag, count: Math.max(0, 6 - i * 2) })),
+    people_count: 1,
+    phone_seconds: 0,
+    phone_episode_count: 0,
     generated_at: iso(started),
   };
 }
@@ -83,16 +96,93 @@ export interface MockDb {
   sessions: SessionListItem[];
   eventsBySession: Map<string, AnomalyEventOut[]>;
   timelines: Map<string, RawTimeline>;
+  peopleBySession: Map<string, PeopleOut>;
+  phoneEpisodesBySession: Map<string, PhoneEpisode[]>;
   users: User[];
   webhooks: Webhook[];
   profiles: RuleProfile[];
   retention: { retention_days: number; save_flagged_frames: boolean; blur_faces: boolean };
 }
 
+function atOffset(started: Date, seconds: number): string {
+  return iso(new Date(started.getTime() + seconds * 1000));
+}
+
+function multiPersonPeople(sessionId: string, started: Date, durationS: number): PeopleOut {
+  return {
+    session_id: sessionId,
+    people: [
+      {
+        person_id: 1,
+        label: "P1",
+        seat: 1,
+        is_primary: true,
+        first_seen: atOffset(started, 0),
+        last_seen: atOffset(started, durationS),
+        present_s: durationS - 80,
+        away_s: 10,
+        absent_s: 0,
+        departures: 0,
+        phone_s: 40,
+        phone_episodes: 2,
+      },
+      {
+        person_id: 2,
+        label: "P2",
+        seat: 2,
+        is_primary: false,
+        first_seen: atOffset(started, 24),
+        last_seen: atOffset(started, durationS - 45),
+        present_s: durationS - 200,
+        away_s: 35,
+        absent_s: 45,
+        departures: 1,
+        phone_s: 0,
+        phone_episodes: 0,
+      },
+    ],
+    intervals: [
+      { person_id: 1, state: "present", start: atOffset(started, 0), end: atOffset(started, durationS) },
+      { person_id: 2, state: "absent", start: atOffset(started, 0), end: atOffset(started, 24) },
+      { person_id: 2, state: "present", start: atOffset(started, 24), end: atOffset(started, 300) },
+      { person_id: 2, state: "away", start: atOffset(started, 300), end: atOffset(started, 335) },
+      { person_id: 2, state: "present", start: atOffset(started, 335), end: atOffset(started, durationS - 45) },
+      { person_id: 2, state: "absent", start: atOffset(started, durationS - 45), end: atOffset(started, durationS) },
+    ],
+  };
+}
+
+function multiPersonPhoneEpisodes(sessionId: string, started: Date): PhoneEpisode[] {
+  return [
+    {
+      id: uuid(88001),
+      session_id: sessionId,
+      person_id: 1,
+      started_at: atOffset(started, 100),
+      ended_at: atOffset(started, 140),
+      duration_s: 40,
+      interaction: "texting",
+      interaction_seconds: { texting: 30, holding: 10 },
+    },
+    {
+      id: uuid(88002),
+      session_id: sessionId,
+      person_id: 1,
+      started_at: atOffset(started, 220),
+      ended_at: null,
+      duration_s: 18,
+      interaction: "holding",
+      interaction_seconds: { holding: 18 },
+    },
+  ];
+}
+
 function buildDb(): MockDb {
   const sessions: SessionListItem[] = [];
   const eventsBySession = new Map<string, AnomalyEventOut[]>();
   const timelines = new Map<string, RawTimeline>();
+  const peopleBySession = new Map<string, PeopleOut>();
+  const phoneEpisodesBySession = new Map<string, PhoneEpisode[]>();
   const now = Date.now();
   const r = rng(42);
   for (let i = 0; i < 40; i++) {
@@ -101,8 +191,20 @@ function buildDb(): MockDb {
     const durationS = 600 + Math.floor(r() * 5400);
     const ended = new Date(started.getTime() + durationS * 1000);
     const active = i < 2;
-    const status = active ? "active" : r() > 0.92 ? "error" : "completed";
-    const summary = status === "completed" ? summaryFor(i + 1, id, durationS, started) : null;
+    let status: SessionListItem["status"] = active ? "active" : r() > 0.92 ? "error" : "completed";
+    if (i === 2 || i === 5) status = "completed";
+    let summary = status === "completed" ? summaryFor(i + 1, id, durationS, started) : null;
+    if (summary && i === 2) {
+      summary = {
+        ...summary,
+        people_count: 2,
+        phone_seconds: 58,
+        phone_episode_count: 2,
+      };
+    }
+    if (summary && i === 5) {
+      summary = { ...summary, people_count: 0, phone_seconds: 0, phone_episode_count: 0 };
+    }
     const session: SessionListItem = {
       id,
       user_id: mockUsers[i % mockUsers.length]!.id,
@@ -124,6 +226,16 @@ function buildDb(): MockDb {
       focus_score: summary?.focus_score ?? 72,
       anomaly_count: summary?.anomaly_count ?? 3,
       max_severity: summary?.max_severity ?? 0.4,
+      live: active
+        ? {
+            state: "running",
+            level: i === 0 ? "medium" : "low",
+            severity: i === 0 ? 0.55 : 0.2,
+            activity: "focused_work",
+            people: 1,
+            fps: 4.9,
+          }
+        : null,
     };
     sessions.push(session);
 
@@ -167,6 +279,14 @@ function buildDb(): MockDb {
       });
       cursor = end;
     }
+    if (status === "completed" && i === 2) {
+      peopleBySession.set(id, multiPersonPeople(id, started, durationS));
+      phoneEpisodesBySession.set(id, multiPersonPhoneEpisodes(id, started));
+    } else if (status === "completed" && i === 5) {
+      peopleBySession.set(id, { session_id: id, people: [], intervals: [] });
+      phoneEpisodesBySession.set(id, []);
+    }
+
     timelines.set(id, {
       session_id: id,
       started_at: session.started_at,
@@ -192,7 +312,17 @@ function buildDb(): MockDb {
     ],
     profiles: PROFILES.map((name, idx) => defaultProfile(name, idx)),
     retention: { retention_days: 30, save_flagged_frames: true, blur_faces: true },
+    peopleBySession,
+    phoneEpisodesBySession,
   };
+}
+
+/** Completed session with two people, one departure/return, and phone episodes (mock-only until B3). */
+export function multiPersonSessionId(): string {
+  for (const [id, people] of db.peopleBySession) {
+    if (people.people.length >= 2) return id;
+  }
+  throw new Error("multi-person mock session missing from db");
 }
 
 export function defaultProfile(name: string, idx = 0): RuleProfile {
@@ -235,4 +365,6 @@ export function resetDb(): void {
   db.webhooks = fresh.webhooks;
   db.profiles = fresh.profiles;
   db.retention = fresh.retention;
+  db.peopleBySession = fresh.peopleBySession;
+  db.phoneEpisodesBySession = fresh.phoneEpisodesBySession;
 }

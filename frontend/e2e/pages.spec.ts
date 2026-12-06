@@ -30,7 +30,7 @@ test.describe("history, analytics, settings", () => {
     await login(page);
     await page.getByRole("link", { name: "Settings" }).click();
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
-    await page.getByLabel("Profile").selectOption("exam_strict");
+    await page.locator("#rule-profile").selectOption("exam_strict");
     await expect(page.getByText("phone_detected")).toBeVisible();
     await page.getByRole("button", { name: "Save rules" }).click();
     await expect(page.getByText("Rules saved")).toBeVisible();
