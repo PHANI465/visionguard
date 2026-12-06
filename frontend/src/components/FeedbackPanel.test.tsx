@@ -1,10 +1,11 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db, resetDb } from "../mocks/data";
 import { dropLiveStore, liveStoreFor } from "../store/live";
 import { renderApp, setTestUser } from "../test/render";
 import type { ActivityMessage } from "../types/api";
+import type { FeedItem } from "../utils/liveFeed";
 import { choiceKey, FeedbackPanel } from "./FeedbackPanel";
 
 const at = (s: number) => new Date(Date.UTC(2026, 11, 6, 10, 0, s)).toISOString();
@@ -93,5 +94,38 @@ describe("FeedbackPanel", () => {
     expect(screen.queryByRole("button", { name: /correct/ })).not.toBeInTheDocument();
     await userEvent.keyboard("y");
     expect(rows(sid)).toHaveLength(0);
+  });
+});
+
+describe("FeedbackPanel review mode", () => {
+  let sid = "";
+  beforeEach(() => {
+    resetDb();
+    sid = db.sessions[3]!.id;
+    dropLiveStore(sid);
+    setTestUser("monitor");
+  });
+
+  const items: FeedItem[] = [
+    { key: "activity:0", kind: "activity", predicted: "focused_work", text: "Focused Work", start: at(0), end: at(20), frame: 0 },
+    { key: "activity:100", kind: "activity", predicted: "phone_use", text: "Phone Use", start: at(20), end: at(40), frame: 100 },
+  ];
+
+  it("marks the line at the playhead with Y and seeks when a time is clicked", async () => {
+    const onSeek = vi.fn();
+    renderApp(<FeedbackPanel sessionId={sid} canMark items={items} currentKey="activity:0" onSeek={onSeek} />);
+    expect(screen.getByRole("heading", { name: "Review labels" })).toBeInTheDocument();
+    expect(screen.getByText("Focused Work").closest("li")).toHaveAttribute("aria-current", "true");
+    await userEvent.keyboard("y");
+    await waitFor(() => expect(rows(sid)[0]).toMatchObject({ item_key: "activity:0", verdict: "correct", end_at: at(20) }));
+    await userEvent.click(screen.getAllByRole("button", { name: /Jump the video to/ })[1]!);
+    expect(onSeek).toHaveBeenCalledWith(items[1]);
+  });
+
+  it("does nothing on Y when no line is at the playhead", async () => {
+    renderApp(<FeedbackPanel sessionId={sid} canMark items={items} currentKey={null} />);
+    await userEvent.keyboard("y");
+    expect(rows(sid)).toEqual([]);
+    expect(screen.queryByRole("button", { name: /Jump the video to/ })).not.toBeInTheDocument();
   });
 });

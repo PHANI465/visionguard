@@ -16,6 +16,15 @@ export function videoTime(recording: Pick<Recording, "started_at" | "gaps">, atM
   return Math.max(t, 0);
 }
 
+/** Inverse of videoTime: the wall time (ms) shown at video second `t`. */
+export function wallTimeMs(recording: Pick<Recording, "started_at" | "gaps">, t: number): number {
+  let skipped = 0;
+  for (const gap of recording.gaps) {
+    if (t >= gap.at_s) skipped += gap.skipped_s;
+  }
+  return Date.parse(recording.started_at) + (t + skipped) * 1000;
+}
+
 /** Only H.264 plays in every browser; other codecs are offered as a download. */
 export function playable(recording: Pick<Recording, "codec">): boolean {
   return recording.codec === "avc1";

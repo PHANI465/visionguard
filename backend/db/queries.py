@@ -202,6 +202,7 @@ class Segment:
     end: datetime
     label: str
     confidences: list[float]
+    frame_number: int | None = None  # first activity row's frame: the live feed's item key
 
 
 async def timeline_segments(
@@ -209,14 +210,19 @@ async def timeline_segments(
 ) -> list[dict[str, Any]]:
     rows = (
         await db.execute(
-            select(ActivityLog.timestamp, ActivityLog.activity_label, ActivityLog.confidence)
+            select(
+                ActivityLog.timestamp,
+                ActivityLog.activity_label,
+                ActivityLog.confidence,
+                ActivityLog.frame_number,
+            )
             .where(ActivityLog.session_id == session_id)
             .order_by(ActivityLog.timestamp)
         )
     ).all()
     segments: list[Segment] = []
     nominal = timedelta(seconds=limits.nominal_period_s)
-    for i, (ts, label, confidence) in enumerate(rows):
+    for i, (ts, label, confidence, frame) in enumerate(rows):
         end: datetime = ts + nominal
         if i + 1 < len(rows):
             nxt: datetime = rows[i + 1][0]
@@ -227,13 +233,14 @@ async def timeline_segments(
             current.end = end
             current.confidences.append(confidence)
         else:
-            segments.append(Segment(ts, end, label, [confidence]))
+            segments.append(Segment(ts, end, label, [confidence], frame))
     return [
         {
             "start": s.start,
             "end": s.end,
             "label": s.label,
             "confidence": round(sum(s.confidences) / len(s.confidences), 4),
+            "frame_number": s.frame_number,
         }
         for s in segments
     ]

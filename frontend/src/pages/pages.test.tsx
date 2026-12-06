@@ -145,6 +145,8 @@ describe("Session Detail", () => {
     const video = document.querySelector("video")!;
     expect(video.getAttribute("src")).toContain(`/sessions/${recorded.id}/recording.mp4?token=`);
     expect(screen.getByText(/event pins and snapshots seek the video/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Review labels" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /Jump the video to/ }).length).toBeGreaterThan(0);
   });
   it("shows Not tracked when people data is empty", async () => {
     setTestUser("admin");

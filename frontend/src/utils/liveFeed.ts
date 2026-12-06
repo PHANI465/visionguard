@@ -22,7 +22,8 @@ export interface FeedItem {
   start: string;
   /** null while an activity segment or phone episode is still open. */
   end: string | null;
-  frame: number;
+  /** null for review items whose source row has no frame number. */
+  frame: number | null;
   confidence?: number;
   level?: AnomalyMessage["level"];
 }
@@ -32,9 +33,21 @@ export const MAX_FEED_ITEMS = 300;
 
 type FeedMessage = ActivityMessage | AnomalyMessage | PersonMessage | PhoneEpisodeMessage;
 
-function anomalyPredicted(msg: AnomalyMessage): string {
-  const flags = msg.new_flags.length > 0 ? msg.new_flags : msg.flags;
+/** Stored `predicted` for an anomaly: its flags, sorted (shared with the review feed). */
+export function flagsPredicted(flags: readonly string[]): string {
   return flags.length > 0 ? [...flags].sort().join(",") : "unusual_behaviour";
+}
+
+export function anomalyText(level: string, predicted: string): string {
+  return `${labelText(level)} alert: ${predicted.split(",").map(labelText).join(", ")}`;
+}
+
+export function phoneText(personId: number, interaction: string): string {
+  return `P${personId} phone ${labelText(interaction).toLowerCase()}`;
+}
+
+function anomalyPredicted(msg: AnomalyMessage): string {
+  return flagsPredicted(msg.new_flags.length > 0 ? msg.new_flags : msg.flags);
 }
 
 const PERSON_TEXT: Record<PersonMessage["event"], string> = {
@@ -83,7 +96,7 @@ export function applyToFeed(feed: readonly FeedItem[], msg: FeedMessage): readon
         key: `anomaly:${msg.event_id}`,
         kind: "anomaly",
         predicted,
-        text: `${labelText(msg.level)} alert: ${predicted.split(",").map(labelText).join(", ")}`,
+        text: anomalyText(msg.level, predicted),
         start: msg.timestamp,
         end: msg.timestamp,
         frame: msg.frame_number,
@@ -113,7 +126,7 @@ export function applyToFeed(feed: readonly FeedItem[], msg: FeedMessage): readon
       key,
       kind: "phone_episode",
       predicted: msg.interaction,
-      text: `P${msg.person_id} phone ${labelText(msg.interaction).toLowerCase()}`,
+      text: phoneText(msg.person_id, msg.interaction),
       start: msg.started_at,
       end: msg.ended_at,
       frame: at >= 0 ? feed[at]!.frame : msg.frame_number,

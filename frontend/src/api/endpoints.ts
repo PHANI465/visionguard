@@ -85,6 +85,9 @@ export const sessionsApi = {
         end: secs(s.end),
         label: s.label as ActivityLabel,
         confidence: s.confidence,
+        startAt: s.start,
+        endAt: s.end,
+        frame: s.frame_number ?? null,
       })),
       anomalies: raw.anomalies.map((a) => ({
         id: a.id,
@@ -92,6 +95,8 @@ export const sessionsApi = {
         severity: a.severity,
         level: a.level as Timeline["anomalies"][number]["level"],
         flags: a.flags,
+        at: a.timestamp,
+        frame: a.frame_number ?? null,
       })),
     };
   },

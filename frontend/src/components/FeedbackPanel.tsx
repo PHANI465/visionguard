@@ -49,9 +49,26 @@ function itemDuration(item: FeedItem): string | null {
  * Chat-style feed of live predictions beside the focused tile. The person in front of the
  * camera marks each line right or wrong (Y / N, digits pick the real label, U undoes), and the
  * verdicts are stored per session so the live test grades itself.
+ *
+ * Review mode (W4 P2b): pass `items` (utils/reviewFeed) for a finished session. Y / N then mark
+ * the line at the video playhead (`currentKey`), and a line's time seeks the video (`onSeek`).
  */
-export function FeedbackPanel({ sessionId, canMark }: { sessionId: string; canMark: boolean }) {
-  const feed = liveStoreFor(sessionId)((s) => s.feed);
+export function FeedbackPanel({
+  sessionId,
+  canMark,
+  items,
+  currentKey = null,
+  onSeek,
+}: {
+  sessionId: string;
+  canMark: boolean;
+  items?: readonly FeedItem[];
+  currentKey?: string | null;
+  onSeek?: (item: FeedItem) => void;
+}) {
+  const liveFeed = liveStoreFor(sessionId)((s) => s.feed);
+  const review = items !== undefined;
+  const feed = items ?? liveFeed;
   const stored = useFeedback(sessionId);
   const qc = useQueryClient();
   const toast = useUiStore((s) => s.toast);
@@ -139,10 +156,21 @@ export function FeedbackPanel({ sessionId, canMark }: { sessionId: string; canMa
   // Chat behaviour: follow new lines unless the user scrolled up to review older ones.
   useEffect(() => {
     const el = listRef.current;
-    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
-  }, [feed.length]);
+    if (!review && el && stickToBottom.current) el.scrollTop = el.scrollHeight;
+  }, [feed.length, review]);
 
-  const latest = feed.length > 0 ? feed[feed.length - 1]! : null;
+  // Review: keep the line at the playhead in view.
+  useEffect(() => {
+    if (!review || !currentKey) return;
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(currentKey)}"]`);
+    row?.scrollIntoView?.({ block: "nearest" });
+  }, [review, currentKey]);
+
+  const latest = review
+    ? (feed.find((f) => f.key === currentKey) ?? null)
+    : feed.length > 0
+      ? feed[feed.length - 1]!
+      : null;
   const choosingItem = choosing ? feed.find((f) => f.key === choosing) ?? null : null;
   const choices = useMemo(
     () => (choosingItem ? correctionChoices(choosingItem.predicted, ACTIVITY_LABELS) : []),
@@ -184,10 +212,10 @@ export function FeedbackPanel({ sessionId, canMark }: { sessionId: string; canMa
 
   const summary = stored.data;
   return (
-    <aside className="card flex max-h-[80vh] min-h-[24rem] flex-col" aria-label="Live feedback">
+    <aside className="card flex max-h-[80vh] min-h-[24rem] flex-col" aria-label={review ? "Review labels" : "Live feedback"}>
       <div className="border-b p-4">
         <div className="flex items-baseline justify-between gap-2">
-          <h2 className="text-lg font-semibold">Live feedback</h2>
+          <h2 className="text-lg font-semibold">{review ? "Review labels" : "Live feedback"}</h2>
           <p className="text-sm" role="status" aria-live="polite">
             {summary && summary.total > 0 ? (
               <>
@@ -201,8 +229,9 @@ export function FeedbackPanel({ sessionId, canMark }: { sessionId: string; canMa
         </div>
         {canMark ? (
           <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-            Keys: <kbd>Y</kbd> latest is right · <kbd>N</kbd> wrong · <kbd>1</kbd>–<kbd>0</kbd> pick the real activity ·{" "}
-            <kbd>U</kbd> undo
+            Keys: <kbd>Y</kbd> {review ? "the line at the playhead" : "latest"} is right · <kbd>N</kbd> wrong ·{" "}
+            <kbd>1</kbd>–<kbd>0</kbd> pick the real activity · <kbd>U</kbd> undo
+            {review && onSeek ? " · click a time to jump the video there" : ""}
           </p>
         ) : (
           <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">Read only: marking needs the monitor role.</p>
@@ -218,7 +247,9 @@ export function FeedbackPanel({ sessionId, canMark }: { sessionId: string; canMa
         }}
       >
         {feed.length === 0 && (
-          <li className="text-sm text-slate-600 dark:text-slate-300">Waiting for the first prediction…</li>
+          <li className="text-sm text-slate-600 dark:text-slate-300">
+            {review ? "No predictions were stored for this session." : "Waiting for the first prediction…"}
+          </li>
         )}
         {feed.map((item) => {
           const m = markOf(item.key);
@@ -227,6 +258,8 @@ export function FeedbackPanel({ sessionId, canMark }: { sessionId: string; canMa
           return (
             <li
               key={item.key}
+              data-key={item.key}
+              aria-current={review && isLatest ? "true" : undefined}
               className={`rounded border p-2 text-sm ${isLatest ? "border-sky-500" : ""} ${
                 m?.verdict === "correct"
                   ? "bg-emerald-50 dark:bg-emerald-950"
@@ -238,7 +271,18 @@ export function FeedbackPanel({ sessionId, canMark }: { sessionId: string; canMa
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
                   <p>
-                    <span className="tnum text-slate-600 dark:text-slate-300">{fmtTime(item.start)}</span>{" "}
+                    {onSeek ? (
+                      <button
+                        type="button"
+                        className="tnum text-slate-600 underline-offset-2 hover:underline dark:text-slate-300"
+                        aria-label={`Jump the video to ${fmtTime(item.start)}`}
+                        onClick={() => onSeek(item)}
+                      >
+                        {fmtTime(item.start)}
+                      </button>
+                    ) : (
+                      <span className="tnum text-slate-600 dark:text-slate-300">{fmtTime(item.start)}</span>
+                    )}{" "}
                     <strong>{item.text}</strong>
                     {item.confidence != null && (
                       <span className="tnum text-slate-600 dark:text-slate-300"> · {Math.round(item.confidence * 100)}%</span>

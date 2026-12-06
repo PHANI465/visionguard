@@ -1579,6 +1579,8 @@ export interface components {
             level: string;
             /** Flags */
             flags: string[];
+            /** Frame Number */
+            frame_number?: number | null;
         };
         /** TimelineOut */
         TimelineOut: {
@@ -1615,6 +1617,8 @@ export interface components {
             label: string;
             /** Confidence */
             confidence: number;
+            /** Frame Number */
+            frame_number?: number | null;
         };
         /** TokenOut */
         TokenOut: {

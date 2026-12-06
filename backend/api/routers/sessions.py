@@ -465,6 +465,7 @@ async def timeline(session_id: uuid.UUID, _: UserDep, db: DbDep) -> TimelineOut:
                 severity=a.severity_score,
                 level=a.severity_level,
                 flags=a.flags,
+                frame_number=a.frame_number,
             )
             for a in anomalies
         ],

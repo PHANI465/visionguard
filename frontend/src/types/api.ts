@@ -79,6 +79,10 @@ export interface TimelineSegment {
   end: number;
   label: ActivityLabel;
   confidence: number;
+  /** ISO times and start frame as the API sent them (review feedback keys, see utils/reviewFeed). */
+  startAt?: string;
+  endAt?: string;
+  frame?: number | null;
 }
 export interface TimelineAnomaly {
   id: string;
@@ -86,6 +90,8 @@ export interface TimelineAnomaly {
   severity: number;
   level: Exclude<SeverityLevel, "none">;
   flags: string[];
+  at?: string;
+  frame?: number | null;
 }
 export interface Timeline {
   session_id: string;

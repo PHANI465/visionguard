@@ -209,6 +209,7 @@ class TimelineSegment(BaseModel):
     end: datetime
     label: str
     confidence: float
+    frame_number: int | None = None  # where the segment starts; keys review feedback like the live feed
 
 
 class TimelineAnomaly(BaseModel):
@@ -217,6 +218,7 @@ class TimelineAnomaly(BaseModel):
     severity: float
     level: str
     flags: list[str]
+    frame_number: int | None = None
 
 
 class TimelineOut(BaseModel):

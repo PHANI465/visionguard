@@ -4,6 +4,7 @@ import { useParams } from "react-router-dom";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { errorMessage } from "../api/client";
 import { recordingUrl, sessionsApi, useEvents, usePeople, usePhoneEpisodes, useReport, useSession, useTimeline } from "../api/endpoints";
+import { FeedbackPanel } from "../components/FeedbackPanel";
 import { PeopleSection } from "../components/PeopleSection";
 import { SnapshotImage } from "../components/SnapshotImage";
 import { Badge, Empty, ErrorState, HiddenVisual, Loading, Stat } from "../components/ui";
@@ -11,7 +12,8 @@ import { useAuthStore } from "../store/auth";
 import { useUiStore } from "../store/ui";
 import type { TimelineSegment } from "../types/api";
 import { downloadText, fmtDuration, fmtTime, LABEL_COLORS, labelText, toCsv } from "../utils/format";
-import { playable, videoTime } from "../utils/recording";
+import { playable, videoTime, wallTimeMs } from "../utils/recording";
+import { itemAt, reviewFeed } from "../utils/reviewFeed";
 import { clampBrush, layoutSegments } from "../utils/timeline";
 
 export function ActivityTimeline({
@@ -120,6 +122,7 @@ export default function SessionDetail() {
   const [sort, setSort] = useState("timestamp");
   const [selectedEvent, setSelectedEvent] = useState<string | null>(null);
   const [notes, setNotes] = useState<string | null>(null);
+  const [playheadMs, setPlayheadMs] = useState<number | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canEdit = useAuthStore((s) => s.hasRole("monitor"));
   const canDelete = useAuthStore((s) => s.hasRole("admin"));
@@ -140,6 +143,12 @@ export default function SessionDetail() {
     onError: (e) => toast(errorMessage(e), "error"),
   });
 
+  // Finished sessions are labelled at your own pace from what was stored (W4 P2b).
+  const reviewItems = useMemo(
+    () => (timeline.data && !isActive ? reviewFeed(timeline.data, phoneEpisodes.data?.items) : null),
+    [timeline.data, phoneEpisodes.data, isActive],
+  );
+
   const durationS = useMemo(() => {
     if (!session.data) return 0;
     const tl = timeline.data;
@@ -156,14 +165,23 @@ export default function SessionDetail() {
 
   const recording = s.recording ?? null;
   const token = useAuthStore.getState().accessToken;
-  // t is seconds since the session started; a recording starts at its first frame and may have cuts.
+  const sessionStartMs = Date.parse(s.started_at);
+  // A recording starts at its first frame and may have cuts; an uploaded file starts with the session.
+  const seekToMs = (atMs: number) => {
+    if (!videoRef.current) return;
+    videoRef.current.currentTime = recording ? videoTime(recording, atMs) : Math.max(0, (atMs - sessionStartMs) / 1000);
+  };
+  const onVideoTime = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    const t = e.currentTarget.currentTime;
+    setPlayheadMs(recording ? wallTimeMs(recording, t) : sessionStartMs + t * 1000);
+  };
+  // t is seconds since the session started.
   const seekTo = (eventId: string, t: number) => {
     setSelectedEvent(eventId);
-    if (!videoRef.current) return;
-    videoRef.current.currentTime = recording
-      ? videoTime(recording, Date.parse(s.started_at) + t * 1000)
-      : t;
+    seekToMs(sessionStartMs + t * 1000);
   };
+  const hasVideo = (recording !== null && playable(recording)) || (!recording && s.source_type === "file");
+  const currentKey = reviewItems && playheadMs !== null ? (itemAt(reviewItems, playheadMs)?.key ?? null) : null;
   const exportCsv = () => {
     const rows = (events.data?.items ?? []).map((e) => ({
       id: e.id, timestamp: e.timestamp, level: e.level, severity: e.severity,
@@ -192,11 +210,13 @@ export default function SessionDetail() {
         <Stat label="Max severity" value={`${Math.round((s.max_severity || (summary?.max_severity ?? 0)) * 100)} / 100`} />
       </div>
 
+      <div className={reviewItems ? "grid gap-4 lg:grid-cols-3" : ""}>
+      <div className="lg:col-span-2 space-y-2">
       {recording && (
         <div>
           <h2 className="font-semibold">Recording</h2>
           {playable(recording) ? (
-            <video ref={videoRef} controls preload="metadata" className="mt-2 w-full max-w-3xl rounded border" src={recordingUrl(s.id, token)}>
+            <video ref={videoRef} controls preload="metadata" className="mt-2 w-full rounded border" src={recordingUrl(s.id, token)} onTimeUpdate={onVideoTime}>
               <track kind="captions" label="No captions available" />
             </video>
           ) : (
@@ -220,11 +240,22 @@ export default function SessionDetail() {
       {!recording && s.source_type === "file" && (
         <div>
           <h2 className="font-semibold">Recording</h2>
-          <video ref={videoRef} controls className="mt-2 w-full max-w-3xl rounded border" src={`/api/v1/uploads/${s.source_id}/video?token=${encodeURIComponent(useAuthStore.getState().accessToken ?? "")}`}>
+          <video ref={videoRef} controls className="mt-2 w-full rounded border" src={`/api/v1/uploads/${s.source_id}/video?token=${encodeURIComponent(token ?? "")}`} onTimeUpdate={onVideoTime}>
             <track kind="captions" label="No captions available" />
           </video>
         </div>
       )}
+      </div>
+      {reviewItems && (
+        <FeedbackPanel
+          sessionId={s.id}
+          canMark={canEdit}
+          items={reviewItems}
+          currentKey={currentKey}
+          onSeek={hasVideo ? (item) => seekToMs(Date.parse(item.start)) : undefined}
+        />
+      )}
+      </div>
 
       {timeline.isLoading && <Loading label="Loading timeline" />}
       {timeline.isError && <ErrorState message={errorMessage(timeline.error)} onRetry={() => void timeline.refetch()} />}

@@ -68,6 +68,10 @@ def test_file_session_runs_to_completion_with_report(
     timeline = h.client.get(f"/api/v1/sessions/{sid}/timeline", headers=admin).json()
     assert timeline["segments"]
     assert all(seg["start"] < seg["end"] for seg in timeline["segments"])
+    frames = [seg["frame_number"] for seg in timeline["segments"]]
+    assert all(isinstance(f, int) for f in frames)
+    assert frames == sorted(frames)  # each segment is keyed by the frame it starts on
+    assert all(isinstance(a["frame_number"], int) for a in timeline["anomalies"])
     assert len(timeline["anomalies"]) == summary["anomaly_count"]
 
     report = h.client.get(f"/api/v1/sessions/{sid}/report", headers=admin).json()

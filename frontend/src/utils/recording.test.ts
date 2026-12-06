@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { playable, videoTime } from "./recording";
+import { playable, videoTime, wallTimeMs } from "./recording";
 
 const start = "2026-12-06T10:00:00Z";
 const t0 = Date.parse(start);
@@ -23,5 +23,14 @@ describe("playable", () => {
   it("accepts H.264 only", () => {
     expect(playable({ codec: "avc1" })).toBe(true);
     expect(playable({ codec: "mp4v" })).toBe(false);
+  });
+});
+
+describe("wallTimeMs", () => {
+  it("inverts videoTime, adding the cut gaps", () => {
+    const rec = { started_at: start, gaps: [{ at_s: 1.2, skipped_s: 59.8 }] };
+    expect(wallTimeMs(rec, 1)).toBe(t0 + 1000);
+    expect(wallTimeMs(rec, 2.2)).toBeCloseTo(t0 + 62_000);
+    expect(videoTime(rec, wallTimeMs(rec, 3))).toBeCloseTo(3);
   });
 });
