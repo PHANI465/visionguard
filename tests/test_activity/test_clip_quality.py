@@ -83,8 +83,10 @@ def test_phone_response_to_observed_hand_contact() -> None:
 def test_presence_transitions_on_video() -> None:
     people = scored("second_person.mp4")
     assert any(24 <= ts <= 26 and label == Label.MULTIPLE_PEOPLE for ts, label in people.predictions)
+    # W4: exam_strict's second_person needs 3 s of evidence (paper false positives), so the alert
+    # window is the visitor's entry at 24 s + 3 s persistence + the previous 2 s allowance.
     assert any(
-        24 <= ts <= 26 and e.level in (SeverityLevel.MEDIUM, SeverityLevel.HIGH) for ts, e in people.events
+        24 <= ts <= 29 and e.level in (SeverityLevel.MEDIUM, SeverityLevel.HIGH) for ts, e in people.events
     )
     absent = scored("absent.mp4")
     assert any(16 <= ts <= 23 and "absent" in e.flags for ts, e in absent.events)

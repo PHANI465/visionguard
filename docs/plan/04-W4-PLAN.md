@@ -40,6 +40,14 @@ Each phase: tests first where practical; ruff, mypy, pytest (+ `-m models` when 
 5. **Paper ≠ person:** a second person needs body evidence (pose or person box of a plausible size and aspect) persisting ≥ X s. A face without a body or with low landmark quality doesn't count. Re-test with a handwritten page.
 6. **Severity table** applied to the profiles. Profile validation tests cover the new signals.
 
+**P1 status (2026-12-06): built** (commits 00f9342, ba90b32, 864b34c, 3ed4275, a10edef).
+* The live sessions ran on a stale 3 Dec `exam_strict`. Built-in profile rows are seeded once and never updated, and these had never been edited. All five dev-DB built-ins were reset to the shipped files. Use `POST /config/profiles/{name}/reset` after future profile changes.
+* Calling: needs a visible ear, a box beside the face (not over it), and a box no larger than 0.8 face areas, or a held phone plus 3 s of MAR speech. phone.mp4 still scores calling 6.69/7.00 s.
+* Smoothing: 2.5 s minimum dwell (`DwellSmoother` in `build_classifier`). heuristic-v3: a hand at the ear needs a phone seen; writing beats region-only phone evidence.
+* Glancing is a rule flag (`down_glances >= 3`), not an activity label. Presence (`present`/`away`/`absent`) and `standing` posture come from the tracker. Deviation is muted while away or standing.
+* People: bodies (two shoulders) plus confident, tall boxes outside the first body. Real-clip second-person recall is 96% offline (bar 90%).
+* **Needs the human:** re-test with a handwritten page held up, standing up / walking away for > 10 s and > 30 s, three 2 s looks down with still hands, and the phone held up to the camera vs at the ear. P2 recording would make these replayable.
+
 ### P2: session recording + review screen
 * Opt-in per session: record the processed frames (or the browser stream) to `data/recordings/<session>.mp4`; purged by retention with the session.
 * Review page: video + predicted timeline + feedback rows; label at your own pace (same `label_feedback` API, keys by time).
