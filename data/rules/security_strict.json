@@ -4,22 +4,22 @@
   "rules": [
     {
       "id": "second_person",
-      "description": "second person",
+      "description": "second person present for 1 s (high)",
       "signal": "person_count",
       "op": ">=",
       "value": 2,
-      "min_duration_s": 0.4,
+      "min_duration_s": 1,
       "severity": 0.95,
       "cooldown_s": 10,
       "enabled": true
     },
     {
       "id": "multiple_faces",
-      "description": "multiple faces",
+      "description": "two faces, each with a person, for 1 s (high)",
       "signal": "face_count",
       "op": ">=",
       "value": 2,
-      "min_duration_s": 0.4,
+      "min_duration_s": 1,
       "severity": 0.95,
       "cooldown_s": 10,
       "enabled": true
@@ -36,13 +36,46 @@
       "enabled": true
     },
     {
+      "id": "out_of_frame",
+      "description": "out of frame for 30 s (high)",
+      "signal": "presence",
+      "op": "==",
+      "value": "absent",
+      "min_duration_s": 30,
+      "severity": 0.9,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "out_of_seat",
+      "description": "out of seat for 10 s (medium)",
+      "signal": "presence",
+      "op": "==",
+      "value": "away",
+      "min_duration_s": 10,
+      "severity": 0.7,
+      "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "suspicious_glancing",
+      "description": "3 or more 2 s looks down in 60 s with still hands (medium)",
+      "signal": "down_glances",
+      "op": ">=",
+      "value": 3,
+      "min_duration_s": 0,
+      "severity": 0.7,
+      "cooldown_s": 30,
+      "enabled": true
+    },
+    {
       "id": "absent",
-      "description": "absent",
+      "description": "brief absence (low)",
       "signal": "activity",
       "op": "==",
       "value": "absent",
       "min_duration_s": 5,
-      "severity": 0.75,
+      "severity": 0.45,
       "cooldown_s": 10,
       "enabled": true
     },

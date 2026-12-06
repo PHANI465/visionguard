@@ -181,31 +181,61 @@ def test_sustained_baseline_shift_cannot_raise_medium_without_a_rule() -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "label", "signal", "duration", "flag", "level"),
+    "posture_change", [{"presence": "away"}, {"posture": "standing"}, {"presence": "present"}]
+)
+def test_standing_and_leaving_the_seat_are_not_unusual_behaviour(posture_change: dict[str, str]) -> None:
+    scorer = HybridAnomalyScorer(RuleProfile(name="test", rules=[], baseline_window_s=30))
+    for i in range(155):
+        scorer.update(make_fused(i, i / 5), None)
+    moved = make_fused(155, 31, slots={"pose_15_x": 5.0}, **posture_change)
+    deviation = scorer.update(moved, None).deviation_score
+    assert deviation == (0.0 if posture_change != {"presence": "present"} else pytest.approx(1.0, abs=0.01))
+
+
+@pytest.mark.parametrize(
+    ("name", "label", "signal", "value", "duration", "flag", "level"),
     [
-        ("exam_strict", "phone_use", "phone_visible", 4, "phone_detected", SeverityLevel.HIGH),
-        ("workspace_balanced", "phone_use", "phone_visible", 62, "phone_use", SeverityLevel.LOW),
-        ("self_track", "phone_use", "phone_visible", 62, "phone_use", SeverityLevel.NONE),
+        # W4 severity table: a visible phone is medium, a call / second person / 30 s out of frame high.
+        ("exam_strict", "phone_use", "phone_visible", True, 4, "phone_detected", SeverityLevel.MEDIUM),
+        ("exam_strict", "phone_use", "phone_interaction", "calling", 3, "phone_call", SeverityLevel.HIGH),
+        ("exam_strict", "multiple_people", "person_count", 2, 5, "second_person", SeverityLevel.HIGH),
+        ("exam_strict", "focused_work", "down_glances", 3, 2, "suspicious_glancing", SeverityLevel.MEDIUM),
+        ("exam_strict", "focused_work", "presence", "away", 12, "out_of_seat", SeverityLevel.MEDIUM),
+        ("exam_strict", "focused_work", "presence", "absent", 32, "out_of_frame", SeverityLevel.HIGH),
+        ("exam_strict", "absent", "eyes_closed", True, 7, "absent", SeverityLevel.LOW),
+        ("exam_strict", "talking", "eyes_closed", True, 7, "talking", SeverityLevel.MEDIUM),
+        ("workspace_balanced", "phone_use", "phone_visible", True, 62, "phone_use", SeverityLevel.LOW),
+        ("self_track", "phone_use", "phone_visible", True, 62, "phone_use", SeverityLevel.NONE),
         (
             "security_strict",
             "focused_work",
             "unauthorized_device_visible",
+            True,
             1,
             "unauthorized_device",
             SeverityLevel.HIGH,
         ),
-        ("security_strict", "multiple_people", "person_count", 1, "second_person", SeverityLevel.HIGH),
-        ("security_strict", "absent", "eyes_closed", 7, "absent", SeverityLevel.MEDIUM),
-        ("exam_strict", "focused_work", "subject_mismatch", 3, "subject_changed", SeverityLevel.HIGH),
-        ("security_strict", "focused_work", "subject_mismatch", 3, "subject_changed", SeverityLevel.HIGH),
-        ("call_center", "idle", "pose_present", 123, "idle", SeverityLevel.LOW),
-        ("call_center", "absent", "eyes_closed", 123, "absent", SeverityLevel.MEDIUM),
-        ("call_center", "multiple_people", "pose_present", 5, "multiple_people", SeverityLevel.MEDIUM),
-        ("call_center", "focused_work", "eyes_closed", 22, "eyes_closed", SeverityLevel.MEDIUM),
+        ("security_strict", "multiple_people", "person_count", 2, 3, "second_person", SeverityLevel.HIGH),
+        ("security_strict", "absent", "eyes_closed", True, 7, "absent", SeverityLevel.LOW),
+        ("security_strict", "focused_work", "presence", "absent", 32, "out_of_frame", SeverityLevel.HIGH),
+        ("exam_strict", "focused_work", "subject_mismatch", True, 3, "subject_changed", SeverityLevel.HIGH),
+        (
+            "security_strict",
+            "focused_work",
+            "subject_mismatch",
+            True,
+            3,
+            "subject_changed",
+            SeverityLevel.HIGH,
+        ),
+        ("call_center", "idle", "pose_present", True, 123, "idle", SeverityLevel.LOW),
+        ("call_center", "absent", "eyes_closed", True, 123, "absent", SeverityLevel.MEDIUM),
+        ("call_center", "multiple_people", "pose_present", True, 5, "multiple_people", SeverityLevel.MEDIUM),
+        ("call_center", "focused_work", "eyes_closed", True, 22, "eyes_closed", SeverityLevel.MEDIUM),
     ],
 )
 def test_profile_streams(
-    name: str, label: str, signal: str, duration: int, flag: str, level: SeverityLevel
+    name: str, label: str, signal: str, value: object, duration: int, flag: str, level: SeverityLevel
 ) -> None:
     from backend.core.types import ActivityPrediction
 
@@ -213,7 +243,7 @@ def test_profile_streams(
     scorer = HybridAnomalyScorer(profile)
     prediction = ActivityPrediction(ActivityLabel(label), 1, {}, 0, 0, "test")
     seen = []
-    override: dict[str, Any] = {signal: 2 if signal == "person_count" else True}
+    override: dict[str, Any] = {signal: value}
     for i in range(duration * 5 + 1):
         result = scorer.update(make_fused(i, i / 5, **override), prediction)
         if result.is_event:
