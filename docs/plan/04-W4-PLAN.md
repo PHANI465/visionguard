@@ -1,0 +1,77 @@
+# W4 plan: fixes from the first live tests, then M3 (lead builds everything)
+
+Written 2026-12-06 after two live browser-camera sessions (`d919b657` 519 s, `2cead134` 108 s, both exam_strict, user wore spectacles in both).
+From W4 on, the lead (Claude) builds everything directly on `main`; Codex/Cursor worktrees were removed after all W1–W3 branches merged.
+The project is personal for now. Non-commercial datasets are fine; revisit licences before any commercial use. Kaggle is OK for training.
+
+## What the live tests showed
+| Observation | Cause found in the data/code |
+|---|---|
+| Phone held up to the camera reads as "calling" | `tracking/phone.py` `interaction()` returns CALLING when the phone box is level with the face and off to one side. Holding it up to show matches. |
+| Writing reads as phone use; labels flicker | 140 activity segments in 519 s, mostly 1–2 s, cycling focused_work / phone_use / looking_away. Looking down feeds `phone_sustained`/`away`. No minimum-duration smoothing. |
+| A handwritten page reads as a second person | 19 `second_person` alerts 402–460 s, plus `multiple_faces` at 417 s. Only one person was in the room. The page triggered the person and face detectors. |
+| Walking or standing reads as "unusual behaviour" | That is the baseline deviation score (11 events), learned from the first minute of sitting. |
+| Background noise and voices aren't detected | No audio pipeline exists yet. "talking" is MAR (mouth movement) only. |
+| The middle finger isn't recognised | Pose has only wrist/thumb/index/pinky points per hand; there are no finger joints. |
+| The user couldn't mark most lines live | Only 21 marks in 519 s (20 "correct"). Live marking alone can't produce ground truth. |
+
+## Decisions (user, 2026-12-06)
+1. At most 2 people matter; the paper false positive must go.
+2. Spectacles: compare detection with vs without glasses (the human records the same routine twice).
+3. Standing is **labelled, not flagged**. Out of seat > 10 s = medium; out of frame > 30 s = high.
+4. Suspicious glancing: ≥ 3 looks down within 60 s, each **≥ 2 s**, hands still (not writing). Medium. It is never phone use unless a phone is seen.
+5. Gestures: the common hand gestures (start from HaGRIDv2's classes), **both hands**. Rude ones (middle finger) are medium.
+6. Sound: **exams and serious profiles require a quiet room.** Sustained background noise is flagged in exam_strict/security_strict. Alerts also cover speech, a second voice, whispering and phone ringing.
+7. Severity table (apply to the profiles):
+   * **High:** phone call (phone at the ear, or holding the phone *and* talking); a second person present; out of frame > 30 s.
+   * **Medium:** phone visible in hand; suspicious glancing; talking with no phone; a second voice; a rude gesture; out of seat > 10 s; background noise (exam/serious profiles).
+   * **Low:** a single look away; unusual behaviour (deviation); a brief absence.
+8. Session recording + an offline review/labelling screen: yes.
+9. Delete old unused files: done 2026-12-06 (four worktrees and merged branches, about 28 GB; stale clip caches). The A3 run zip was kept at `models/finetunes/a3-v1-visionguard-phone-run.zip`.
+
+## Build order
+Each phase: tests first where practical; ruff, mypy, pytest (+ `-m models` when perception changes), and the frontend checks green; commit on `main`.
+
+### P1: fix what the live tests exposed (no new data)
+1. **Calling rule:** CALLING only if (a) the phone box or a hand is within ear range of a visible ear, or (b) the phone is held and talking (MAR now, audio speech once P4 lands) for ≥ N s. Otherwise HOLDING/TEXTING.
+2. **Label smoothing:** hysteresis/minimum dwell before switching label (named thresholds), so 1–2 s flicker disappears. Phone_use requires a phone seen in the window, never only "looking down".
+3. **Suspicious glancing:** a new signal (count of ≥ 2 s down-glances in a 60 s window with low wrist motion) and an exam_strict/security_strict rule at medium. Decide between an activity label and a rule flag. A flag avoids a GRU class change; an activity label needs a feature-schema/contract change.
+4. **Standing/out-of-seat:** a posture label in the feed/overlay; rules for out of seat > 10 s (medium) and out of frame > 30 s (high). Stop deviation-only events from firing on posture changes (or cap them at low).
+5. **Paper ≠ person:** a second person needs body evidence (pose or person box of a plausible size and aspect) persisting ≥ X s. A face without a body or with low landmark quality doesn't count. Re-test with a handwritten page.
+6. **Severity table** applied to the profiles. Profile validation tests cover the new signals.
+
+### P2: session recording + review screen
+* Opt-in per session: record the processed frames (or the browser stream) to `data/recordings/<session>.mp4`; purged by retention with the session.
+* Review page: video + predicted timeline + feedback rows; label at your own pace (same `label_feedback` API, keys by time).
+* Recorded sessions + labels export into the training/eval clip format (`data/sample_videos`-style CSV), so user sessions become regression clips and GRU training data.
+
+### P3: hands and gestures
+* MediaPipe Hand Landmarker (21 points, up to 2 hands) on CPU; benchmark the p95 cost and run it at a reduced rate if needed.
+* Gesture classifier on hand landmarks (small MLP/GRU), trained on **HaGRIDv2** (33 gesture classes + no_gesture, including `middle_finger`). Train on Kaggle, export to ONNX/OpenVINO.
+* Signals: `gesture_left`, `gesture_right`, `rude_gesture`; rule at medium. The overlay draws both hands.
+* Bonus: finger landmarks improve the writing vs texting vs holding decision.
+
+### P4: audio (M3 audio branch)
+* Browser ingest carries mic audio (consent text updated); server webcam/file sources read audio where available.
+* VAD + **YAMNet** (AudioSet 521 classes: Speech, Whispering, Telephone bell ringing, Ringtone, appliances...). CPU, ~1 Hz.
+* Signals: `speech`, `whisper`, `second_voice` (speaker-change heuristic), `phone_ring`, `background_noise_db`/`noise_class`. Rules per the severity table; exam_strict/security_strict flag sustained background noise.
+* "Talking" fuses mouth movement + speech audio; "phone call" can use held phone + speech.
+
+### P5: data and training
+* Phone detector: fine-tune on Kaggle with frames from recorded user sessions (P2) + Roboflow hand-phone sets (CC BY 4.0; check each licence). The A3 lesson was that generic phone images don't transfer, so domain-matched webcam frames come first.
+* Behaviour eval: OEP (already in `data/external/oep`, research only) + Mendeley "Cheating Scenario Dataset in Online Exam" (13 classes, including looked-down).
+* GRU retrain on the user's labelled recordings.
+
+### P6: spectacles study
+The human records the same 2-minute routine with and without glasses. Compare face presence, EAR/blink, gaze region and head pose between the two, and write the result to `docs/plan/reports/spectacles.md`.
+
+### Then
+D3 leftovers (retention scheduler + dry-run, docs, Node 22), the VLM second opinion via the Claude API, and fatigue UI (PERCLOS/EAR/MAR).
+
+## Dataset leads (verify licence and content before use)
+* HaGRIDv2 (hand gestures, 1M images, includes middle_finger): https://arxiv.org/abs/2412.01508, github.com/hukenovs/hagrid
+* YAMNet class map (AudioSet): https://www.tensorflow.org/hub/tutorials/yamnet
+* Roboflow hand-phone sets, e.g. https://universe.roboflow.com/carols-work/hand-phone-detection (CC BY 4.0)
+* Cheating Scenario Dataset in Online Exam: https://data.mendeley.com/datasets/mjrfmvsh7d
+* Students suspicious behaviors (tabular): https://data.mendeley.com/datasets/39xs8th543
+* OEP: kaggle.com/datasets/raajanwankhade/oep-dataset (have it locally)
