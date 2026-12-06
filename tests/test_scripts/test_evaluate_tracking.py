@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 from pathlib import Path
 from uuid import uuid4
 
@@ -96,15 +97,22 @@ def test_clip_replay_refuses_incompatible_cache(tmp_path: Path, monkeypatch: pyt
     video = tmp_path / "test.mp4"
     video.write_bytes(b"private video fixture")
     cache = tmp_path / "cache"
+    out = tmp_path / "tracking.md"
     settings = Settings(target_fps=1, models_dir=tmp_path)
 
     def fake_infer(video, settings, embedder, fingerprint):
         return fixture_replay().model_copy(update={"fingerprint": fingerprint})
 
     monkeypatch.setattr(evaluate, "infer", fake_infer)
-    assert "Episodes matched 1/1" in evaluate.clip_report(
-        tmp_path, cache, settings, HistogramEmbedder(), "hsv"
+    monkeypatch.setattr(evaluate, "get_settings", lambda: settings)
+    monkeypatch.setattr(
+        sys, "argv", ["evaluate_tracking", "--clips", str(tmp_path), "--cache", str(cache), "--out", str(out)]
     )
+    evaluate.main()
+    report = out.read_text(encoding="utf-8")
+    assert "Episodes matched 1/1" in report
+    assert "0.00s · #1 · appeared, present" in report
+    assert "Â·" not in report
     replay_json = json.loads((cache / "test-hsv.json").read_text(encoding="utf-8"))
     assert set(replay_json) == {"fingerprint", "frames", "people", "episodes"}
     assert set(replay_json["frames"][0]["people"][0]) == {"person_id", "seat", "primary", "phone"}
