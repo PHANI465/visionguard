@@ -177,7 +177,8 @@ def test_primary_pose_and_phone_evidence_follow_identity(monkeypatch: pytest.Mon
         box_only = next(person for person in overlay.persons if person.track_id == 2)
         assert box_only.person_id == 2
         assert box_only.keypoints == []
-        assert box_only.phone == "calling"
+        # A phone high in a box-only track is not a call: there is no ear to put it against.
+        assert box_only.phone == "holding"
         (ended,) = (event for event in detector.finish_tracking() if isinstance(event, PhoneEpisodeEvent))
         assert (ended.event, ended.person_id) == ("ended", 1)
         assert ended.ended_at == ended.timestamp

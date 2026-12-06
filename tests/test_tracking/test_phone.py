@@ -5,7 +5,13 @@ from backend.core.testing import make_frame
 from backend.core.types import BBox, ObjectClass, ObjectDetection, PersonPose, PresenceState, TrackedPerson
 from backend.core.types import PhoneInteraction as Kind
 from backend.core.types import PoseLandmark as L
-from backend.tracking.phone import PhoneEpisodes, PhoneThresholds, handheld_owners, interaction
+from backend.tracking.phone import (
+    PhoneEpisodes,
+    PhoneThresholds,
+    Speakerphone,
+    handheld_owners,
+    interaction,
+)
 
 
 def test_episode_bridges_short_gap_and_dominant_time() -> None:
@@ -73,8 +79,45 @@ def test_phone_type_geometry_and_box_only() -> None:
     assert interaction(person, None, pose, face, 0, -20) == Kind.TEXTING
     points[L.LEFT_WRIST] = (0.30, 0.20, 0, 1)
     assert interaction(person, None, pose, face, None, None) == Kind.CALLING
-    assert interaction(person, ear, None, face, None, None) == Kind.CALLING
+    # Without a pose there is no ear evidence: a phone high in the box is not a call.
+    assert interaction(person, ear, None, face, None, None) == Kind.HOLDING
     assert interaction(person, low, None, face, 0, -20) == Kind.HOLDING
+
+
+def test_phone_shown_to_the_camera_is_not_a_call() -> None:
+    body = BBox(0.1, 0.05, 0.65, 0.95)
+    face = BBox(0.3, 0.12, 0.45, 0.30)
+    points = np.zeros((33, 4), dtype=np.float32)
+    points[L.LEFT_EAR] = (0.30, 0.20, 0, 1)
+    points[L.RIGHT_EAR] = (0.45, 0.20, 0, 1)
+    pose = PersonPose(points, body, 1)
+    person = TrackedPerson(1, body, PresenceState.PRESENT, pose_index=0)
+    in_front = BBox(0.33, 0.14, 0.42, 0.28)  # covers the face centre
+    large_beside = BBox(0.15, 0.10, 0.31, 0.32)  # beside the face but bigger than a phone at the ear
+    central = BBox(0.34, 0.22, 0.40, 0.29)  # near an ear but centred on the face, not beside it
+    for box in (in_front, large_beside, central):
+        assert interaction(person, box, pose, face, 0, 0) == Kind.HOLDING
+    # The same geometry with no ear landmark visible is not a call either.
+    points[[L.LEFT_EAR, L.RIGHT_EAR], 3] = 0
+    assert interaction(person, BBox(0.27, 0.17, 0.32, 0.24), pose, face, 0, 0) == Kind.HOLDING
+
+
+def test_speakerphone_needs_held_phone_and_sustained_talking() -> None:
+    speaker = Speakerphone(PhoneThresholds(talk_window_s=1.0, talk_hold_s=2.0))
+    talking = [0.2, 0.6] * 20
+    times = [i / 5 for i in range(len(talking))]
+    # Talking without a phone is never a call.
+    assert not any(speaker.update(ts, 1, mar, False) for ts, mar in zip(times, talking, strict=True))
+    results = [speaker.update(ts + 10, 1, mar, True) for ts, mar in zip(times, talking, strict=True)]
+    first = results.index(True)
+    assert times[first] >= 2.0
+    assert all(results[first:])
+    # A still mouth ends it; a different primary person starts from scratch.
+    assert not any(speaker.update(20 + i / 5, 1, 0.2, True) for i in range(10))
+    speaker.update(30, 1, 0.6, True)
+    assert not speaker.update(30.2, 2, 0.2, True)
+    assert not speaker.update(30.4, 2, 0.6, True)
+    assert not speaker.update(31, 2, None, True)
 
 
 def test_phone_in_overlapping_people_goes_to_single_hand_owner() -> None:

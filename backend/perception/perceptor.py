@@ -35,7 +35,13 @@ from backend.pose.features import compute_pose_features
 from backend.tracking.appearance import AppearanceEmbedder, AppearanceWorker, HistogramEmbedder
 from backend.tracking.association import fraction_inside, observations
 from backend.tracking.people import PeopleTracker
-from backend.tracking.phone import PhoneEpisodes, PhoneThresholds, handheld_owners, interaction
+from backend.tracking.phone import (
+    PhoneEpisodes,
+    PhoneThresholds,
+    Speakerphone,
+    handheld_owners,
+    interaction,
+)
 
 TrackingEvent = PersonEvent | PhoneEpisodeEvent
 TRACKER = Path(__file__).resolve().parents[1] / "tracking" / "bytetrack.yaml"
@@ -125,6 +131,7 @@ class DefaultPerceptor:
             else None
         )
         self._episodes = PhoneEpisodes()
+        self._speakerphone = Speakerphone()
         self._events: list[TrackingEvent] = []
         self._last_frame: Frame | None = None
         self._gaze_person: int | None = None
@@ -447,8 +454,13 @@ class DefaultPerceptor:
                 pitch,
             )
             evidence[person.person_id] = person.phone
-            if person.is_primary:
-                result.signals.phone_interaction = person.phone.value
+        primary = next((person for person in result.people if person.is_primary), None)
+        if primary is not None and self._speakerphone.update(
+            frame.timestamp, primary.person_id, result.signals.mar, primary.phone is not None
+        ):
+            primary.phone = evidence[primary.person_id] = PhoneInteraction.CALLING
+        if primary is not None and primary.phone is not None:
+            result.signals.phone_interaction = primary.phone.value
         self._events = list(self._episodes.update(frame, evidence))
 
     def close(self) -> None:
