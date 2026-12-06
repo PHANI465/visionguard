@@ -9,10 +9,13 @@ from backend.activity.heuristic import HeuristicActivityClassifier
 from backend.activity.hybrid import HybridActivityClassifier, build_classifier
 from backend.activity.model import ActivityGRU, TemporalModelClassifier
 from backend.activity.recordings import grouped_split, recordings, synthetic_recordings, window_targets
+from backend.activity.smoothing import DwellSmoother
 from backend.config import Settings
 from backend.core.features import FEATURE_DIM, FEATURE_SCHEMA_VERSION
+from backend.core.protocols import ActivityClassifier
 from backend.core.testing import fused_stream, make_fused
 from backend.core.types import ActivityLabel as Label
+from backend.core.types import FusedFeatures
 from scripts.evaluate_activity_model import evaluate
 from scripts.train_activity_model import train
 
@@ -23,7 +26,7 @@ from scripts.train_activity_model import train
         (Label.ABSENT, {"pose_present": False, "face_present": False, "face_count": 2}),
         (Label.MULTIPLE_PEOPLE, {"face_count": 2, "phone_visible": True, "phone_near_face": True}),
         (Label.PHONE_USE, {"phone_visible": True, "phone_near_hand": True, "gaze_off_screen": True}),
-        (Label.PHONE_USE, {"hand_near_ear": True}),
+        (Label.FOCUSED_WORK, {"hand_near_ear": True}),
         (Label.LOOKING_AWAY, {"gaze_off_screen": True}),
         (Label.REACHING, {"reaching": True}),
         (Label.READING, {"book_visible": True}),
@@ -72,6 +75,12 @@ def test_hybrid_hysteresis_and_overrides(tmp_path: Path) -> None:
     )
 
 
+def _raw(settings: Settings) -> ActivityClassifier:
+    deployed = build_classifier(settings)
+    assert isinstance(deployed, DwellSmoother)
+    return deployed.inner
+
+
 def test_gru_schema_shape_and_hybrid(tmp_path: Path) -> None:
     net = ActivityGRU()
     assert net(torch.zeros(2, 7, FEATURE_DIM)).shape == (2, len(Label))
@@ -99,7 +108,7 @@ def test_gru_schema_shape_and_hybrid(tmp_path: Path) -> None:
     )
     model = TemporalModelClassifier(path)
     assert model.predict([make_fused()]).label == Label.REACHING
-    assert isinstance(build_classifier(Settings(activity_model_path=path)), HeuristicActivityClassifier)
+    assert isinstance(_raw(Settings(activity_model_path=path)), HeuristicActivityClassifier)
     checkpoint = torch.load(path, weights_only=True)
     checkpoint["metrics"]["loco"] = dict(
         clips=8,
@@ -112,15 +121,15 @@ def test_gru_schema_shape_and_hybrid(tmp_path: Path) -> None:
         hybrid=0.8,
     )
     torch.save(checkpoint, path)
-    assert isinstance(build_classifier(Settings(activity_model_path=path)), HeuristicActivityClassifier)
+    assert isinstance(_raw(Settings(activity_model_path=path)), HeuristicActivityClassifier)
     checkpoint["metrics"]["loco"]["hybrid"] = 0.81
     torch.save(checkpoint, path)
-    hybrid = build_classifier(Settings(activity_model_path=path))
+    hybrid = _raw(Settings(activity_model_path=path))
     assert hybrid.predict([make_fused()]).model == "gru-v1"
     assert hybrid.predict([make_fused(pose_present=False, face_present=False)]).label == Label.ABSENT
     assert (
         HybridActivityClassifier(HeuristicActivityClassifier(), model, 1).predict([make_fused()]).model
-        == "heuristic-v2"
+        == HeuristicActivityClassifier.name
     )
 
 
@@ -170,6 +179,31 @@ def test_window_majority_and_gaps() -> None:
 def test_activity_evidence(signals: dict[str, Any], slots: dict[str, float], label: Label) -> None:
     classifier = HeuristicActivityClassifier()
     assert classifier.predict(list(fused_stream(30, slots=slots, **signals))).label == label
+
+
+def test_phone_use_needs_a_phone_seen() -> None:
+    # A hand at the ear counts once a phone appears anywhere in the evidence window.
+    window = [make_fused(i, i / 5, hand_near_ear=True, phone_visible=i == 9) for i in range(10)]
+    assert HeuristicActivityClassifier().predict(window).label == Label.PHONE_USE
+    assert HeuristicActivityClassifier().predict(window[:9]).label == Label.FOCUSED_WORK
+
+
+def test_writing_beats_region_only_phone_evidence() -> None:
+    def frames(phone_near_hand: bool) -> list[FusedFeatures]:
+        return [
+            make_fused(
+                i,
+                i / 5,
+                head_pitch_deg=-25,
+                phone_visible=True,
+                phone_near_hand=phone_near_hand,
+                slots={"pose_16_y": 0.5, "pose_16_x": i * 0.024},
+            )
+            for i in range(10)
+        ]
+
+    assert HeuristicActivityClassifier().predict(frames(False)).label == Label.WRITING
+    assert HeuristicActivityClassifier().predict(frames(True)).label == Label.PHONE_USE
 
 
 @pytest.mark.parametrize(("seen", "label"), [(7, Label.PHONE_USE), (4, Label.FOCUSED_WORK)])

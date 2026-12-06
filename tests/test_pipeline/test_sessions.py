@@ -182,8 +182,10 @@ def test_golden_three_minute_file() -> None:
     for i in range(900):
         expected.append(("overlay", i))
         if i % 5 == 4:
+            # Raw phone_use runs 454-484. The 2.5 s dwell shows each switch on the fourth
+            # consecutive prediction: 469 on, 504 off.
             expected.append(
-                ("activity", i, "phone_use" if 454 <= i <= 484 else "focused_work", i in (454, 489))
+                ("activity", i, "phone_use" if 469 <= i <= 499 else "focused_work", i in (469, 504))
             )
         if i in (450, 452, 455):
             level = {450: "low", 452: "medium", 455: "high"}[i]

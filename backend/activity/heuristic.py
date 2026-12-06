@@ -77,7 +77,7 @@ def _motion(window: Sequence[FusedFeatures], limits: HeuristicThresholds) -> tup
 
 
 class HeuristicActivityClassifier:
-    name = "heuristic-v2"
+    name = "heuristic-v3"
 
     def __init__(
         self, window_size: int = 30, stride: int = 5, thresholds: HeuristicThresholds = HeuristicThresholds()
@@ -182,8 +182,10 @@ class HeuristicActivityClassifier:
                 t.multiple,
             ),
             (Label.PHONE_USE, phone, t.phone),
-            (Label.PHONE_USE, ear, t.ear),
-            (Label.PHONE_USE, phone_seen, t.phone_sustained),
+            # Phone use needs a phone seen in the window: a hand at the ear alone is not a call,
+            # and region-only phone evidence (no box near a hand) loses to a writing pattern.
+            (Label.PHONE_USE, ear if phone_seen > 0 else 0.0, t.ear),
+            (Label.PHONE_USE, phone_seen if writing < t.write_down else 0.0, t.phone_sustained),
             (Label.LOOKING_AWAY, away, t.away),
             (Label.TALKING, talking, 0.0),
             (Label.REACHING, _fraction(s.reaching for s in signals), t.reaching),

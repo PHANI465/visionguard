@@ -5,6 +5,7 @@ import structlog
 
 from backend.activity.heuristic import HeuristicActivityClassifier
 from backend.activity.model import TemporalModelClassifier
+from backend.activity.smoothing import DwellSmoother
 from backend.config import Settings
 from backend.core.protocols import ActivityClassifier
 from backend.core.types import ActivityLabel, ActivityPrediction, FusedFeatures
@@ -50,6 +51,11 @@ class HybridActivityClassifier:
 
 
 def build_classifier(settings: Settings) -> ActivityClassifier:
+    """The deployed classifier: heuristic or hybrid, behind minimum-dwell smoothing."""
+    return DwellSmoother(_build_raw(settings))
+
+
+def _build_raw(settings: Settings) -> ActivityClassifier:
     heuristic = HeuristicActivityClassifier(settings.activity_window_frames, settings.activity_stride_frames)
     path = settings.activity_model_path or (settings.models_dir / "activity_gru_loco.pt")
     if not path.is_file():
