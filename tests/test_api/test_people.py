@@ -190,6 +190,45 @@ def test_people_phone_episodes_and_summary(make_harness: Callable[..., Harness])
         assert h.client.get(f"{missing}/{path}", headers=admin).status_code == 404
 
 
+def test_same_instant_state_changes_leave_no_zero_length_intervals(
+    make_harness: Callable[..., Harness],
+) -> None:
+    """The tracker confirms a seated person as appeared(away) then present in one frame.
+
+    That burst must read as one present interval, not a zero-length away row that a UI would
+    list as a departure. A same-instant flip back to the prior state rejoins that interval.
+    """
+    h = make_harness()
+    admin = h.register_admin()
+    sid = _insert_active_session(h, admin)
+    present, away, absent = PresenceState.PRESENT, PresenceState.AWAY, PresenceState.ABSENT
+    _emit(
+        h,
+        _person(sid, 1, "appeared", away, 0),
+        _person(sid, 1, "state_changed", present, 0, seat=1),
+        _person(sid, 1, "seat_changed", present, 0, seat=1),
+        _person(sid, 1, "state_changed", away, 5, seat=1),
+        _person(sid, 1, "state_changed", present, 5, seat=1),
+        _person(sid, 1, "left", absent, 15, seat=1),
+        SessionLifecycleEvent(session_id=sid, timestamp=_at(40), event="ended", status="completed"),
+    )
+    base = f"/api/v1/sessions/{sid}"
+    h.wait_for(lambda: h.client.get(base, headers=admin).json()["status"] == "completed")
+
+    report = h.client.get(f"{base}/people", headers=admin).json()
+    assert [(i["state"], i["start"], i["end"]) for i in report["intervals"]] == [
+        ("present", _iso(0), _iso(15)),
+        ("absent", _iso(15), _iso(40)),
+    ]
+    (person,) = report["people"]
+    assert (person["present_s"], person["away_s"], person["absent_s"], person["departures"]) == (
+        15.0,
+        0.0,
+        25.0,
+        1,
+    )
+
+
 def test_live_state_profile_snapshot_and_preview_fps(make_harness: Callable[..., Harness]) -> None:
     h = make_harness(Script(live_frames=10_000, second_person_frames=range(0, 10_000)))
     admin = h.register_admin()
