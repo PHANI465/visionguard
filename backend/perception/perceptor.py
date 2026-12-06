@@ -31,8 +31,9 @@ from backend.gaze.estimator import GazeEstimator, head_angles
 from backend.gaze.face import Faces, MediaPipeFaceBackend
 from backend.objects.detector import YoloObjectDetector
 from backend.objects.region import HandheldHistory, RegionObjects, RegionSettings, RegionTarget
-from backend.perception.fusion import fuse
+from backend.perception.fusion import fuse, plausible_observations
 from backend.perception.glances import GlanceCounter
+from backend.perception.standing import StandingDetector
 from backend.pose.backend import MediaPipePoseBackend
 from backend.pose.features import compute_pose_features
 from backend.tracking.appearance import AppearanceEmbedder, AppearanceWorker, HistogramEmbedder
@@ -136,6 +137,7 @@ class DefaultPerceptor:
         self._episodes = PhoneEpisodes()
         self._speakerphone = Speakerphone()
         self._glances = GlanceCounter()
+        self._standing = StandingDetector()
         self._events: list[TrackingEvent] = []
         self._last_frame: Frame | None = None
         self._gaze_person: int | None = None
@@ -267,12 +269,16 @@ class DefaultPerceptor:
             raise RuntimeError("Tracked detections require people tracking")
         association_start = perf_counter()
         boxes = [face.bbox for face in faces.faces]
-        candidates = observations(
+        candidates = plausible_observations(
+            observations(
+                objects.persons,
+                poses,
+                boxes,
+                self._settings.max_tracked_people,
+                preferred_track_id=self._primary_track_id,
+            ),
             objects.persons,
             poses,
-            boxes,
-            self._settings.max_tracked_people,
-            preferred_track_id=self._primary_track_id,
         )
         people = tracker.update(frame, candidates, cached_appearance=appearance)
         face_by_box = {item.bbox: item.face_index for item in candidates}
@@ -368,7 +374,13 @@ class DefaultPerceptor:
         result.people = people
         result.signals.subject_mismatch = tracker.mismatch
         if primary is not None:
-            result.signals.presence = primary.state.value
+            primary_pose = result.pose.persons[primary.pose_index] if primary.pose_index is not None else None
+            seated = primary.state == PresenceState.PRESENT and not primary.standing
+            if self._standing.update(frame.timestamp, primary.person_id, primary_pose, seated):
+                primary.standing = True
+            # Standing up is leaving the seat, even while the box still overlaps it.
+            state = PresenceState.AWAY if primary.standing else primary.state
+            result.signals.presence = state.value
             if primary.standing:
                 result.signals.posture = Posture.STANDING.value
         elif tracker.primary_id is not None:

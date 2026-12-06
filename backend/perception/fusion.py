@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from math import hypot
 
@@ -11,6 +12,7 @@ from backend.core.types import (
     FusedFeatures,
     GazeResult,
     ObjectClass,
+    ObjectDetection,
     ObjectsResult,
     PersonPose,
     PoseResult,
@@ -20,7 +22,7 @@ from backend.core.types import (
 from backend.core.types import PoseLandmark as L
 from backend.objects.region import RegionObjects
 from backend.pose.features import THRESHOLDS as POSE
-from backend.tracking.association import fraction_inside
+from backend.tracking.association import Observation, fraction_inside
 
 
 @dataclass(frozen=True)
@@ -62,6 +64,15 @@ def _body_box(person: PersonPose) -> BBox | None:
     return BBox(float(x1), float(y1), float(x2), float(y2))
 
 
+def plausible_extra(confidence: float, box: BBox, first: BBox, t: FusionThresholds) -> bool:
+    """A box-only person beside the first person, not something the first person holds up."""
+    return (
+        confidence >= t.extra_box_confidence
+        and box.height >= t.extra_box_height
+        and fraction_inside(box, first) < t.extra_box_inside_subject
+    )
+
+
 def count_people(pose: PoseResult, objects: ObjectsResult, t: FusionThresholds) -> int:
     """Bodies, then person boxes that are plausibly another person (see FusionThresholds)."""
     counted = [box for box in map(_body_box, pose.persons) if box is not None]
@@ -72,13 +83,29 @@ def count_people(pose: PoseResult, objects: ObjectsResult, t: FusionThresholds) 
             for other in counted
         ):
             continue
-        if not counted or (
-            item.confidence >= t.extra_box_confidence
-            and box.height >= t.extra_box_height
-            and fraction_inside(box, counted[0]) < t.extra_box_inside_subject
-        ):
+        if not counted or plausible_extra(item.confidence, box, counted[0], t):
             counted.append(box)
     return len(counted)
+
+
+def plausible_observations(
+    candidates: Sequence[Observation],
+    detections: Sequence[ObjectDetection],
+    poses: Sequence[PersonPose],
+    t: FusionThresholds = FusionThresholds(),
+) -> list[Observation]:
+    """Tracker input with the same people rule as person_count (live test: a page became P2).
+
+    The first observation is the subject's (association ranks the preferred track first) and
+    always stays. Later ones stay with a body pose, or as a plausible box-only extra person.
+    """
+    confidence = {item.bbox: item.confidence for item in detections}
+    kept: list[Observation] = []
+    for item in candidates:
+        body = item.pose_index is not None and _body_box(poses[item.pose_index]) is not None
+        if not kept or body or plausible_extra(confidence.get(item.bbox, 0.0), item.bbox, kept[0].bbox, t):
+            kept.append(item)
+    return kept
 
 
 def fuse(

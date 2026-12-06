@@ -48,6 +48,17 @@ Each phase: tests first where practical; ruff, mypy, pytest (+ `-m models` when 
 * People: bodies (two shoulders) plus confident, tall boxes outside the first body. Real-clip second-person recall is 96% offline (bar 90%).
 * **Needs the human:** re-test with a handwritten page held up, standing up / walking away for > 10 s and > 30 s, three 2 s looks down with still hands, and the phone held up to the camera vs at the ear. P2 recording would make these replayable.
 
+**P1 live re-test (session bc074b7f, 5b8c1388), user findings and decisions, 2026-12-06:**
+* Standing up took the subject out of the frame top in about 1 s (away 103 s, absent 104 s). The legs-visible standing test never fires on a desk webcam.
+* On return at 109 s, re-ID made the subject P2. P1 stayed "absent", so out_of_frame fired high at 134 s and 216 s and subject_mismatch at 185 s. **Decision: seat-first identity.** Whoever retakes the subject's seat while no other person is present is P1 again. subject_changed fires only when appearance is clearly different.
+* A paper page still showed as P2 on the overlay (a tracker box, not person_count).
+* A phone held straight down along the face at the ear was missed; at an angle it was caught.
+* Raised hand with moving fingers read as a phone. The phone detector needs hand / sign-language negatives.
+* **Looking down decision:** flag when (a) a phone or device is seen in the desk/lap area while the head is down, (b) both hands are hidden below the desk while the head is down, (c) finger motion looks like thumb-scrolling or typing rather than pen strokes, (d) weakly (low), repeated still looks down. Writing is fine. Hand movement needs deeper study: P2 recordings + hand landmarks.
+* **Camera decision:** a framing gate at start (face centred, shoulders, both hands / desk edge visible), guided step by step ("move the camera down", "tilt up"). If the camera moves mid-session, monitoring pauses, an event is logged, and the same guidance runs until it is back.
+* **Ear devices decision:** any in-ear or over-ear device is medium. The proctor can mark "approved hearing aid" at session start, which disables that flag for the session. This needs a trained ear-device detector.
+* Training: look for public cheating-behaviour and phone-in-hand / earbud data; train on Kaggle (non-commercial OK).
+
 ### P2: session recording + review screen
 * Opt-in per session: record the processed frames (or the browser stream) to `data/recordings/<session>.mp4`; purged by retention with the session.
 * Review page: video + predicted timeline + feedback rows; label at your own pace (same `label_feedback` API, keys by time).

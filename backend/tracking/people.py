@@ -32,6 +32,11 @@ class TrackingThresholds:
     reid_similarity: float = 0.92
     settled_similarity: float = 0.82
     different_similarity: float = 0.60
+    # Seat-first identity (W4 decision): someone settling into the enrolled subject's seat while
+    # the subject is absent is the subject again, unless appearance is clearly different. Live
+    # test bc074b7f scored the returning subject below 0.60 after standing and walking, so the
+    # seat uses a stricter bar. Unmeasured on real swaps: no swap clip exists yet.
+    seat_different_similarity: float = 0.40
     # A returning subject can enter away from their seat, but relinks still need position support.
     reid_radius: float = 0.45
     position_penalty: float = 0.10
@@ -447,7 +452,29 @@ class PeopleTracker:
             if settled and len(scores) >= t.min_distinct_samples and max(scores) <= t.different_similarity:
                 distinct.add(person.person_id)
         match = self._records[max(same)[1]] if same else None
+        subject = self._records.get(self.enrolled) if self.enrolled is not None else None
+        seat = self._seats.get(self._primary_seat) if self._primary_seat is not None else None
+        if (
+            match is None
+            and subject is not None
+            and subject in free
+            and subject.state == PresenceState.ABSENT
+            and seat is not None
+            and settled
+            and self._in_seat(item.bbox, seat)
+            and not self._clearly_different([sample.vector for sample in pending.samples], subject)
+        ):
+            match = subject
+            distinct.discard(subject.person_id)
         return match, distinct
+
+    def _clearly_different(self, vectors: Sequence[FloatArray], subject: _Person) -> bool:
+        """At least three appearance samples, all at or below the seat's strict similarity bar."""
+        t = self.thresholds
+        gallery = list(subject.gallery)
+        if not gallery or len(vectors) < t.min_distinct_samples:
+            return False
+        return max(self._cosine(vector, gallery) for vector in vectors) <= t.seat_different_similarity
 
     def _subject(self, frame: Frame, visible: list[_Person]) -> None:
         if self.enrolled is None:
@@ -462,18 +489,8 @@ class PeopleTracker:
                 for person in visible
                 if not person.standing
                 and self._in_seat(person.bbox, seat)
-                and (
-                    enrolled.person_id in person.different_from
-                    or (
-                        len(person.gallery) >= self.thresholds.min_distinct_samples
-                        and enrolled.gallery
-                        and all(
-                            self._cosine(vector, list(enrolled.gallery))
-                            <= self.thresholds.different_similarity
-                            for vector in person.gallery
-                        )
-                    )
-                )
+                # Seat-first: only a clearly different appearance is a different subject.
+                and self._clearly_different(list(person.gallery), enrolled)
             ]
             occupant = min(candidates, key=lambda p: self._seat_distance(p.bbox, seat), default=None)
         if occupant is None:

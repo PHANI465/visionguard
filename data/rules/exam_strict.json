@@ -70,10 +70,10 @@
     },
     {
       "id": "out_of_seat",
-      "description": "out of seat for 10 s (medium)",
+      "description": "out of seat (standing, away or out of frame) for 10 s (medium)",
       "signal": "presence",
-      "op": "==",
-      "value": "away",
+      "op": "!=",
+      "value": "present",
       "min_duration_s": 10,
       "severity": 0.7,
       "cooldown_s": 10,

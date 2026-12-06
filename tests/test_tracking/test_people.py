@@ -145,39 +145,54 @@ def test_seat_swap_and_visible_presence_hysteresis() -> None:
     assert not tracker.mismatch
 
 
-def test_ambiguous_crops_cannot_raise_mismatch_but_settled_distinct_subject_can() -> None:
-    tracker = PeopleTracker(2, thresholds(seat_settle_s=1.0, subject_confirm_s=1.0))
+def _left_subject(tracker: PeopleTracker) -> None:
     subject = Observation(LEFT, 1)
     tracker.update(frame(0), [subject], {1: A})
     tracker.update(frame(1), [subject], {1: A})
     tracker.update(frame(2), [], {})
     assert tracker.events[0].event == "left"
 
+
+def test_seat_first_relinks_an_ambiguous_return_as_the_subject() -> None:
+    # W4: after standing and walking, the live subject scored below 0.60 on return. In the
+    # subject's own seat, anything short of clearly different is the subject again.
+    tracker = PeopleTracker(2, thresholds(seat_settle_s=1.0, subject_confirm_s=1.0))
+    _left_subject(tracker)
     partial = Observation(BBox(0.13, 0.20, 0.22, 0.50), 2)
     for time in (4.0, 4.4, 4.8, 5.1):
         assert not tracker.update(frame(time), [partial], {2: B})
         assert not tracker.mismatch
-
     settled = Observation(LEFT, 3)
     ambiguous = np.array([0.75, 0.66], dtype=np.float32)
-    for time in (5.2, 5.6, 6.0, 6.4):
-        assert not tracker.update(frame(time), [settled], {3: ambiguous})
+    returned = []
+    for time in (5.2, 5.6, 6.0, 6.4, 6.8):
+        people = tracker.update(frame(time), [settled], {3: ambiguous})
+        returned.extend(event for event in tracker.events if event.event == "returned")
         assert not tracker.mismatch
-        assert tracker.events == []
+        assert all(person.person_id == 1 for person in people)
+    assert [event.person_id for event in returned] == [1]
+    assert [person.is_primary for person in people] == [True]
 
-    for time in (6.6, 6.8, 7.0):
-        assert not tracker.update(frame(time), [settled], {3: B})
-    (visitor,) = tracker.update(frame(7.2), [settled], {3: B})
+
+def test_clearly_different_occupant_raises_mismatch_until_the_subject_returns() -> None:
+    tracker = PeopleTracker(2, thresholds(seat_settle_s=1.0, subject_confirm_s=1.0))
+    _left_subject(tracker)
+    settled = Observation(LEFT, 3)
+    visitor = None
+    for step in range(30):
+        people = tracker.update(frame(5 + step / 5), [settled], {3: B})
+        assert all(person.person_id != 1 for person in people)
+        if people and tracker.mismatch:
+            (visitor,) = people
+            break
+    assert visitor is not None
     assert visitor.person_id == 2
-    assert not visitor.is_primary
-    assert not tracker.mismatch
-    (visitor,) = tracker.update(frame(8.3), [settled], {3: B})
     assert visitor.is_primary
-    assert tracker.mismatch
     assert tracker.events[-1].event == "subject_mismatch"
     assert tracker.events[-1].state == PresenceState.PRESENT
 
-    tracker.update(frame(8.6), [Observation(BBox(0.12, 0.1, 0.42, 0.95), 4), settled], {4: A, 3: B})
+    later = 5 + step / 5 + 0.3
+    tracker.update(frame(later), [Observation(BBox(0.12, 0.1, 0.42, 0.95), 4), settled], {4: A, 3: B})
     assert tracker.primary_id == 1
     assert not tracker.mismatch
     assert tracker.events[0].event == "returned"

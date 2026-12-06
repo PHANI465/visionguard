@@ -186,3 +186,22 @@ def test_overlay_posture_labels_standing_people_and_the_primary() -> None:
     fused.people = [seated, standing, other]
     persons = to_overlay_event(uuid4(), fused, 0, SeverityLevel.NONE).persons
     assert [person.posture for person in persons] == ["slouching", "standing", None]
+
+
+def test_tracker_input_drops_a_held_page_but_keeps_a_visitor() -> None:
+    from backend.perception.fusion import plausible_observations
+    from backend.tracking.association import Observation
+
+    subject = ObjectDetection(ObjectClass.PERSON, "person", 0.9, BBox(0.1, 0.1, 0.6, 0.95), 1)
+    page = ObjectDetection(ObjectClass.PERSON, "person", 0.7, BBox(0.25, 0.3, 0.45, 0.8), 2)
+    small = ObjectDetection(ObjectClass.PERSON, "person", 0.9, BBox(0.7, 0.6, 0.8, 0.8), 3)
+    visitor = ObjectDetection(ObjectClass.PERSON, "person", 0.9, BBox(0.62, 0.0, 0.98, 0.98), 4)
+    poses = [_body(0.35), _body(0.3, False)]
+    candidates = [
+        Observation(subject.bbox, 1, 0),
+        Observation(page.bbox, 2, 1),  # a pose without shoulders: not a body
+        Observation(small.bbox, 3),
+        Observation(visitor.bbox, 4),
+    ]
+    kept = plausible_observations(candidates, [subject, page, small, visitor], poses)
+    assert [item.track_id for item in kept] == [1, 4]

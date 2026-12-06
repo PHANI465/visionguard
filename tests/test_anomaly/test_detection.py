@@ -201,6 +201,8 @@ def test_standing_and_leaving_the_seat_are_not_unusual_behaviour(posture_change:
         ("exam_strict", "multiple_people", "person_count", 2, 5, "second_person", SeverityLevel.HIGH),
         ("exam_strict", "focused_work", "down_glances", 3, 2, "suspicious_glancing", SeverityLevel.MEDIUM),
         ("exam_strict", "focused_work", "presence", "away", 12, "out_of_seat", SeverityLevel.MEDIUM),
+        # Leaving the frame is out of seat first (medium at 10 s), out of frame (high) at 30 s.
+        ("exam_strict", "focused_work", "presence", "absent", 12, "out_of_seat", SeverityLevel.MEDIUM),
         ("exam_strict", "focused_work", "presence", "absent", 32, "out_of_frame", SeverityLevel.HIGH),
         ("exam_strict", "absent", "eyes_closed", True, 7, "absent", SeverityLevel.LOW),
         ("exam_strict", "talking", "eyes_closed", True, 7, "talking", SeverityLevel.MEDIUM),
