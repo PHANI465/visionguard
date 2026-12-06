@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Container, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -81,7 +81,7 @@ async def _truncate() -> None:
 class Script:
     """What the scripted perceptor reports per frame sequence."""
 
-    phone_frames: range = range(15, 30)
+    phone_frames: Container[int] = range(15, 30)
     second_person_frames: range = range(0, 0)
     file_frames: int = 60
     live_frames: int = 40

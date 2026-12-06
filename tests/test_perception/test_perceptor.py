@@ -1,17 +1,30 @@
 from threading import Barrier
 from unittest.mock import Mock
+from uuid import uuid4
 
+import numpy as np
 import pytest
 
 from backend.config import Settings
 from backend.core.testing import make_frame
-from backend.core.types import Frame, ObjectsResult
+from backend.core.types import (
+    BBox,
+    Frame,
+    ObjectClass,
+    ObjectDetection,
+    ObjectsResult,
+    PersonPose,
+    SeverityLevel,
+)
 from backend.gaze.face import Faces
+from backend.objects.region import RegionObjects
 from backend.perception import perceptor
+from backend.perception.overlay import to_overlay_event
 from backend.perception.perceptor import DefaultPerceptor
 
 
-def test_parallelism_and_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("tracking_enabled", [False, True])
+def test_parallelism_and_recovery(monkeypatch: pytest.MonkeyPatch, tracking_enabled: bool) -> None:
     barrier = Barrier(3, timeout=5)
     first = True
 
@@ -42,11 +55,12 @@ def test_parallelism_and_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(perceptor, "MediaPipePoseBackend", lambda _: pose_backend)
     monkeypatch.setattr(perceptor, "MediaPipeFaceBackend", lambda _: face_backend)
     monkeypatch.setattr(perceptor, "YoloObjectDetector", factory)
-    p = DefaultPerceptor(Settings())
+    p = DefaultPerceptor(Settings(people_tracking_enabled=tracking_enabled))
     try:
         result = p.process(make_frame())
         assert result.signals.person_count == 2
-        assert set(result.latency_ms) == {"pose", "face", "objects", "fusion", "total"}
+        stages = {"pose", "face", "objects", "fusion", "total"}
+        assert set(result.latency_ms) == (stages | {"tracking"} if tracking_enabled else stages)
         assert all(0 <= t <= result.latency_ms["total"] for t in result.latency_ms.values())
         first = False
         broken.detect.side_effect = ValueError("tracker lost")
@@ -72,7 +86,7 @@ def test_pose_and_face_failure_isolation(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(perceptor, "MediaPipePoseBackend", pose)
     monkeypatch.setattr(perceptor, "MediaPipeFaceBackend", lambda _: face)
     monkeypatch.setattr(perceptor, "YoloObjectDetector", lambda _: objects)
-    p = perceptor.build_perceptor(Settings())
+    p = perceptor.build_perceptor(Settings(people_tracking_enabled=False))
     try:
         result = p.process(make_frame())
         assert not result.signals.face_present
@@ -82,3 +96,173 @@ def test_pose_and_face_failure_isolation(monkeypatch: pytest.MonkeyPatch) -> Non
         assert result.sequence == 0
     finally:
         p.close()
+
+
+def test_primary_pose_and_phone_evidence_follow_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    subject, visitor = BBox(0.10, 0.20, 0.36, 0.95), BBox(0.42, 0.05, 0.84, 0.95)
+    first_pose = PersonPose(np.zeros((33, 4), dtype=np.float32), subject, 1)
+    visitor_pose = PersonPose(np.zeros((33, 4), dtype=np.float32), visitor, 1)
+    enrolled = ObjectDetection(ObjectClass.PERSON, "person", 0.8, subject, 1)
+    other = ObjectDetection(ObjectClass.PERSON, "person", 0.9, visitor, 2)
+    phone = ObjectDetection(ObjectClass.PHONE, "cell phone", 0.9, BBox(0.55, 0.12, 0.6, 0.22))
+
+    def detect_objects(frame: Frame) -> ObjectsResult:
+        if frame.sequence < 10:
+            return RegionObjects(frame.sequence, [], [enrolled], 1, {ObjectClass.PHONE: 0.9})
+        if frame.sequence in (10, 11, 17):
+            return RegionObjects(frame.sequence, [phone], [other, enrolled], 2, {ObjectClass.PHONE: 0.9})
+        return RegionObjects(frame.sequence, [phone], [other], 1, {ObjectClass.PHONE: 0.9})
+
+    objects = Mock()
+    objects.detect.side_effect = detect_objects
+    pose = Mock()
+    pose.detect.side_effect = lambda frame: (
+        [first_pose]
+        if frame.sequence < 10
+        else [visitor_pose, first_pose]
+        if frame.sequence == 10
+        else [first_pose]
+        if frame.sequence == 11
+        else [visitor_pose]
+    )
+    faces = Mock()
+    faces.detect.side_effect = lambda frame: Faces(frame.timestamp, frame.width, frame.height, [])
+    monkeypatch.setattr(perceptor, "MediaPipePoseBackend", lambda _: pose)
+    monkeypatch.setattr(perceptor, "MediaPipeFaceBackend", lambda _: faces)
+    detector = DefaultPerceptor(Settings(), object_factory=lambda: objects)
+    session = uuid4()
+    detector.bind_tracking(session)
+
+    def run(sequence: int):
+        return detector.process(make_frame(sequence, sequence / 5, 32, 32))
+
+    try:
+        events = []
+        for i in range(10):
+            fused = run(i)
+            events.extend(detector.take_tracking_events())
+        assert fused.signals.phone_visible
+        assert fused.signals.phone_interaction == "holding"
+        assert any(event.type == "phone_episode" for event in events)
+        fused = run(10)
+        assert fused.pose.persons[0] is first_pose
+        primary = next(person for person in fused.people if person.is_primary)
+        assert primary.person_id == 1
+        # The original subject retains their own confirmed phone through its hold window.
+        assert fused.signals.phone_visible
+        assert fused.signals.phone_interaction == "holding"
+        overlay = to_overlay_event(session, run(11), 0, SeverityLevel.NONE)
+        box_only = next(person for person in overlay.persons if person.track_id == 2)
+        assert box_only.person_id == 2
+        assert box_only.keypoints == []
+        assert box_only.phone == "calling"
+        assert next(person for person in overlay.persons if person.track_id == 1).seat == 1
+        for i in range(12, 16):
+            fused = run(i)
+        assert not fused.signals.pose_present
+        assert fused.signals.person_count == 1
+        assert not fused.signals.subject_mismatch
+        assert not fused.vector.any()
+        assert not any(person.is_primary for person in fused.people)
+        fused = run(17)
+        assert any(person.is_primary for person in fused.people)
+        assert not fused.signals.phone_visible
+        assert fused.signals.phone_interaction == "none"
+    finally:
+        detector.close()
+
+
+def test_identity_uncertainty_keeps_nearest_subject_signals() -> None:
+    from backend.core.types import FusedFeatures
+    from backend.gaze.face import Face
+
+    p = DefaultPerceptor(Settings())
+    primary = BBox(0.1, 0.1, 0.4, 0.9)
+    remote = BBox(0.55, 0.05, 0.98, 0.95)
+    first = ObjectDetection(ObjectClass.PERSON, "person", 0.8, primary, 1)
+    uncertain = ObjectDetection(ObjectClass.PERSON, "person", 0.8, primary, 2)
+    larger = ObjectDetection(ObjectClass.PERSON, "person", 0.9, remote, 3)
+    pose = PersonPose(np.zeros((33, 4), dtype=np.float32), primary, 1)
+    other = PersonPose(np.zeros((33, 4), dtype=np.float32), remote, 1)
+    face = Face(
+        np.zeros((478, 3), dtype=np.float32), BBox(0.18, 0.15, 0.28, 0.25), np.eye(4, dtype=np.float32), 0
+    )
+
+    def apply(ts: float, boxes: list[ObjectDetection], appearance: np.ndarray) -> FusedFeatures:
+        frame = make_frame(sequence=int(ts * 5), timestamp=ts, width=16, height=16)
+        subject_poses = [other, pose] if len(boxes) == 2 else [pose] if boxes else []
+        return p.process_detections(
+            frame,
+            subject_poses,
+            Faces(ts, 16, 16, [face] if boxes else []),
+            ObjectsResult(frame.sequence, [], boxes, len(boxes)),
+            appearance={item.bbox: appearance for item in boxes},
+        )
+
+    enrolled = np.array([1.0, 0.0], dtype=np.float32)
+    ambiguous = np.array([0.75, 0.66], dtype=np.float32)
+    try:
+        apply(0, [first], enrolled)
+        apply(0.2, [first], enrolled)
+        apply(1.5, [first], enrolled)
+        apply(2.2, [], enrolled)
+        apply(4.0, [larger, uncertain], ambiguous)
+        fused = apply(4.2, [larger, uncertain], ambiguous)
+        assert fused.people == []
+        assert fused.signals.pose_present
+        assert fused.signals.face_present
+        assert fused.gaze.face_bbox == face.bbox
+        assert fused.pose.persons[0] is pose
+        assert not fused.signals.subject_mismatch
+        assert not p.take_tracking_events()
+    finally:
+        p.close()
+
+
+def test_only_subject_keeps_a2_evidence_outside_the_person_box() -> None:
+    source = DefaultPerceptor(Settings())
+    body = BBox(0.1, 0.1, 0.4, 0.85)
+    subject = ObjectDetection(ObjectClass.PERSON, "person", 0.8, body, 1)
+    phone = ObjectDetection(ObjectClass.PHONE, "cell phone", 0.8, BBox(0.45, 0.69, 0.5, 0.8))
+
+    def process(ts: float, raw: list[ObjectDetection]):
+        frame = make_frame(sequence=int(ts * 5), timestamp=ts, width=8, height=8)
+        return source.process_detections(
+            frame, [], Faces(ts, 8, 8, []), ObjectsResult(frame.sequence, raw, [subject], 1), appearance={}
+        )
+
+    try:
+        assert process(0.0, [phone]).signals.phone_visible
+        assert process(0.2, [phone]).signals.phone_visible
+        assert process(0.4, []).signals.phone_visible
+        assert not process(1.3, []).signals.phone_visible
+    finally:
+        source.close()
+
+
+def test_secondary_episode_uses_its_held_evidence() -> None:
+    source = DefaultPerceptor(Settings())
+    primary = ObjectDetection(ObjectClass.PERSON, "person", 0.9, BBox(0.1, 0.1, 0.4, 0.95), 1)
+    visitor = ObjectDetection(ObjectClass.PERSON, "person", 0.8, BBox(0.6, 0.1, 0.9, 0.95), 2)
+    phone = ObjectDetection(ObjectClass.PHONE, "cell phone", 0.9, BBox(0.65, 0.55, 0.7, 0.65))
+    events = []
+    try:
+        for sequence in range(10):
+            time = sequence / 5
+            frame = make_frame(sequence, time, 8, 8)
+            raw = [phone] if sequence <= 7 else []
+            fused = source.process_detections(
+                frame,
+                [],
+                Faces(time, 8, 8, []),
+                ObjectsResult(sequence, raw, [primary, visitor], 2),
+                appearance={},
+            )
+            events.extend(source.take_tracking_events())
+        assert not fused.signals.phone_visible
+        assert fused.people[1].phone == "holding"
+        (started,) = [event for event in events if event.type == "phone_episode"]
+        assert started.person_id == 2
+        assert started.event == "started"
+    finally:
+        source.close()

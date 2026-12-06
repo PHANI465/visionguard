@@ -90,3 +90,16 @@ def test_patch_proposals_need_stricter_confirmation_than_region_crops(
     assert recognizer._recognize(crop) == {}
     assert calls == [1]
     assert session.run.call_count == 3
+
+
+def test_handheld_hold_is_scoped_to_person_after_occlusion() -> None:
+    from backend.objects.region import HandheldHistory
+
+    history = HandheldHistory()
+    phone = {ObjectClass.PHONE: 0.8}
+    book = {ObjectClass.BOOK: 0.9}
+    history.update(0, {1: phone, 2: {}})
+    history.update(0.2, {1: phone, 2: {}})
+    assert history.update(0.4, {1: {}, 2: book}) == {1: phone, 2: book}
+    assert history.update(0.6, {2: {}}) == {2: {}}
+    assert history.update(1.4, {1: {}, 2: {}}) == {1: {}, 2: {}}

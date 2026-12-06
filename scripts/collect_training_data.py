@@ -14,6 +14,7 @@ import numpy as np
 from backend.config import get_settings
 from backend.core.features import FEATURE_SCHEMA_VERSION
 from backend.core.types import ActivityLabel, SourceType
+from backend.tracking.cache import perception_fingerprint
 
 
 def read_intervals(path: Path, clip: str | None = None) -> list[tuple[float, float, str]]:
@@ -108,6 +109,7 @@ def collect(args: argparse.Namespace) -> Path:
             labels=labels,
             timestamps=timestamps,
             schema_version=FEATURE_SCHEMA_VERSION,
+            perception_fingerprint=perception_fingerprint(settings),
         )
         temporary.replace(path.with_suffix(".jsonl"))
         staged.replace(path)

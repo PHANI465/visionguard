@@ -3,6 +3,7 @@
 Region classification supplies class evidence only. Its crop is not an object box.
 """
 
+from collections.abc import Hashable, Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -15,9 +16,66 @@ from backend.core.types import BBox, Frame, ImageArray, ObjectClass, ObjectsResu
 from backend.objects.lenses import camera_patch
 
 
+@dataclass(frozen=True)
+class RegionTarget:
+    bbox: BBox
+    track_id: int | None
+    person_id: int | None = None
+
+    @property
+    def owner(self) -> Hashable:
+        if self.person_id is not None:
+            return ("person", self.person_id)
+        return ("track", self.track_id) if self.track_id is not None else self.bbox
+
+
 @dataclass(slots=True)
 class RegionObjects(ObjectsResult):
     visible_scores: dict[ObjectClass, float] = field(default_factory=dict)
+    region_target: RegionTarget | None = None
+
+
+@dataclass(frozen=True)
+class EvidenceHold:
+    # A2 retains two consecutive detections across short motion/occlusion dropouts.
+    seconds: float = 1.0
+    confirm_frames: int = 2
+    classes: tuple[ObjectClass, ...] = (ObjectClass.PHONE, ObjectClass.BOOK)
+
+
+class HandheldHistory:
+    """Timestamped confirmation and hold scoped to a supplied owner key."""
+
+    def __init__(self, hold: EvidenceHold = EvidenceHold()) -> None:
+        self.hold = hold
+        self._last = float("-inf")
+        self._seen: dict[tuple[Hashable, ObjectClass], tuple[float, float, int]] = {}
+
+    def update(
+        self,
+        ts: float,
+        current: Mapping[Hashable, dict[ObjectClass, float]],
+    ) -> dict[Hashable, dict[ObjectClass, float]]:
+        self._seen = {
+            key: value for key, value in self._seen.items() if 0 <= ts - value[0] <= self.hold.seconds
+        }
+        held: dict[Hashable, dict[ObjectClass, float]] = {}
+        for owner, scores in current.items():
+            visible = held[owner] = scores.copy()
+            for label in self.hold.classes:
+                key = (owner, label)
+                prior = self._seen.get(key)
+                if label in scores:
+                    streak = prior[2] + 1 if prior and prior[0] == self._last else 1
+                    self._seen[key] = (ts, scores[label], streak)
+                elif (
+                    prior
+                    and prior[2] >= self.hold.confirm_frames
+                    and not any(other != label and other in scores for other in self.hold.classes)
+                ):
+                    visible[label] = prior[1]
+        self._last = ts
+        return held
 
 
 # Fixed vocabulary with explicit alternatives for empty hands and common desk objects.
@@ -77,6 +135,7 @@ class RegionRecognizer:
         self.thresholds = thresholds
         self._at = float("-inf")
         self._previous: ImageArray | None = None
+        self._owner: Hashable | None = None
         self._scores: dict[ObjectClass, float] = {}
         self._mean = np.asarray([0.48145466, 0.4578275, 0.40821073], np.float32)
         self._std = np.asarray([0.26862954, 0.26130258, 0.27577711], np.float32)
@@ -84,7 +143,7 @@ class RegionRecognizer:
         self._text = np.load(directory / "prompts.npy", allow_pickle=False)
         self._patch_text = np.load(directory / "camera-prompts.npy", allow_pickle=False)
 
-    def score(self, frame: Frame, person: BBox) -> dict[ObjectClass, float]:
+    def score(self, frame: Frame, person: BBox, *, owner: Hashable | None = None) -> dict[ObjectClass, float]:
         t = self.thresholds
         left = max(0, int((person.x1 - person.width * t.horizontal_margin) * frame.width))
         right = min(frame.width, round((person.x2 + person.width * t.horizontal_margin) * frame.width))
@@ -96,12 +155,13 @@ class RegionRecognizer:
         thumbnail = np.asarray(cv2.resize(crop, (32, 32), interpolation=cv2.INTER_AREA), dtype=np.uint8)
         if (
             0 <= frame.timestamp - self._at < t.reuse_seconds
+            and owner == self._owner
             and self._previous is not None
             and cv2.absdiff(self._previous, thumbnail).mean() <= t.max_mean_pixel_change
         ):
             return self._scores.copy()
         self._scores = self._recognize(crop)
-        self._previous, self._at = thumbnail, frame.timestamp
+        self._previous, self._at, self._owner = thumbnail, frame.timestamp, owner
         return self._scores.copy()
 
     def _recognize(self, crop: ImageArray) -> dict[ObjectClass, float]:

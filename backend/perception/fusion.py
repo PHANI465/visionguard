@@ -44,6 +44,9 @@ def fuse(
     *,
     confidence: float | None = None,
     thresholds: FusionThresholds = FusionThresholds(),
+    primary_visible: bool | None = None,
+    primary_objects: set[int] | None = None,
+    regional_labels: set[ObjectClass] | None = None,
 ) -> FusedFeatures:
     if confidence is None:
         confidence = get_settings().object_confidence
@@ -51,8 +54,18 @@ def fuse(
     phones = []
     scores: dict[ObjectClass, float] = {}
     if isinstance(objects, RegionObjects):
-        scores.update(objects.visible_scores)
-    for obj in objects.detections:
+        scores.update(
+            (label, score)
+            for label, score in objects.visible_scores.items()
+            if regional_labels is None or label in regional_labels
+        )
+    for index, obj in enumerate(objects.detections):
+        if (
+            primary_objects is not None
+            and obj.label in (ObjectClass.PHONE, ObjectClass.BOOK)
+            and index not in primary_objects
+        ):
+            continue
         if obj.label == ObjectClass.SECOND_SCREEN and obj.bbox.width < thresholds.min_screen_width:
             continue
         scores[obj.label] = max(scores.get(obj.label, 0.0), obj.confidence)
@@ -62,7 +75,8 @@ def fuse(
     if not (gaze.face_detected or objects.person_count):
         pose = PoseResult(frame.sequence, [], None)
     near_hand = False
-    if pose.persons:
+    has_pose = bool(pose.persons) and (primary_visible is None or pose.primary_features is not None)
+    if has_pose:
         kp = pose.persons[0].keypoints
         shoulders = kp[[L.LEFT_SHOULDER, L.RIGHT_SHOULDER], :2]
         width = float(np.linalg.norm(shoulders[0] - shoulders[1]))
@@ -80,7 +94,7 @@ def fuse(
     count = max(objects.person_count, gaze.face_count, len(pose.persons))
     signals = Signals(
         person_count=count,
-        pose_present=count > 0,
+        pose_present=count > 0 if primary_visible is None else primary_visible,
         face_present=gaze.face_detected,
         face_count=gaze.face_count,
         head_yaw_deg=gaze.yaw_deg,
@@ -109,7 +123,7 @@ def fuse(
     )
     if f:
         signals.posture = f.posture.value
-    v[FEATURE_INDEX["pose_present"]] = bool(pose.persons)
+    v[FEATURE_INDEX["pose_present"]] = has_pose
     v[FEATURE_INDEX["face_present"]] = gaze.face_detected
     for name, angle in (
         ("head_yaw", gaze.yaw_deg),

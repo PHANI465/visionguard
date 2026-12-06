@@ -92,7 +92,7 @@ OWNED BY THE LEAD. Stream D implements it, and stream C builds against it (MSW m
 
 * `person_id` is session-scoped (1, 2, …), never a real-world identity. Appearance embeddings stay in memory; no face recognition.
 * Presence is the run-length of each `person` event's `state` (the state *after* the event). A person's last interval closes at the session end (or now while active). Time before a person's first event isn't attributed to them. Intervals are sorted by `(start, person_id)`.
-* `present` = visible and in their seat; `away` = visible but out of seat / turned away; `absent` = not visible.
+* `present` = visible and in their seat (head turns don't change it); `away` = visible but outside their seat (standing, walking, leaning in without a seat); `absent` = not visible.
 * Phone time: ended episodes count `duration_s`; an open episode runs to the session end (or now).
 
 focus_score = 100 × seconds(focused_work + reading + writing) / seconds(all labels except absent). It is 0 if the subject was absent the whole time.

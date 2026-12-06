@@ -3,6 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from threading import Event, Thread
+from typing import Protocol, runtime_checkable
 from uuid import UUID, uuid4
 
 import numpy as np
@@ -13,6 +14,8 @@ from backend.core.events import (
     ActivityEvent,
     AnomalyEvent,
     OverlayEvent,
+    PersonEvent,
+    PhoneEpisodeEvent,
     PipelineState,
     SessionLifecycleEvent,
     StatusEvent,
@@ -39,6 +42,13 @@ from backend.core.types import (
 
 OverlayBuilder = Callable[[UUID, FusedFeatures, float, SeverityLevel], OverlayEvent]
 log = structlog.get_logger()
+
+
+@runtime_checkable
+class TrackingEvents(Protocol):
+    def bind_tracking(self, session_id: UUID) -> None: ...
+    def take_tracking_events(self) -> list[PersonEvent | PhoneEpisodeEvent]: ...
+    def finish_tracking(self) -> list[PersonEvent | PhoneEpisodeEvent]: ...
 
 
 def build_overlay() -> OverlayBuilder:
@@ -83,6 +93,9 @@ class SessionRunner(Thread):
         self.session_id = UUID(str(session_id))
         self.source = source
         self.perceptor = perceptor
+        self._tracking = perceptor if isinstance(perceptor, TrackingEvents) else None
+        if self._tracking is not None:
+            self._tracking.bind_tracking(self.session_id)
         self.classifier = classifier
         self.scorer = scorer
         self.sink = sink
@@ -99,6 +112,7 @@ class SessionRunner(Thread):
         self._stats = RunnerStats()
         self._state: PipelineState = "starting"
         self._status_ts: float | None = None
+        self._last_frame_ts: float | None = None
         self.error: str | None = None
 
     @property
@@ -112,7 +126,7 @@ class SessionRunner(Thread):
         self._stopping.set()
 
     def _timestamp(self) -> datetime:
-        return ts_to_dt(self._times[-1]) if self._times else utcnow()
+        return ts_to_dt(self._last_frame_ts) if self._last_frame_ts is not None else utcnow()
 
     def _status(self, state: PipelineState, message: str | None = None) -> None:
         anomaly = self.stats.last_anomaly
@@ -174,6 +188,10 @@ class SessionRunner(Thread):
 
     def _process(self, frame: Frame) -> None:
         fused = self.perceptor.process(frame)
+        self._last_frame_ts = fused.timestamp
+        if self._tracking is not None:
+            for event in self._tracking.take_tracking_events():
+                self.sink.emit(event)
         self._window.append(fused)
         self._latest = (frame.image, fused)
         previous = self.stats.last_anomaly
@@ -245,6 +263,13 @@ class SessionRunner(Thread):
             self.error = str(exc) or type(exc).__name__
             log.exception("session_failed", session_id=str(self.session_id))
         finally:
+            if self._tracking is not None:
+                try:
+                    for event in self._tracking.finish_tracking():
+                        self.sink.emit(event)
+                except Exception as exc:
+                    self.error = self.error or str(exc) or type(exc).__name__
+                    log.exception("tracking_finish_failed", session_id=str(self.session_id))
             for resource in (self.perceptor, self.source):
                 try:
                     resource.close()

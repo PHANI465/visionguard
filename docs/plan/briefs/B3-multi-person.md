@@ -96,3 +96,8 @@ If item 1, 2 or 4 misses after an honest run, don't fit to the clips. Report the
 * rule proposals;
 * deps added, deviations, contract requests and known limits (clothing changes, crowded rooms, people beyond the pose limit);
 * exact commands.
+
+## Amendment 2026-12-04 (lead, after the first acceptance run at 80f7489)
+* **Ownership widened:** B3 now also owns `backend/objects/{region.py, detector.py}` and `tests/test_objects/`. This grants the B3 contract request (primary ROI and handheld evidence ownership). A3 is closed and doesn't touch these files. The A2 signal targets in item 5 still apply.
+* **RAM floor for heavy commands:** 3.5 GiB available (the measured peak was 2.8 GiB in `pytest -m models`). The rest of rule 5 is unchanged.
+* **Iterate offline:** cache the per-frame perception inputs to the tracker once, under the lock and fingerprinted, then tune tracking against the cache without the lock. Only the final acceptance run re-runs the models.
