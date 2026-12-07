@@ -42,7 +42,8 @@ export function sampleVideo(name: string): string {
   return join(process.cwd(), "..", "data", "sample_videos", name);
 }
 
-export const reportImgDir = join(process.cwd(), "..", "docs", "plan", "reports", "img");
+/** Git-ignored: these screenshots show the sample clips, which are recordings of real people. */
+export const reportImgDir = join(process.cwd(), "test-results", "screenshots");
 
 export async function c3Screenshot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: join(reportImgDir, name), fullPage: true });

@@ -30,7 +30,7 @@ from scripts import evaluate_pipeline
 from scripts.evaluate_pipeline import FALSE_POSITIVE_CHECKS, SIGNAL_CHECKS, load_labels, truth_at
 
 REPORTS = ROOT_DIR / "docs/plan/reports"
-OEP_ROOT = Path(r"data\external\oep\OEP database")
+OEP_ROOT = ROOT_DIR / "data" / "external" / "oep" / "OEP database"
 OEP_TYPES = {
     1: "Printed material",
     2: "Conversation in room",

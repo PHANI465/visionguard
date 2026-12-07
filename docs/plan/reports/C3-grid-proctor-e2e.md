@@ -38,10 +38,9 @@ Meets bar: accessibility ≥ 95, best-practices ≥ 90.
 
 ## Screenshots
 
-- `docs/plan/reports/img/c3-grid-roster.png`
-- `docs/plan/reports/img/c3-focused-tile.png`
 - `docs/plan/reports/img/c3-people-section.png`
-- `docs/plan/reports/img/c3-phone-episodes.png`
+
+The e2e run also captures the grid roster, the focused tile and the phone episodes. Those show the sample clips, which are webcam recordings of real people, so they are written to the git-ignored `frontend/test-results/screenshots/` and not committed.
 
 ## Tests / checks (2026-12-05)
 
