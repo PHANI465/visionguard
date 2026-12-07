@@ -10,12 +10,12 @@ from backend.audio.analyzer import YamnetAnalyzer
 from backend.audio.monitor import AudioMonitor
 from backend.audio.sources import FileAudio
 from backend.core.testing import make_fused
+from tests.clips import require_clip
 
 pytestmark = pytest.mark.models
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL = ROOT / "models" / "yamnet.tflite"
-VIDEOS = ROOT / "data" / "sample_videos"
 
 
 @pytest.fixture(scope="module")
@@ -28,7 +28,7 @@ def analyzer() -> YamnetAnalyzer:
 
 class Track:
     def __init__(self, name: str) -> None:
-        self.audio = FileAudio(VIDEOS / f"{name}.mp4", 0.0)
+        self.audio = FileAudio(require_clip(f"{name}.mp4"), 0.0)
 
     def audio_until(self, ts: float) -> list[tuple[np.ndarray, float]]:
         return self.audio.until(ts)

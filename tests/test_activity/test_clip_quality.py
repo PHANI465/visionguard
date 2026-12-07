@@ -17,6 +17,7 @@ from backend.core.types import ActivityLabel as Label
 from backend.core.types import SeverityLevel
 from backend.tracking.cache import perception_fingerprint
 from scripts.collect_training_data import collect
+from tests.clips import require_clip
 
 pytestmark = pytest.mark.models
 VIDEOS = get_settings().data_dir / "sample_videos"
@@ -30,7 +31,7 @@ def cached(clip: str) -> Recording:
     if not path.is_file() or not path.with_suffix(".jsonl").is_file():
         collect(
             argparse.Namespace(
-                from_video=VIDEOS / clip, labels=VIDEOS / "labels.csv", out=CACHE, subject=None
+                from_video=require_clip(clip), labels=VIDEOS / "labels.csv", out=CACHE, subject=None
             )
         )
     fingerprint = perception_fingerprint(get_settings())

@@ -13,6 +13,7 @@ from backend.config import ROOT_DIR, Settings
 from backend.core.types import Frame, HandActivity, Signals
 from backend.perception.perceptor import DefaultPerceptor
 from scripts.evaluate_pipeline import load_labels, truth_at
+from tests.clips import require_clip
 
 pytestmark = pytest.mark.models
 
@@ -50,7 +51,7 @@ def replay(name: str) -> list[tuple[list[str], Signals]]:
     rows = []
     with (
         closing(
-            open_source("file", str(directory / (name + ".mp4")), settings.target_fps, settings)
+            open_source("file", str(require_clip(name + ".mp4")), settings.target_fps, settings)
         ) as source,
         closing(DefaultPerceptor(settings)) as model,
     ):
@@ -108,7 +109,7 @@ def test_recorded_book_alarms() -> None:
     settings = get_settings()
     directory = ROOT_DIR / "data/sample_videos"
     result = evaluate_clip(
-        directory / "book.mp4",
+        require_clip("book.mp4"),
         load_labels(directory / "labels.csv")["book.mp4"],
         settings,
         load_builtin_profiles(settings.rules_dir)["exam_strict"],
