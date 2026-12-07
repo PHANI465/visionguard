@@ -118,7 +118,7 @@ jobs:
       # prompt embeddings, and the exported YOLO IRs.
       - name: Cache models
         id: models-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: models
           key: models-${{ runner.os }}-${{ hashFiles('scripts/download_models.py') }}
