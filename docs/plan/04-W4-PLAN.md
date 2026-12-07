@@ -107,7 +107,7 @@ Each phase: tests first where practical; ruff, mypy, pytest (+ `-m models` when 
 The human records the same 2-minute routine with and without glasses. Compare face presence, EAR/blink, gaze region and head pose between the two, and write the result to `docs/plan/reports/spectacles.md`.
 
 ### Then
-D3 leftovers (retention scheduler + dry-run, docs, Node 22), the VLM second opinion via the Claude API, and fatigue UI (PERCLOS/EAR/MAR).
+D3 leftovers: **done 2026-12-07** (retention scheduler + dry run + clean-up panel, docs, Node 22). Still to do: the VLM second opinion via the Claude API, and fatigue UI (PERCLOS/EAR/MAR).
 
 ## Dataset leads (verify licence and content before use)
 * HaGRIDv2 (hand gestures, 1M images, includes middle_finger): https://arxiv.org/abs/2412.01508, github.com/hukenovs/hagrid
