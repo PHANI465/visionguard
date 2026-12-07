@@ -335,7 +335,10 @@ Useful event names: `visionguard_started`, `session_failed`,
 ### Background jobs
 
 `beat` schedules one job: the retention purge, nightly at 03:15 UTC. `worker`
-executes it, and also handles summary regeneration and offline file replay.
+executes it, and also handles summary regeneration and offline file replay. The
+compose file sets `RETENTION_SCHEDULER=celery`, so the API process leaves the
+purge to beat. An admin can also preview and run it from **Settings → Retention**
+(`POST /api/v1/config/retention/purge`).
 
 ```bash
 # Run the purge now

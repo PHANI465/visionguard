@@ -132,6 +132,50 @@ SIGNAL_DOCS: dict[str, str] = {
         "Head-down looks of at least 2 s (pitch at or below -20 degrees) in the last 60 s, not counting "
         "looks with writing-like wrist motion. Never phone use by itself."
     ),
+    "hands_visible": "The primary person's hands the hand landmarker sees this frame: 0, 1 or 2.",
+    "hand_gesture": (
+        "The most notable gesture of the primary's hands: `open_palm`, `fist`, `point`, `peace`, `thumb`, "
+        "`middle_finger`, `pinch`, `other`, or `none` with no hand in view. Classified by the "
+        "HaGRIDv2-trained model, or by joint-angle rules without it."
+    ),
+    "rude_gesture": "A middle finger (with the gesture model, only at 80 % confidence or more).",
+    "hand_activity": (
+        "What the primary's hands did over the last couple of seconds: `writing` (pen grip, moving), "
+        "`scrolling` (the thumb moves while the hand stays put), `moving`, `still`, or `none`."
+    ),
+    "hands_hidden_down": (
+        "The head is down and neither hand is in view, once hands have been seen this session: hands "
+        "below the desk edge, where a phone would be."
+    ),
+    "ear_grip": "A curled hand held at the ear: a phone held edge-on, or an earpiece.",
+    "camera_moved": (
+        "Live sources: the camera itself moved. Monitoring pauses until the view settles; see the "
+        "`framing` field of `status` messages."
+    ),
+    "framing_off": (
+        "Live sources: the person has been outside the session's framing range (face position or size, "
+        "shoulders) for 3 s and was asked to readjust. Monitoring continues."
+    ),
+    "audio_active": (
+        "Sound arrived in the last 3 s. False for sessions that do not listen, and every other sound "
+        "signal is then false or empty."
+    ),
+    "sound_db": "Loudness of the latest second of sound in dBFS (0 is full scale), or empty.",
+    "sound_label": (
+        "What the latest second sounds like: `speech`, `whispering`, a ringtone or noise class from YAMNet, "
+        "`quiet`, or `none` without sound."
+    ),
+    "speech": "Someone spoke in the last 1.5 s.",
+    "whispering": "Whispering in the last 1.5 s.",
+    "phone_ring": "A ringtone or phone ring in the last 3 s.",
+    "background_noise": (
+        "At least 60 % of the last 10 s held sound that is neither speech nor desk work (the quiet-room "
+        "rule)."
+    ),
+    "second_voice": (
+        "Speech for 2 s while the subject's face is in view and their mouth stays still: someone else "
+        "talking, a call on speaker, or a recording."
+    ),
 }
 
 ACTIVITY_DOCS: dict[str, str] = {
@@ -356,6 +400,10 @@ SETTING_DOCS: dict[str, str] = {
         "purge."
     ),
     "upload_dir": "Uploaded videos, named by upload id.",
+    "recording_dir": (
+        "Session recordings for sessions started with recording on. Deleted with the session and by the "
+        "retention purge."
+    ),
     "rules_dir": (
         "Built-in rule-profile JSON. Read at startup to seed the database and by `POST "
         "/config/profiles/{name}/reset`."
@@ -380,6 +428,23 @@ SETTING_DOCS: dict[str, str] = {
         "`phone_episode` events. Off gives the single-subject pipeline of earlier releases."
     ),
     "max_tracked_people": "Most people tracked at once per session; anyone beyond it is ignored.",
+    "hands_enabled": (
+        "Run the MediaPipe hand landmarker (`hand_landmarker.task`) beside pose, face and objects. It feeds "
+        "the gesture signals and the phone-hold check. About 30-60 ms a frame on CPU."
+    ),
+    "hand_max_hands": "Hands detected per frame: two people's hands at most with the default.",
+    "hand_gesture_model": (
+        "Classify gestures with the HaGRIDv2-trained model (`hand_gestures.npz`). Off, or without the file, "
+        "joint-angle rules classify them."
+    ),
+    "audio_enabled": (
+        "Allow sound monitoring for sessions created with `audio: true` (YAMNet, `yamnet.tflite`). Off, no "
+        "session listens, whatever it asks for."
+    ),
+    "framing_gate_enabled": (
+        "For live sources: hold monitoring until the camera is set up, ask to readjust when the person "
+        "leaves the framing range, and pause when the camera moves."
+    ),
     "object_model": "Base name under `models_dir`. The default is the INT8 OpenVINO IR exported at 480 px.",
     "object_backend": "`auto` prefers OpenVINO, then ONNX, then PyTorch. Pin it to force one runtime.",
     "object_confidence": "Minimum detection confidence for a class to count as visible.",
@@ -423,6 +488,11 @@ SETTING_DOCS: dict[str, str] = {
     "retention_days": (
         "Default retention. The live value lives in `app_settings` (`PUT /config/retention`); the nightly "
         "purge deletes sessions older than it."
+    ),
+    "retention_scheduler": (
+        "Who runs the daily purge at 03:15 UTC: `in_process` (the API, for native and dev runs), `celery` "
+        "(beat, which the production compose file sets) or `off` (only an admin's `POST "
+        "/config/retention/purge`)."
     ),
     "webhook_timeout_seconds": "Per-attempt HTTP timeout for a webhook delivery.",
     "webhook_max_retries": (

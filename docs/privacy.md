@@ -13,12 +13,12 @@ depends on where you are, who you are watching, and why.
 
 | | Stored? |
 |---|---|
-| Video frames | **No.** Frames are processed in memory and discarded. |
+| Video frames | **No**, unless a session is started with **Record this session** ticked. Frames are processed in memory and discarded. A recorded session keeps the unblurred frames the pipeline saw as an MP4 (`RECORDING_DIR`), so it can be reviewed and labelled later. Off by default for every session. |
 | Snapshots of flagged moments | Only if `SAVE_FLAGGED_FRAMES=true` — **off by default**. One JPEG per anomaly event, every detected face blurred. |
 | Pose landmarks, head angles, eye/mouth ratios | As part of a 114-float feature vector, one row per activity classification (1 Hz), averaged over the window. |
 | Activity labels and anomaly events | Yes. This is the product. |
 | Face embeddings, face recognition, identity matching | **No.** There is no face recognition anywhere in this system. Faces are used for head pose, gaze and blinking, and the landmarks themselves are never serialised. |
-| Audio | **No.** There is no audio path at all. |
+| Audio | **No.** Sound is only analysed for sessions started with **Listen for sound** ticked (`audio: true`). The microphone's samples are classified one second at a time in memory (YAMNet: speech, whispering, ringing, noise) and discarded. Only the resulting signals reach the rules, and only anomaly events built from them are stored. No audio is recorded, transcribed or stored, recordings included. `AUDIO_ENABLED=false` turns the sound path off for every session. |
 | Session metadata you supply | Yes, as you supply it — `{"exam_name": "...", "student_id": "..."}`. This is usually the only directly identifying data in the database, so choose what you put there. |
 
 Uploaded videos are the exception worth stating plainly: if you upload a file to
@@ -32,6 +32,7 @@ can play it back. It is deleted with the session, and by the retention purge.
 | No stored frames | `SAVE_FLAGGED_FRAMES=false` |
 | Faces blurred when frames are stored | `BLUR_FACES_IN_SNAPSHOTS=true` |
 | 30-day retention, purged nightly | `RETENTION_DAYS=30` |
+| No recording, no sound | Each session opts in to **Record this session** and **Listen for sound** separately |
 | No public sign-up | `ALLOW_PUBLIC_REGISTRATION=false` |
 | No outbound data | No webhooks configured |
 | No emotion or stress inference | Not implemented; see below |
@@ -72,8 +73,9 @@ This was a deliberate exclusion, for two independent reasons:
    prohibition has applied since February 2025. Workplace and exam monitoring are
    exactly the two settings this project targets.
 
-Related exclusions, for the same reasons: no speech transcription (there is no
-audio path), no "deception detection", and no standalone productivity score for
+Related exclusions, for the same reasons: no speech transcription (the sound path
+detects that someone is speaking, never what is said), no voice identification, no
+"deception detection", and no standalone productivity score for
 the workplace profile. The focus score that does exist is an explicit, auditable
 ratio of labelled seconds — `100 × seconds(focused_work + reading + writing) /
 seconds(all labels except absent)` — not a judgement about a person.
@@ -117,23 +119,35 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json
 `RETENTION_DAYS` seeds the value on a fresh install; after that the database
 (`app_settings`) is authoritative, and `PUT /config/retention` changes it live.
 
-The nightly Celery job at 03:15 UTC then deletes, for everything older than the
-cutoff:
+Every day at 03:15 UTC the purge deletes, for everything older than the cutoff:
 
-- sessions, and by cascade their activity logs, anomaly events and summaries;
-- the snapshot directory of each deleted session;
+- finished sessions, and by cascade their activity logs, anomaly events and summaries;
+- the snapshot directory and the recording of each deleted session;
 - uploaded videos not referenced by a still-active session.
 
-Active sessions are never purged mid-run. Run it on demand with:
+Active sessions are never purged mid-run. `RETENTION_SCHEDULER` decides what runs
+it: Celery beat in the production compose file (`celery`), the API process itself
+for native and development runs (`in_process`, which also catches up at startup
+if a day was missed), or nothing (`off`). A Redis lock per daily slot keeps two
+processes from purging the same day twice.
+
+`GET /config/retention` also reports the last purge (`last_purge_at`,
+`last_purged_sessions`). An admin can check what would be deleted now, then delete
+it, under **Settings → Retention → Clean-up**, or with the API:
 
 ```bash
-docker compose -f docker-compose.prod.yml exec worker \
-  celery -A backend.workers.celery_app call backend.workers.celery_app.purge_expired
+# Report only (the default): counts and bytes, nothing deleted
+curl -X POST -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8080/api/v1/config/retention/purge
+# Delete
+curl -X POST -H "Authorization: Bearer $TOKEN" \
+  "http://localhost:8080/api/v1/config/retention/purge?dry_run=false"
 ```
 
-!!! warning "Retention needs the worker and beat running"
-    If you deploy without the `worker` and `beat` services, **nothing is ever
-    purged** and your stated retention period is fiction. Check that both are up.
+!!! warning "Retention needs its scheduler running"
+    With the production compose file, deploying without the `worker` and `beat`
+    services means **nothing is ever purged** and your stated retention period is
+    fiction. Check that both are up, and that `last_purge_at` keeps moving.
 
 ## Deleting a person's data
 
@@ -144,7 +158,7 @@ curl -X DELETE -H "Authorization: Bearer $TOKEN" \
 
 Admin only, returns 204. It deletes the session row — activity logs, anomaly
 events and the summary cascade — and removes the session's snapshot directory
-from disk.
+and recording from disk.
 
 To find every session belonging to a person, filter by whatever identifier you
 chose to put in session metadata (`GET /sessions?q=stu_12345`) or by `user_id` if
@@ -178,7 +192,8 @@ Before a deployment anyone outside your laptop can reach:
 - [ ] `WEBHOOK_ALLOW_PRIVATE_TARGETS=false` unless the network is isolated.
 - [ ] Postgres and Redis unpublished — the production compose file keeps them
       that way; check any override you added.
-- [ ] `worker` and `beat` running, so retention actually happens.
+- [ ] `worker` and `beat` running, so retention actually happens; check
+      `last_purge_at` in `GET /config/retention` a day later.
 - [ ] `SAVE_FLAGGED_FRAMES` considered rather than inherited.
 - [ ] Backups of Postgres and the `appdata` volume, with a rotation period you can
       reconcile with your retention promise.
