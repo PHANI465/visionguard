@@ -118,6 +118,10 @@ describe("createAnalyzer", () => {
     });
     expect(mp.handCreate.mock.calls[0]?.[1]).toMatchObject({ baseOptions: { modelAssetPath: HAND_MODEL_URL } });
 
+    // One warm-up frame each while the page still shows "Loading the models".
+    expect(pose.detectForVideo).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), 0);
+    expect(hand.detectForVideo).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), 0);
+
     const video = { videoWidth: 960, videoHeight: 540 } as HTMLVideoElement;
     const frame = analyzer.analyze(video, 1234);
     expect(pose.detectForVideo).toHaveBeenCalledWith(video, 1234);

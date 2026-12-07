@@ -14,6 +14,7 @@ export const POSE_MODEL_URL = `${GOOGLE_MODELS}/pose_landmarker/pose_landmarker_
 export const HAND_MODEL_URL = `${GOOGLE_MODELS}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`;
 export const GESTURE_WEIGHTS_URL = "/models/hand_gestures.web.json";
 export const DEMO_LIMITS = { maxPeople: 2, maxHands: 2 } as const;
+const WARM_UP_SIZE = 64; // px; any size compiles the shaders
 
 export interface PersonView {
   keypoints: Keypoint[];
@@ -89,6 +90,13 @@ export async function createAnalyzer(fetchJson: (url: string) => Promise<unknown
       numHands: DEMO_LIMITS.maxHands,
     }),
   );
+  // The first frame compiles the GPU shaders (seconds on a cold cache); do it while the page
+  // still says "Loading the models" rather than freezing the live view.
+  const blank = document.createElement("canvas");
+  blank.width = WARM_UP_SIZE;
+  blank.height = WARM_UP_SIZE;
+  pose.detectForVideo(blank, 0);
+  hand.detectForVideo(blank, 0);
   return {
     analyze(video, timestampMs) {
       const aspect = video.videoWidth / Math.max(1, video.videoHeight);
