@@ -25,14 +25,18 @@ from collections import Counter
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
+import numpy.typing as npt
 import torch
 from torch import nn
 
 from backend.core.types import FloatArray, HandGesture
 from backend.hands.gestures import classify, fingers
 from backend.hands.learned import MERGED, GestureModel, gesture_for, hand_features, mirror
+
+Array = npt.NDArray[Any]  # landmark and label arrays of any dtype
 
 SPLITS = ("train", "val", "test")
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,7 +56,7 @@ class TrainOptions:
     seed: int = 7
 
 
-def load_annotations(archive: Path, cache: Path) -> dict[str, np.ndarray]:
+def load_annotations(archive: Path, cache: Path) -> dict[str, Array]:
     """Every hand with 21 landmarks: points (N, 21, 2), labels, split, subject."""
     if cache.is_file():
         with np.load(cache, allow_pickle=False) as data:
@@ -96,7 +100,7 @@ def load_annotations(archive: Path, cache: Path) -> dict[str, np.ndarray]:
     return data
 
 
-def estimate_aspect(points: np.ndarray, sample: int = 200_000, seed: int = 0) -> float:
+def estimate_aspect(points: Array, sample: int = 200_000, seed: int = 0) -> float:
     """Frame width / height that the normalized landmarks came from. HaGRID gives no image size.
     In the right proportions a bone is as long lying across the picture as standing up in it:
     pick the aspect where the median relative length of near-horizontal and near-vertical
@@ -130,7 +134,7 @@ def estimate_aspect(points: np.ndarray, sample: int = 200_000, seed: int = 0) ->
     return best
 
 
-def features(points: np.ndarray, aspect: float, chunk: int = 200_000) -> FloatArray:
+def features(points: Array, aspect: float, chunk: int = 200_000) -> FloatArray:
     out = []
     for start in range(0, len(points), chunk):
         p = points[start : start + chunk].astype(np.float64)
@@ -139,7 +143,7 @@ def features(points: np.ndarray, aspect: float, chunk: int = 200_000) -> FloatAr
     return np.concatenate(out)
 
 
-def augmented(points: np.ndarray, aspect: float, rng: np.random.Generator, o: TrainOptions) -> FloatArray:
+def augmented(points: Array, aspect: float, rng: np.random.Generator, o: TrainOptions) -> FloatArray:
     p = points.astype(np.float64)
     p[..., 0] *= aspect * rng.uniform(1 - o.aspect_jitter, 1 + o.aspect_jitter, (len(p), 1))
     palm = np.linalg.norm(p[:, 9] - p[:, 0], axis=-1)[:, None, None]
@@ -186,15 +190,13 @@ def fit_temperature(logits: torch.Tensor, targets: torch.Tensor) -> float:
         optim.zero_grad()
         loss = loss_fn(logits / log_t.exp(), targets)
         loss.backward()
-        return loss
+        return cast(torch.Tensor, loss)
 
-    optim.step(closure)
+    optim.step(closure)  # type: ignore[no-untyped-call]  # torch's LBFGS.step is unannotated
     return float(log_t.exp())
 
 
-def train(
-    data: dict[str, np.ndarray], aspect: float, o: TrainOptions
-) -> tuple[GestureModel, dict[str, float]]:
+def train(data: dict[str, Array], aspect: float, o: TrainOptions) -> tuple[GestureModel, dict[str, float]]:
     torch.manual_seed(o.seed)
     rng = np.random.default_rng(o.seed)
     classes = [str(c) for c in data["classes"]]
@@ -253,10 +255,10 @@ def train(
     }
 
 
-def rule_gestures(points: np.ndarray, aspect: float) -> list[HandGesture]:
+def rule_gestures(points: Array, aspect: float) -> list[HandGesture]:
     out = []
     for hand in points:
-        world = np.zeros((21, 3))
+        world = np.zeros((21, 3), dtype=np.float32)
         world[:, 0] = hand[:, 0] * aspect
         world[:, 1] = hand[:, 1]
         out.append(classify(fingers(world)))
@@ -279,7 +281,7 @@ def scores(truth: list[HandGesture], predicted: list[HandGesture]) -> dict[str, 
 
 
 def evaluate(
-    model: GestureModel, data: dict[str, np.ndarray], aspect: float, rule_sample: int
+    model: GestureModel, data: dict[str, Array], aspect: float, rule_sample: int
 ) -> dict[str, object]:
     classes = model.classes
     test = np.flatnonzero(data["split"] == 2)
@@ -325,7 +327,7 @@ def evaluate(
 
 
 def save(model: GestureModel, path: Path) -> None:
-    arrays: dict[str, np.ndarray] = {
+    arrays: dict[str, Array] = {
         "layers": np.asarray(len(model.weights)),
         "mean": model.mean.astype(np.float32),
         "std": model.std.astype(np.float32),
