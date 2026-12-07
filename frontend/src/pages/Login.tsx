@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { errorMessage } from "../api/client";
 import { authApi, useAuthConfig } from "../api/endpoints";
+import { DEMO_CREDENTIALS, isDemoMode } from "../demo/mode";
 import { useAuthStore } from "../store/auth";
 import { useUiStore } from "../store/ui";
 import { loginSchema, registerSchema } from "../types/api";
@@ -16,11 +17,12 @@ export default function Login() {
   const needsAdmin = authConfig.data?.needs_admin ?? false;
   const [mode, setMode] = useState<"login" | "register">("login");
   const [serverError, setServerError] = useState<string | null>(null);
+  const demo = isDemoMode();
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<{
     username: string;
     email?: string;
     password: string;
-  }>();
+  }>({ defaultValues: demo ? { ...DEMO_CREDENTIALS } : undefined });
 
   const onSubmit = handleSubmit(async (values) => {
     setServerError(null);
@@ -89,10 +91,19 @@ export default function Login() {
             Back to sign in
           </button>
         )}
-        {import.meta.env.VITE_USE_MOCKS === "true" && (
-          <p className="mt-4 text-sm text-slate-600 dark:text-slate-300">
-            Demo (mocks): <code>admin</code> / <code>admin-password-123</code>
-          </p>
+        {demo && (
+          <div className="mt-4 space-y-2 text-sm text-slate-600 dark:text-slate-300">
+            <p>
+              Public demo with sample data: the sign-in is filled in (<code>{DEMO_CREDENTIALS.username}</code> /{" "}
+              <code>{DEMO_CREDENTIALS.password}</code>), so just press Sign in.
+            </p>
+            <p>
+              <Link className="font-semibold text-emerald-800 underline dark:text-emerald-400" to="/try">
+                Or try the AI on your own camera
+              </Link>
+              , which runs in your browser.
+            </p>
+          </div>
         )}
       </div>
     </main>

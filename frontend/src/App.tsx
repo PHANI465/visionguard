@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { Moon, Sun } from "lucide-react";
+import { isDemoMode, REPO_URL } from "./demo/mode";
 import { useMe } from "./api/endpoints";
 import { Loading } from "./components/ui";
 import { roleAtLeast, useAuthStore } from "./store/auth";
@@ -13,6 +14,19 @@ const Sessions = lazy(() => import("./pages/Sessions"));
 const SessionDetail = lazy(() => import("./pages/SessionDetail"));
 const Analytics = lazy(() => import("./pages/Analytics"));
 const Settings = lazy(() => import("./pages/Settings"));
+const TryLive = lazy(() => import("./pages/TryLive"));
+
+function DemoBanner() {
+  return (
+    <div className="border-b border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-50">
+      <p className="mx-auto max-w-7xl px-4 py-2 text-sm">
+        Demo with sample data: no server is running, so the Monitor feed is simulated.{" "}
+        <Link className="font-semibold underline" to="/try">Try the real models on your camera</Link> or read the{" "}
+        <a className="font-semibold underline" href={REPO_URL} target="_blank" rel="noreferrer">source on GitHub</a>.
+      </p>
+    </div>
+  );
+}
 
 export function RequireAuth({ children, minRole }: { children: ReactNode; minRole?: Role }) {
   const token = useAuthStore((s) => s.accessToken);
@@ -38,6 +52,7 @@ function Shell() {
     `rounded px-3 py-2 text-sm font-medium ${isActive ? "bg-emerald-700 text-white" : "hover:bg-slate-200 dark:hover:bg-slate-800"}`;
   return (
     <div className="min-h-screen">
+      {isDemoMode() && <DemoBanner />}
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:bg-white focus:p-2 dark:focus:bg-slate-900">
         Skip to content
       </a>
@@ -51,6 +66,7 @@ function Shell() {
             <NavLink to="/sessions" className={linkCls}>Sessions</NavLink>
             <NavLink to="/analytics" className={linkCls}>Analytics</NavLink>
             <NavLink to="/settings" className={linkCls}>Settings</NavLink>
+            <NavLink to="/try" className={linkCls}>Try live</NavLink>
           </nav>
           <div className="ml-auto flex items-center gap-3">
             <span className="text-sm" aria-label={`Signed in as ${user?.username ?? ""} (${user?.role ?? ""})`}>
@@ -101,6 +117,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Suspense fallback={<Loading />}><Login /></Suspense>} />
+      <Route path="/try" element={<Suspense fallback={<Loading />}><TryLive /></Suspense>} />
+      {isDemoMode() && <Route path="/" element={<Navigate to="/try" replace />} />}
       <Route
         path="/*"
         element={

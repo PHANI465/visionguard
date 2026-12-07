@@ -35,3 +35,6 @@ data/external/
 # Intel GPU compiler dumps written when OpenVINO probes the iGPU
 *.errors.txt
 site/
+
+# Vercel CLI project link (local only)
+.vercel/
