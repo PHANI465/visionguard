@@ -201,7 +201,7 @@ jobs:
       # Built one at a time (the backend image carries the whole ml extra) and
       # never pushed: this job only proves the Dockerfiles still build.
       - name: Build backend image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: Dockerfile.backend
@@ -211,7 +211,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=backend
 
       - name: Build frontend image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: Dockerfile.frontend
