@@ -171,6 +171,11 @@ export const wsMessageSchema = z.discriminatedUnion("type", [
         track_id: z.number().nullable().optional(),
       }),
     ),
+    // W4 P4: what the microphone hears (sessions with sound monitoring).
+    audio: z
+      .object({ level_db: z.number().nullable(), label: z.string(), speech: z.boolean() })
+      .nullable()
+      .optional(),
     // W4 P3: hand landmarks (21 × x, y). Optional: older servers do not send them.
     hands: z
       .array(

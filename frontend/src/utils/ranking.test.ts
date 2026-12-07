@@ -25,6 +25,7 @@ function session(partial: Partial<SessionListItem> & Pick<SessionListItem, "id">
     max_severity: 0,
     live: null,
     record: false,
+    audio: false,
     ...partial,
   };
 }

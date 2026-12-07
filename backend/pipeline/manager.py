@@ -4,15 +4,20 @@ from threading import RLock
 from typing import Protocol, runtime_checkable
 from uuid import UUID
 
+import structlog
+
 from backend.activity.hybrid import build_classifier
 from backend.anomaly.scorer import build_scorer
+from backend.audio.monitor import AudioMonitor
 from backend.config import Settings
-from backend.core.protocols import EventSink, FrameSource, Perceptor, SnapshotStore, SourceError
+from backend.core.protocols import AudioSource, EventSink, FrameSource, Perceptor, SnapshotStore, SourceError
 from backend.core.rules import RuleProfile
 from backend.core.types import SourceType
 from backend.perception.framing import FramingGate
 from backend.pipeline.recording import SessionRecorder
 from backend.pipeline.runner import OverlayBuilder, SessionRunner
+
+log = structlog.get_logger()
 
 
 class CapacityError(RuntimeError):
@@ -74,6 +79,7 @@ class PipelineManager:
         profile: RuleProfile,
         *,
         record: bool = False,
+        audio: bool = False,
     ) -> SessionRunner:
         key = UUID(str(session_id))
         with self._lock, ExitStack() as resources:
@@ -107,11 +113,23 @@ class PipelineManager:
                 source_opened=True,
                 recorder=SessionRecorder(settings.recording_dir, key, target_fps) if record else None,
                 framing=FramingGate() if settings.framing_gate_enabled and source.is_live else None,
+                audio=self._audio(source, settings) if audio else None,
             )
             runner.start()
             resources.pop_all()
             self._sessions[key] = runner
             return runner
+
+    @staticmethod
+    def _audio(source: FrameSource, settings: Settings) -> AudioMonitor | None:
+        """Sound monitoring when the source carries sound and the YAMNet model is installed."""
+        model = settings.models_dir / "yamnet.tflite"
+        if not settings.audio_enabled or not isinstance(source, AudioSource) or not model.is_file():
+            log.info("audio_unavailable", source=source.source_type.value, model=model.is_file())
+            return None
+        from backend.audio.analyzer import YamnetAnalyzer  # MediaPipe audio: only when used
+
+        return AudioMonitor(source, YamnetAnalyzer(model))
 
     def stop(self, session_id: UUID | str) -> None:
         runner = self.get(session_id)

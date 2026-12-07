@@ -56,6 +56,7 @@ class SessionManager(Protocol):
         profile: RuleProfile,
         *,
         record: bool = False,
+        audio: bool = False,
     ) -> LiveSession: ...
 
     def stop(self, session_id: uuid.UUID | str) -> None: ...

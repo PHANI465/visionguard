@@ -9,6 +9,7 @@ import { OverlayCanvas, type OverlayLayers, DEFAULT_LAYERS } from "../components
 
 const NO_LAYERS: OverlayLayers = { skeleton: false, face: false, objects: false, labels: false };
 import { CameraGuidance, FramingBanner } from "../components/CameraGuidance";
+import { SoundChip } from "../components/SoundChip";
 import { SnapshotImage } from "../components/SnapshotImage";
 import { ActivityBadge, Badge, Empty, ErrorState, Loading, SeverityGauge } from "../components/ui";
 import { useBrowserCamera } from "../hooks/useBrowserCamera";
@@ -116,7 +117,12 @@ export function LiveTile({
   const toast = useUiStore((s) => s.toast);
   const isBrowser = session.source_type === "browser";
   const ingestFallback = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/ws/ingest/${session.id}`;
-  const camera = useBrowserCamera({ ingestUrl: session.ingest_url ?? ingestFallback, targetFps: session.target_fps, enabled: enableCamera && isBrowser });
+  const camera = useBrowserCamera({
+    ingestUrl: session.ingest_url ?? ingestFallback,
+    targetFps: session.target_fps,
+    enabled: enableCamera && isBrowser,
+    audio: session.audio,
+  });
   const getOverlay = useCallback(() => liveStoreFor(session.id).getState().overlay, [session.id]);
   const getFraming = useCallback(() => liveStoreFor(session.id).getState().status?.framing, [session.id]);
   const severity = overlay?.severity ?? (anomalies[0]?.severity ?? 0);
@@ -165,6 +171,7 @@ export function LiveTile({
         <FramingBanner framing={status?.framing} message={status?.message ?? null} />
         <div className="absolute left-2 top-2 flex gap-2">
           <ActivityBadge label={activity?.label ?? null} />
+          {session.audio && <SoundChip audio={overlay?.audio ?? null} blocked={isBrowser && camera.micState === "blocked"} />}
           <Badge level={levelFromSeverity(severity)}>{levelFromSeverity(severity)}</Badge>
         </div>
       </div>
@@ -271,6 +278,7 @@ export function NewSessionDialog({ onCreated }: { onCreated: (id: string) => voi
   const [metadata, setMetadata] = useState("exam_name=CS301 Midterm\nstudent_id=stu_12345");
   const [consent, setConsent] = useState(false);
   const [record, setRecord] = useState(false);
+  const [audio, setAudio] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const profiles = useProfiles();
@@ -296,6 +304,7 @@ export function NewSessionDialog({ onCreated }: { onCreated: (id: string) => voi
         target_fps: fps,
         metadata: parseMetadata(metadata),
         record,
+        audio,
       });
     },
     onSuccess: (s) => {
@@ -374,15 +383,22 @@ export function NewSessionDialog({ onCreated }: { onCreated: (id: string) => voi
                 deleted with the session (retention settings apply).
               </span>
             </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={audio} onChange={(e) => setAudio(e.target.checked)} />
+              <span>
+                Listen for sound: speech, a second voice, whispering, a phone ringing and background noise.
+                Uses the microphone (or the video&apos;s own sound). Sound is analysed live and never stored.
+              </span>
+            </label>
             <div className="rounded border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:bg-amber-950 dark:text-amber-100" role="note">
-              <strong>Consent notice:</strong> this session captures video for activity monitoring and anomaly
-              detection. Snapshots of flagged events{record ? ", and a full video recording," : ""} may be stored
+              <strong>Consent notice:</strong> this session captures video{audio ? " and listens to sound" : ""} for
+              activity monitoring and anomaly detection. Snapshots of flagged events{record ? ", and a full video recording," : ""} may be stored
               according to the retention settings.
               Do not start a camera session without the subject's knowledge and consent.
             </div>
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} required />
-              I confirm consent has been obtained and understand video will be monitored.
+              I confirm consent has been obtained and understand video{audio ? " and sound" : ""} will be monitored.
             </label>
             {fileError && <p role="alert" className="text-sm text-red-700">{fileError}</p>}
             <div className="flex gap-2">

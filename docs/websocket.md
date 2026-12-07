@@ -107,6 +107,11 @@ Severity colours used by the dashboard: none `#16a34a`, low `#eab308`, medium
   "objects": [
     { "label": "phone", "confidence": 0.77, "bbox": [0.6, 0.5, 0.7, 0.65], "track_id": 3 }
   ],
+  "hands": [
+    { "landmarks": [[0.62, 0.55], "… 21 total …"], "side": "right",
+      "gesture": "open_palm", "primary": true }
+  ],
+  "audio": { "level_db": -38.2, "label": "speech", "speech": true },
   "severity": 0.41,
   "level": "low"
 }
@@ -117,6 +122,13 @@ on, not by `width`/`height` (those tell you the source aspect ratio). Keypoints
 are `[x, y, visibility]` in MediaPipe's 33-landmark order; the skeleton edges are
 `POSE_CONNECTIONS` in `backend/core/types.py`, mirrored in
 `frontend/src/utils/pose.ts`.
+
+`hands` carries MediaPipe's 21 hand landmarks as `[x, y]`, the side, and the
+gesture (`open_palm`, `fist`, `point`, `peace`, `thumb`, `middle_finger`, `pinch`
+or `other`). `primary` marks the hands of the person being monitored. `audio` is
+`null` unless the session listens for sound. `level_db` is the loudness of the
+last second in dBFS, and `label` names what was heard, such as `speech`,
+`whispering`, `ringing`, `noise` or `quiet`.
 
 !!! warning "Overlays are the first thing dropped"
     Under backpressure the event bus discards overlay messages before anything
@@ -136,7 +148,20 @@ are `[x, y, visibility]` in MediaPipe's 33-landmark order; the skeleton edges ar
   "baseline_progress": 0.45,
   "frames_processed": 140,
   "frames_dropped": 0,
-  "message": null
+  "message": null,
+  "framing": {
+    "phase": "checking",
+    "checks": [
+      { "id": "face", "ok": true, "required": true },
+      { "id": "position", "ok": true, "required": true },
+      { "id": "distance", "ok": false, "required": true },
+      { "id": "shoulders", "ok": true, "required": true },
+      { "id": "hands", "ok": false, "required": false }
+    ],
+    "hold_progress": 0.0,
+    "zone": [0.25, 0.12, 0.75, 0.70],
+    "face_height": [0.12, 0.60]
+  }
 }
 ```
 
@@ -148,6 +173,22 @@ terminal state, or a baseline calibration failure.
 
 `frames_dropped` counts frames the source discarded because the pipeline was
 busy. A steady rise means you are asking for more FPS than this machine can do.
+
+`framing` is set for live sources (webcam, browser, RTSP) and `null` for files.
+It drives the camera setup step:
+
+- `checking`: setup. Nothing is monitored yet. Once every required check has
+  held for 2 s (`hold_progress` counts 0 → 1), monitoring starts.
+- `ok`: monitoring.
+- `readjust`: the person has been outside the framing range for 3 s. Monitoring
+  continues, the `framing_readjust` rule raises a low alert, and the dashboard asks
+  them to move back.
+- `moved`: the camera itself moved. Monitoring pauses until the view settles.
+
+`zone` is the one framing range for the whole session: the face centre must stay
+inside `(x1, y1, x2, y2)`, and the face box height must stay within the
+`face_height` share of the frame. A status message is also sent whenever
+`framing` changes.
 
 ### `session` — lifecycle
 
@@ -195,10 +236,13 @@ sequenceDiagram
     participant C as Browser
     participant S as Server
     C->>S: WS connect /ws/ingest/{id}?token=
-    C->>S: {"type":"hello","width":1280,"height":720,"fps":5}
-    S-->>C: {"type":"ack","accepted":true}
+    C->>S: {"type":"hello","width":1280,"height":720,"fps":5,"audio_sample_rate":48000}
+    S-->>C: {"type":"ack","accepted":true,"audio":true}
     loop at most target_fps per second
         C->>S: binary JPEG frame
+    end
+    opt the session was created with audio: true
+        C->>S: binary "VGA1" + int16 PCM, about every 250 ms
     end
     S-->>C: {"type":"throttle","fps":5}
     note over C,S: sent when the client exceeds 1.5x target_fps
@@ -212,6 +256,13 @@ Requirements:
 - Then send **binary** messages, one JPEG per frame. Quality around 0.7, longest
   side at most 960 px. Text frames after `hello` are ignored.
 - A frame larger than **2 MB** is dropped.
+- **Sound** (sessions created with `audio: true`): put `audio_sample_rate` in the
+  `hello`. The `ack` says `"audio": true` when the server will listen. Then send
+  binary messages that start with the 4 ASCII bytes `VGA1`, followed by mono
+  little-endian int16 PCM at that rate (8–96 kHz; at most 256 KiB per message).
+  These are never counted against the frame rate. Any other binary message is a
+  JPEG. The server resamples to 16 kHz, classifies each second (speech,
+  whispering, ringing, noise) and discards the samples.
 - Stay at or below the session's `target_fps`. Above 1.5× it, the server sends
   `{"type":"throttle","fps":N}` at most once every 5 s. Honour it: frames beyond
   the pipeline's capacity are discarded anyway, because the source keeps only the

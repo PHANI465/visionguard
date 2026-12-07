@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 import numpy as np
 import structlog
 
+from backend.audio.monitor import AudioMonitor
 from backend.config import Settings
 from backend.core.events import (
     ActivityEvent,
@@ -94,6 +95,7 @@ class SessionRunner(Thread):
         source_opened: bool = False,
         recorder: SessionRecorder | None = None,
         framing: FramingGate | None = None,
+        audio: AudioMonitor | None = None,
     ) -> None:
         super().__init__(name=f"visionguard-{session_id}", daemon=True)
         self.session_id = UUID(str(session_id))
@@ -112,6 +114,7 @@ class SessionRunner(Thread):
         self._opened = source_opened
         self._recorder = recorder
         self._framing = framing
+        self._audio = audio
         self._message: str | None = None
         self._framing_status: FramingStatus | None = None
         self._stopping = Event()
@@ -221,6 +224,7 @@ class SessionRunner(Thread):
         self._record(frame)
         fused = self.perceptor.process(frame)
         self._last_frame_ts = fused.timestamp
+        self._hear(fused)
         framing = self._framing.update(frame, fused) if self._framing is not None else None
         if framing is not None:
             fused.signals.camera_moved = framing.phase == FramingPhase.MOVED
@@ -273,6 +277,17 @@ class SessionRunner(Thread):
         self._maybe_status(
             fused, state, failure or (framing.message if framing is not None else None), framing
         )
+
+    def _hear(self, fused: FusedFeatures) -> None:
+        """Sound into the frame's signals. A failing audio branch is switched off, not fatal."""
+        if self._audio is None:
+            return
+        try:
+            self._audio.update(fused)
+        except Exception:
+            log.exception("audio_failed", session_id=str(self.session_id))
+            audio, self._audio = self._audio, None
+            audio.close()
 
     def _tick(self, fused: FusedFeatures) -> float:
         self._times.append(fused.timestamp)
@@ -338,7 +353,9 @@ class SessionRunner(Thread):
                 except Exception as exc:
                     self.error = self.error or str(exc) or type(exc).__name__
                     log.exception("tracking_finish_failed", session_id=str(self.session_id))
-            for resource in (self.perceptor, self.source):
+            for resource in (self.perceptor, self.source, self._audio):
+                if resource is None:
+                    continue
                 try:
                     resource.close()
                 except Exception as exc:

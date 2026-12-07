@@ -1372,6 +1372,11 @@ export interface components {
              * @default false
              */
             record: boolean;
+            /**
+             * Audio
+             * @default false
+             */
+            audio: boolean;
         };
         /**
          * SessionLive
@@ -1449,6 +1454,11 @@ export interface components {
              * @default false
              */
             record: boolean;
+            /**
+             * Audio
+             * @default false
+             */
+            audio: boolean;
             recording?: components["schemas"]["RecordingOut"] | null;
         };
         /** SessionPatchIn */

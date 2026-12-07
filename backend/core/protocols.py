@@ -16,6 +16,7 @@ from backend.core.types import (
     ActivityPrediction,
     AnomalyResult,
     BBox,
+    FloatArray,
     Frame,
     FusedFeatures,
     ImageArray,
@@ -62,11 +63,25 @@ class FrameSource(Protocol):
 
 
 @runtime_checkable
+class AudioSource(Protocol):
+    """A source that also carries sound (W4 P4): the browser microphone, a video's audio track."""
+
+    def audio_until(self, ts: float) -> list[tuple[FloatArray, float]]:
+        """Mono float32 chunks at 16 kHz as (samples, epoch seconds of the last sample), in
+        order, available up to ``ts`` (a frame timestamp). Each chunk is returned once."""
+        ...
+
+
+@runtime_checkable
 class BrowserFrameSource(FrameSource, Protocol):
     """A FrameSource fed by /ws/ingest: the API layer pushes JPEG bytes into it."""
 
     def push_jpeg(self, data: bytes, received_ts: float) -> bool:
         """Decode and publish one frame. Returns False (and drops it) if undecodable."""
+        ...
+
+    def push_audio(self, pcm16: bytes, sample_rate: int, received_ts: float) -> bool:
+        """Queue little-endian int16 mono samples that ended at ``received_ts``. False if invalid."""
         ...
 
     @property

@@ -333,6 +333,20 @@ class Signals:
     # W4 framing gate: the subject has been outside the framing range (face position or size,
     # shoulders) for a while and was asked to readjust. Monitoring continues.
     framing_off: bool = False
+    # W4 P4 audio (sessions with sound monitoring; all false/None without it). audio_active: sound
+    # arrived in the last few seconds. sound_db: the latest second's level (dBFS). sound_label:
+    # what is heard ("speech", "whispering", a ringtone or noise class, "quiet"). speech /
+    # whispering / phone_ring: heard in the last moments. background_noise: sustained sound that
+    # is not speech or desk work (the quiet-room rule). second_voice: speech while the subject's
+    # mouth stays still (someone else talking, a call on speaker, a recording).
+    audio_active: bool = False
+    sound_db: float | None = None
+    sound_label: str = "none"
+    speech: bool = False
+    whispering: bool = False
+    phone_ring: bool = False
+    background_noise: bool = False
+    second_voice: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

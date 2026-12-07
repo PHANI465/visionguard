@@ -10,10 +10,14 @@ from uuid import UUID
 
 import cv2
 import numpy as np
+import structlog
 
+from backend.audio.sources import AudioChunks, FileAudio
 from backend.config import Settings
 from backend.core.protocols import FrameSource, SourceError
-from backend.core.types import Frame, ImageArray, SourceType
+from backend.core.types import FloatArray, Frame, ImageArray, SourceType
+
+log = structlog.get_logger()
 
 
 @dataclass(frozen=True)
@@ -57,6 +61,9 @@ class FileSource(_Source):
     source_type = SourceType.FILE
     is_live = False
     _capture: cv2.VideoCapture | None = None
+    _path: Path | None = None
+    _audio: FileAudio | None = None
+    _audio_failed = False
 
     def open(self) -> None:
         if self._capture is not None:
@@ -78,6 +85,7 @@ class FileSource(_Source):
             cap.release()
             raise SourceError(f"Cannot open video with a valid frame rate: {path}")
         self._capture = cap
+        self._path = path
         self._native_fps = fps
         self._opened_ts = time.time()
         self._index = self._sample = 0
@@ -110,10 +118,23 @@ class FileSource(_Source):
         self._sample += 1
         return self._frame(np.asarray(image, dtype=np.uint8), ts)
 
+    def audio_until(self, ts: float) -> list[tuple[FloatArray, float]]:
+        """The video's sound up to frame time ``ts`` (nothing if it has no audio track)."""
+        if self._audio is None and not self._audio_failed and self._path is not None:
+            try:
+                self._audio = FileAudio(self._path, self._opened_ts)
+            except Exception:  # no track, or a format PyAV cannot read: video only
+                log.info("file_audio_unavailable", source=self.source_id)
+                self._audio_failed = True
+        return self._audio.until(ts) if self._audio is not None else []
+
     def close(self) -> None:
         if self._capture is not None:
             self._capture.release()
             self._capture = None
+        if self._audio is not None:
+            self._audio.close()
+            self._audio = None
 
 
 class _LatestSource(_Source):
@@ -178,6 +199,17 @@ class _LatestSource(_Source):
 
 class BrowserSource(_LatestSource):
     source_type = SourceType.BROWSER
+
+    def __init__(self, source_id: str, target_fps: float, settings: Settings) -> None:
+        super().__init__(source_id, target_fps, settings)
+        self._audio = AudioChunks()
+
+    def push_audio(self, pcm16: bytes, sample_rate: int, received_ts: float) -> bool:
+        return self._audio.push_pcm16(pcm16, sample_rate, received_ts)
+
+    def audio_until(self, ts: float) -> list[tuple[FloatArray, float]]:
+        # Sound and frames are both stamped on arrival; whatever has arrived is current.
+        return self._audio.take()
 
     def push_jpeg(self, data: bytes, received_ts: float) -> bool:
         if not data or not math.isfinite(received_ts):

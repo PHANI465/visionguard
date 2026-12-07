@@ -112,6 +112,7 @@ describe("useBrowserCamera", () => {
     const stream = {
       getTracks: () => [{ stop: stopTrack }],
       getVideoTracks: () => [{ getSettings: () => ({ width: 1280, height: 720 }), stop: stopTrack }],
+      getAudioTracks: () => [],
     };
     Object.defineProperty(navigator, "mediaDevices", {
       configurable: true,
@@ -120,9 +121,32 @@ describe("useBrowserCamera", () => {
     const { result, unmount } = renderHook(() => useBrowserCamera({ targetFps: 5 }));
     await act(async () => { await result.current.start(); });
     expect(result.current.state).toBe("streaming");
+    expect(result.current.micState).toBe("off");
     act(() => result.current.stop());
     expect(stopTrack).toHaveBeenCalled();
     expect(result.current.state).toBe("stopped");
+    unmount();
+  });
+
+  it("asks for the raw microphone and keeps the camera when the microphone is blocked", async () => {
+    const stream = {
+      getTracks: () => [],
+      getVideoTracks: () => [{ getSettings: () => ({ width: 640, height: 480 }), stop: vi.fn() }],
+      getAudioTracks: () => [],
+    };
+    const getUserMedia = vi.fn((constraints: MediaStreamConstraints) =>
+      constraints.audio ? Promise.reject(new DOMException("blocked", "NotAllowedError")) : Promise.resolve(stream),
+    );
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+    const { result, unmount } = renderHook(() => useBrowserCamera({ targetFps: 5, audio: true }));
+    await act(async () => { await result.current.start(); });
+    expect(getUserMedia).toHaveBeenNthCalledWith(1, {
+      video: true,
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+    });
+    expect(getUserMedia).toHaveBeenNthCalledWith(2, { video: true, audio: false });
+    expect(result.current.state).toBe("streaming");
+    expect(result.current.micState).toBe("blocked");
     unmount();
   });
 });

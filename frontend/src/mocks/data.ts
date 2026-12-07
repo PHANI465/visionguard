@@ -229,6 +229,7 @@ function buildDb(): MockDb {
       anomaly_count: summary?.anomaly_count ?? 3,
       max_severity: summary?.max_severity ?? 0.4,
       record: i === 2,
+      audio: false,
       recording:
         i === 2
           ? {

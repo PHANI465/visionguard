@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     # The HaGRIDv2-trained gesture MLP (models/hand_gestures.npz, scripts/train_gestures.py);
     # off, or without the file, the joint-angle rules classify gestures.
     hand_gesture_model: bool = True
+    # W4 P4: sound monitoring for sessions that ask for it (models/yamnet.tflite).
+    audio_enabled: bool = True
     # W4 camera framing gate for live sources: a start check and a pause when the camera moves.
     framing_gate_enabled: bool = True
     # W3 people tracking (stream B3): persistent person IDs, re-ID, seats, phone episodes.

@@ -122,6 +122,50 @@
       "severity": 0.4,
       "cooldown_s": 60,
       "enabled": true
+    },
+    {
+      "id": "second_voice",
+      "description": "A voice heard while the subject's mouth is still: someone else talking, a call on speaker (medium)",
+      "signal": "second_voice",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 0,
+      "severity": 0.75,
+      "cooldown_s": 30,
+      "enabled": true
+    },
+    {
+      "id": "whispering",
+      "description": "Whispering heard (medium)",
+      "signal": "whispering",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 1,
+      "severity": 0.7,
+      "cooldown_s": 30,
+      "enabled": true
+    },
+    {
+      "id": "phone_ring",
+      "description": "A phone ringing (medium)",
+      "signal": "phone_ring",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 0,
+      "severity": 0.7,
+      "cooldown_s": 30,
+      "enabled": true
+    },
+    {
+      "id": "background_noise",
+      "description": "Sustained background noise: the room must be quiet (medium)",
+      "signal": "background_noise",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 0,
+      "severity": 0.65,
+      "cooldown_s": 60,
+      "enabled": true
     }
   ],
   "thresholds": {

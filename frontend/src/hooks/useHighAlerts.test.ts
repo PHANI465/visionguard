@@ -27,6 +27,7 @@ function s(id: string, level: SessionListItem["live"] extends infer L ? L : neve
     max_severity: 0,
     live: level,
     record: false,
+    audio: false,
   };
 }
 

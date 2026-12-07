@@ -40,6 +40,12 @@ class IngestLimits:
     throttle_tolerance: float = 1.5  # allowed burst over target_fps before asking the client to slow down
     throttle_notice_s: float = 5.0
     hello_timeout_s: float = 10.0
+    # Microphone chunks (W4 P4): binary messages starting with AUDIO_TAG, then little-endian
+    # int16 mono PCM at the hello's ``audio_sample_rate``. Anything else binary is a JPEG frame.
+    max_audio_bytes: int = 256 * 1024
+
+
+AUDIO_TAG = b"VGA1"
 
 
 async def _authorize(ws: WebSocket, session_id: str, minimum: str) -> tuple[AppState, User, Session] | None:
@@ -130,7 +136,9 @@ async def browser_ingest(ws: WebSocket, session_id: str) -> None:
         if not isinstance(hello, dict) or hello.get("type") != "hello":
             await ws.close(code=WsCodes.bad_message, reason="expected hello")
             return
-        await ws.send_json({"type": "ack", "accepted": True})
+        rate = hello.get("audio_sample_rate")
+        audio_rate = int(rate) if session.audio and isinstance(rate, int | float) and rate > 0 else None
+        await ws.send_json({"type": "ack", "accepted": True, "audio": audio_rate is not None})
         arrivals: collections.deque[float] = collections.deque()
         last_notice = 0.0
         max_rate = session.target_fps * IngestLimits.throttle_tolerance
@@ -141,6 +149,10 @@ async def browser_ingest(ws: WebSocket, session_id: str) -> None:
             data = message.get("bytes")
             if data is None:
                 continue  # ignore stray text frames
+            if data[:4] == AUDIO_TAG:
+                if audio_rate is not None and len(data) <= IngestLimits.max_audio_bytes:
+                    await anyio.to_thread.run_sync(source.push_audio, data[4:], audio_rate, time.time())
+                continue
             if len(data) > IngestLimits.max_frame_bytes:
                 continue
             now = time.monotonic()

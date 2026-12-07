@@ -96,6 +96,8 @@ Each phase: tests first where practical; ruff, mypy, pytest (+ `-m models` when 
 * Signals: `speech`, `whisper`, `second_voice` (speaker-change heuristic), `phone_ring`, `background_noise_db`/`noise_class`. Rules per the severity table; exam_strict/security_strict flag sustained background noise.
 * "Talking" fuses mouth movement + speech audio; "phone call" can use held phone + speech.
 
+**P4 status (2026-12-06): built.** Opt-in per session ("Listen for sound"). The browser sends the raw microphone (noise suppression, echo cancellation and gain control off, so background noise and whispers stay audible) as 16 kHz PCM on the ingest socket; file sessions use the video's own sound. YAMNet (MediaPipe audio classifier, about 5 ms per second of sound) labels each second; `backend/audio/monitor.py` turns the seconds into signals. Second voice = speech while the subject's face is seen and the mouth stays still (MAR standard deviation under 0.03, against 0.08 for talking). Sample clips: talking.mp4 speech in 32 of 40 s; phone.mp4 speech only at 47-49 s, inside the labelled call; the other six are silent. A failing audio branch is switched off, not fatal. Not done: server webcam/RTSP sound (needs a capture library and a device choice) and fusing speech into the calling rule (held phone + speech).
+
 ### P5: data and training
 * Phone detector: fine-tune on Kaggle with frames from recorded user sessions (P2) + Roboflow hand-phone sets (CC BY 4.0; check each licence). The A3 lesson was that generic phone images don't transfer, so domain-matched webcam frames come first.
 * Behaviour eval: OEP (already in `data/external/oep`, research only) + Mendeley "Cheating Scenario Dataset in Online Exam" (13 classes, including looked-down).

@@ -5,9 +5,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 import httpx
+import numpy as np
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
+from backend.api.routers.ws import AUDIO_TAG, IngestLimits
+from backend.core.protocols import AudioSource
 from tests.test_api.conftest import Harness, Script, write_video
 
 
@@ -161,7 +164,7 @@ def test_browser_ingest_feeds_pipeline(make_harness: Callable[..., Harness]) -> 
 
     with h.client.websocket_connect(f"/ws/ingest/{sid}?token={h.token(admin)}") as ws:
         ws.send_json({"type": "hello", "width": 64, "height": 36, "fps": 5})
-        assert ws.receive_json() == {"type": "ack", "accepted": True}
+        assert ws.receive_json() == {"type": "ack", "accepted": True, "audio": False}
         ws.send_text("ignored text frame")
         for _ in range(30):  # far above 5 fps * 1.5 within one second
             ws.send_bytes(b"\xff\xd8jpeg")
@@ -182,6 +185,43 @@ def test_browser_ingest_feeds_pipeline(make_harness: Callable[..., Harness]) -> 
     ):
         ws.receive_text()
     assert info.value.code == 4404
+
+
+def test_browser_ingest_carries_microphone_audio(make_harness: Callable[..., Harness]) -> None:
+    h = make_harness(target_fps=5)
+    admin = h.register_admin()
+    created = h.client.post(
+        "/api/v1/sessions",
+        headers=admin,
+        json={"source_type": "browser", "rules_profile": "exam_strict", "audio": True},
+    ).json()
+    sid = created["id"]
+    assert created["audio"] is True
+    pcm = (np.sin(np.arange(4000) / 10) * 8000).astype("<i2").tobytes()  # 0.25 s at 16 kHz
+    with h.client.websocket_connect(f"/ws/ingest/{sid}?token={h.token(admin)}") as ws:
+        ws.send_json({"type": "hello", "width": 64, "height": 36, "fps": 5, "audio_sample_rate": 16000})
+        assert ws.receive_json() == {"type": "ack", "accepted": True, "audio": True}
+        for _ in range(30):  # sound never counts against the frame rate
+            ws.send_bytes(AUDIO_TAG + pcm)
+        ws.send_bytes(AUDIO_TAG + b"\x00" * (IngestLimits.max_audio_bytes + 2))  # too big: dropped
+        ws.send_bytes(AUDIO_TAG + pcm)
+
+        runner = h.manager.get(sid) if h.manager is not None else None
+        assert runner is not None
+        source = runner.source
+        assert isinstance(source, AudioSource)
+        chunks: list[tuple[np.ndarray, float]] = []
+
+        def arrived() -> bool:
+            chunks.extend(source.audio_until(1e12))
+            return len(chunks) >= 31
+
+        h.wait_for(arrived)
+    assert len(chunks) == 31  # the oversized chunk never arrived
+    assert sum(len(samples) for samples, _ in chunks) == 31 * 4000
+    np.testing.assert_allclose(chunks[0][0][:3], np.sin(np.arange(3) / 10) * 8000 / 32768, atol=1e-4)
+    assert runner.stats.frames == 0
+    h.client.patch(f"/api/v1/sessions/{sid}", headers=admin, json={"status": "completed"})
 
 
 def test_ingest_requires_hello(make_harness: Callable[..., Harness]) -> None:

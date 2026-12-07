@@ -160,6 +160,7 @@ def session_out(
         live=live,
         summary=summary_out(summary) if summary is not None else None,
         record=session.record,
+        audio=session.audio,
         recording=recording_out(session, recording) if recording is not None else None,
     )
 
@@ -279,6 +280,7 @@ async def create_session(body: SessionCreateIn, user: MonitorDep, state: StateDe
         metadata_=body.metadata,
         profile_snapshot=profile.model_dump(mode="json"),
         record=body.record,
+        audio=body.audio,
     )
     db.add(session)
     await db.commit()
@@ -293,6 +295,7 @@ async def create_session(body: SessionCreateIn, user: MonitorDep, state: StateDe
                 body.target_fps,
                 profile,
                 record=body.record,
+                audio=body.audio,
             )
         )
     except CapacityError:

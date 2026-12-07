@@ -1,6 +1,7 @@
 from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 from threading import Event
+from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from backend.activity.hybrid import build_classifier
 from backend.anomaly.profiles import load_builtin_profiles
 from backend.anomaly.scorer import build_scorer
+from backend.audio.monitor import AudioMonitor
 from backend.config import Settings
 from backend.core.events import (
     ActivityEvent,
@@ -534,3 +536,69 @@ def test_the_framing_gate_holds_and_pauses_monitoring() -> None:
     assert len(overlays) == 80  # the overlay keeps updating while paused
     activities = [e for e in sink.events if isinstance(e, ActivityEvent)]
     assert all(not (0 <= e.frame_number < 10 or 40 <= e.frame_number < 60) for e in activities)
+
+
+class ScriptedAudio:
+    """Sets the audio signals like AudioMonitor; a second voice from frame 20 on."""
+
+    def __init__(self, fail_at: int | None = None) -> None:
+        self.fail_at = fail_at
+        self.seen = 0
+        self.closed = False
+
+    def update(self, fused: FusedFeatures) -> None:
+        self.seen += 1
+        if self.fail_at is not None and self.seen >= self.fail_at:
+            raise RuntimeError("microphone gone")
+        s = fused.signals
+        s.audio_active, s.sound_db, s.sound_label, s.speech = True, -30.0, "speech", True
+        s.second_voice = self.seen > 20
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def audio_session(audio: ScriptedAudio) -> tuple[SessionRunner, Recorded]:
+    settings = Settings()
+    sink = Recorded()
+    runner = SessionRunner(
+        uuid4(),
+        Source([frame(i) for i in range(80)], SourceType.WEBCAM),
+        Perception(),
+        build_classifier(settings),
+        build_scorer(load_builtin_profiles(settings.rules_dir)["exam_strict"], settings),
+        sink,
+        None,
+        settings,
+        False,
+        audio=cast(AudioMonitor, audio),
+    )
+    return runner, sink
+
+
+def test_sound_reaches_the_rules_and_the_overlay() -> None:
+    audio = ScriptedAudio()
+    runner, sink = audio_session(audio)
+    runner.run()
+    assert runner.error is None
+    assert audio.seen == 80
+    assert audio.closed
+    flags = {f for e in sink.events if isinstance(e, AnomalyEvent) for f in e.flags}
+    assert "second_voice" in flags
+    overlays = [e for e in sink.events if isinstance(e, OverlayEvent)]
+    assert overlays[-1].audio is not None
+    assert overlays[-1].audio.label == "speech"
+    assert overlays[-1].audio.level_db == -30.0
+
+
+def test_a_failing_audio_branch_is_switched_off_not_fatal() -> None:
+    audio = ScriptedAudio(fail_at=10)
+    runner, sink = audio_session(audio)
+    runner.run()
+    assert runner.error is None
+    assert runner.stats.frames == 80
+    assert audio.closed
+    assert audio.seen == 10  # not called again
+    overlays = [e for e in sink.events if isinstance(e, OverlayEvent)]
+    assert overlays[5].audio is not None
+    assert all(o.audio is None for o in overlays[9:])

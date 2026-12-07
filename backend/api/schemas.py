@@ -144,6 +144,9 @@ class SessionCreateIn(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
     # Save the raw frames as an MP4 for later review and training (W4 P2). Faces are not blurred.
     record: bool = False
+    # Listen for speech, a second voice, a phone ringing and background noise (W4 P4): the
+    # browser microphone, or a video file's own sound. Sound is analyzed, never stored.
+    audio: bool = False
 
     @field_validator("metadata")
     @classmethod
@@ -182,6 +185,7 @@ class SessionOut(BaseModel):
     live: SessionLive | None = None  # null unless the session is running in this API process
     summary: SessionSummaryOut | None
     record: bool = False  # recording was requested at create
+    audio: bool = False  # sound monitoring was requested at create
     recording: RecordingOut | None = None  # set once the recording is finalized (session ended)
 
 

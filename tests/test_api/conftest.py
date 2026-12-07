@@ -23,10 +23,11 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 
+from backend.audio.sources import AudioChunks
 from backend.config import ROOT_DIR, Settings
 from backend.core.protocols import EventSink, SnapshotStore
 from backend.core.testing import make_fused
-from backend.core.types import Frame, FusedFeatures, SourceType
+from backend.core.types import FloatArray, Frame, FusedFeatures, SourceType
 from backend.main import create_app
 from backend.pipeline.manager import PipelineManager
 
@@ -102,6 +103,7 @@ class ScriptedSource:
         self._pushed: list[float] = []
         self._lock = threading.Lock()
         self._arrival = time.monotonic()
+        self._audio = AudioChunks()
 
     def open(self) -> None:
         from backend.core.protocols import SourceError
@@ -140,6 +142,12 @@ class ScriptedSource:
             self._pushed.append(received_ts)
             self._arrival = time.monotonic()
         return True
+
+    def push_audio(self, pcm16: bytes, sample_rate: int, received_ts: float) -> bool:
+        return self._audio.push_pcm16(pcm16, sample_rate, received_ts)
+
+    def audio_until(self, ts: float) -> list[tuple[FloatArray, float]]:
+        return self._audio.take()
 
     @property
     def last_frame_age_s(self) -> float:

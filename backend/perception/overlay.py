@@ -1,6 +1,7 @@
 from uuid import UUID
 
 from backend.core.events import (
+    OverlayAudio,
     OverlayEvent,
     OverlayFace,
     OverlayHand,
@@ -9,6 +10,11 @@ from backend.core.events import (
     ts_to_dt,
 )
 from backend.core.types import BBox, FusedFeatures, PersonPose, Posture, SeverityLevel, TrackedPerson
+
+
+def _audio(fused: FusedFeatures) -> OverlayAudio | None:
+    s = fused.signals
+    return OverlayAudio(level_db=s.sound_db, label=s.sound_label, speech=s.speech) if s.audio_active else None
 
 
 def coordinates(box: BBox) -> tuple[float, float, float, float]:
@@ -91,4 +97,5 @@ def to_overlay_event(
             )
             for hand in fused.hands
         ],
+        audio=_audio(fused),
     )

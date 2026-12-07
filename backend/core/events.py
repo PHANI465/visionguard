@@ -146,6 +146,14 @@ class OverlayHand(BaseModel):
     primary: bool = False
 
 
+class OverlayAudio(BaseModel):
+    """What the microphone hears (sessions with sound monitoring)."""
+
+    level_db: float | None = None
+    label: str = "none"
+    speech: bool = False
+
+
 class OverlayEvent(_Event):
     """Per processed frame, WS only (never persisted). Dropped first under backpressure."""
 
@@ -157,6 +165,7 @@ class OverlayEvent(_Event):
     face: OverlayFace | None = None
     objects: list[OverlayObject] = Field(default_factory=list)
     hands: list[OverlayHand] = Field(default_factory=list)
+    audio: OverlayAudio | None = None
     severity: float = 0.0
     level: SeverityLevel = SeverityLevel.NONE
 
