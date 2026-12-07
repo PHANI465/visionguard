@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     # beside pose, face and objects. Two people's hands at most.
     hands_enabled: bool = True
     hand_max_hands: int = Field(default=4, ge=1, le=8)
+    # The HaGRIDv2-trained gesture MLP (models/hand_gestures.npz, scripts/train_gestures.py);
+    # off, or without the file, the joint-angle rules classify gestures.
+    hand_gesture_model: bool = True
     # W4 camera framing gate for live sources: a start check and a pause when the camera moves.
     framing_gate_enabled: bool = True
     # W3 people tracking (stream B3): persistent person IDs, re-ID, seats, phone episodes.
