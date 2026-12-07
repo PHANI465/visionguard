@@ -1,6 +1,6 @@
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from threading import Event, Thread
 from typing import Protocol, runtime_checkable
@@ -37,8 +37,10 @@ from backend.core.types import (
     FusedFeatures,
     ImageArray,
     SeverityLevel,
+    Signals,
     SourceType,
 )
+from backend.perception.framing import FramingGate, FramingPhase, FramingState
 from backend.pipeline.recording import SessionRecorder
 
 OverlayBuilder = Callable[[UUID, FusedFeatures, float, SeverityLevel], OverlayEvent]
@@ -90,6 +92,7 @@ class SessionRunner(Thread):
         overlay_builder: OverlayBuilder | None = None,
         source_opened: bool = False,
         recorder: SessionRecorder | None = None,
+        framing: FramingGate | None = None,
     ) -> None:
         super().__init__(name=f"visionguard-{session_id}", daemon=True)
         self.session_id = UUID(str(session_id))
@@ -107,6 +110,8 @@ class SessionRunner(Thread):
         self._overlay = overlay_builder or build_overlay()
         self._opened = source_opened
         self._recorder = recorder
+        self._framing = framing
+        self._message: str | None = None
         self._stopping = Event()
         self._window: deque[FusedFeatures] = deque(maxlen=classifier.window_size)
         self._latencies: deque[float] = deque(maxlen=RunnerLimits.stats_window)
@@ -148,7 +153,7 @@ class SessionRunner(Thread):
                 latency_ms_p95=p95,
             )
         )
-        self._state = state
+        self._state, self._message = state, message
         self._status_ts = self._times[-1] if self._times else None
 
     def _emit_anomaly(
@@ -211,10 +216,17 @@ class SessionRunner(Thread):
         self._record(frame)
         fused = self.perceptor.process(frame)
         self._last_frame_ts = fused.timestamp
+        framing = self._framing.update(frame, fused) if self._framing is not None else None
+        if framing is not None:
+            fused.signals.camera_moved = framing.phase == FramingPhase.MOVED
+        paused = framing is not None and not framing.monitoring
         if self._tracking is not None:
             for event in self._tracking.take_tracking_events():
                 self.sink.emit(event)
-        self._window.append(fused)
+        if paused:
+            self._window.clear()  # the next activity window starts after the pause
+        else:
+            self._window.append(fused)
         self._latest = (frame.image, fused)
         previous = self.stats.last_anomaly
         self.sink.emit(
@@ -227,6 +239,9 @@ class SessionRunner(Thread):
         )
         count = self.stats.frames + 1
         activity = self.stats.last_activity
+        if framing is not None and paused:
+            self._paused(frame, fused, count, framing)
+            return
         if count % self.classifier.stride == 0:
             activity = self.classifier.predict(list(self._window))
             mean = np.mean([f.vector for f in self._window], axis=0, dtype=np.float64)
@@ -244,21 +259,39 @@ class SessionRunner(Thread):
                 )
             )
         anomaly = self.scorer.update(fused, activity)
-        self._times.append(fused.timestamp)
-        self._latencies.append(fused.latency_ms.get("total", 0.0))
-        elapsed = self._times[-1] - self._times[0]
-        fps = (len(self._times) - 1) / elapsed if elapsed > 0 else 0.0
-        self._stats = RunnerStats(count, fps, activity, anomaly)
+        self._stats = RunnerStats(count, self._tick(fused), activity, anomaly)
         if anomaly.is_event:
             self._emit_anomaly(frame, fused, anomaly, activity)
         failure = getattr(self.scorer, "calibration_failure", None)
         state: PipelineState = "running" if anomaly.baseline_ready or failure else "calibrating"
+        self._maybe_status(fused, state, failure or (framing.message if framing is not None else None))
+
+    def _tick(self, fused: FusedFeatures) -> float:
+        self._times.append(fused.timestamp)
+        self._latencies.append(fused.latency_ms.get("total", 0.0))
+        elapsed = self._times[-1] - self._times[0]
+        return (len(self._times) - 1) / elapsed if elapsed > 0 else 0.0
+
+    def _maybe_status(self, fused: FusedFeatures, state: PipelineState, message: str | None) -> None:
         if (
             state != self._state
+            or message != self._message
             or self._status_ts is None
             or fused.timestamp - self._status_ts >= RunnerLimits.status_period_s
         ):
-            self._status(state, failure)
+            self._status(state, message)
+
+    def _paused(self, frame: Frame, fused: FusedFeatures, count: int, framing: FramingState) -> None:
+        """The framing gate holds monitoring: no activity, no rules on these frames. A camera
+        move still goes to the scorer, as a frame that only says so (the camera_moved rule)."""
+        anomaly = self.stats.last_anomaly
+        if framing.phase == FramingPhase.MOVED:
+            moved = replace(fused, signals=Signals(camera_moved=True))
+            anomaly = self.scorer.update(moved, None)
+            if anomaly.is_event:
+                self._emit_anomaly(frame, moved, anomaly, None)
+        self._stats = RunnerStats(count, self._tick(fused), None, anomaly)
+        self._maybe_status(fused, "framing", framing.message)
 
     def run(self) -> None:
         message = None

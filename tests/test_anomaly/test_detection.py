@@ -181,9 +181,10 @@ def test_sustained_baseline_shift_cannot_raise_medium_without_a_rule() -> None:
 
 
 @pytest.mark.parametrize(
-    "posture_change", [{"presence": "away"}, {"posture": "standing"}, {"presence": "present"}]
+    "posture_change",
+    [{"presence": "away"}, {"posture": "standing"}, {"camera_moved": True}, {"presence": "present"}],
 )
-def test_standing_and_leaving_the_seat_are_not_unusual_behaviour(posture_change: dict[str, str]) -> None:
+def test_standing_and_leaving_the_seat_are_not_unusual_behaviour(posture_change: dict[str, object]) -> None:
     scorer = HybridAnomalyScorer(RuleProfile(name="test", rules=[], baseline_window_s=30))
     for i in range(155):
         scorer.update(make_fused(i, i / 5), None)
@@ -230,6 +231,30 @@ def test_standing_and_leaving_the_seat_are_not_unusual_behaviour(posture_change:
             "subject_changed",
             SeverityLevel.HIGH,
         ),
+        # W4 P3 hands and the framing gate: all medium.
+        ("exam_strict", "focused_work", "ear_grip", True, 4, "phone_hidden_at_ear", SeverityLevel.MEDIUM),
+        (
+            "exam_strict",
+            "focused_work",
+            "hand_activity",
+            "scrolling",
+            4,
+            "thumb_scrolling",
+            SeverityLevel.MEDIUM,
+        ),
+        (
+            "exam_strict",
+            "focused_work",
+            "hands_hidden_down",
+            True,
+            9,
+            "hands_hidden_down",
+            SeverityLevel.MEDIUM,
+        ),
+        ("exam_strict", "focused_work", "rude_gesture", True, 2, "rude_gesture", SeverityLevel.MEDIUM),
+        ("security_strict", "focused_work", "rude_gesture", True, 2, "rude_gesture", SeverityLevel.MEDIUM),
+        ("exam_strict", "focused_work", "camera_moved", True, 2, "camera_moved", SeverityLevel.MEDIUM),
+        ("security_strict", "focused_work", "camera_moved", True, 2, "camera_moved", SeverityLevel.MEDIUM),
         ("call_center", "idle", "pose_present", True, 123, "idle", SeverityLevel.LOW),
         ("call_center", "absent", "eyes_closed", True, 123, "absent", SeverityLevel.MEDIUM),
         ("call_center", "multiple_people", "pose_present", True, 5, "multiple_people", SeverityLevel.MEDIUM),
@@ -275,3 +300,14 @@ def test_calls_and_security_gaze_are_normal() -> None:
             )
             assert result.flags == []
             assert not result.is_event
+
+
+def test_paused_frames_do_not_teach_the_baseline() -> None:
+    scorer = HybridAnomalyScorer(RuleProfile(name="test", rules=[], baseline_window_s=30))
+    for i in range(50):
+        result = scorer.update(make_fused(i, i / 5, camera_moved=True), None)
+    assert result.baseline_progress == 0.0
+    assert result.deviation_score == 0.0
+    for i in range(50, 60):  # learning starts with the first frame after the pause
+        result = scorer.update(make_fused(i, i / 5), None)
+    assert result.baseline_progress == pytest.approx(1.8 / 30, abs=0.01)

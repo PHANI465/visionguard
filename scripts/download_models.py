@@ -16,6 +16,7 @@ from ultralytics.models.yolo.model import YOLO
 from backend.config import ROOT_DIR, Settings
 from backend.core.testing import make_frame
 from backend.gaze.face import MediaPipeFaceBackend
+from backend.hands.backend import MediaPipeHandBackend
 from backend.objects.detector import RECOMMENDED_MODEL, RECOMMENDED_SIZE, YoloObjectDetector
 from backend.pose.backend import MediaPipePoseBackend
 
@@ -25,12 +26,14 @@ CANDIDATES = ("yolov8n", "yolov8s", "yolo11n", "yolo11s")
 README = """# Perception model weights
 
 Prepare and verify the weights with `uv run python scripts/download_models.py`.
-Use `--only pose`, `--only face`, or `--only objects` for one model family.
+Use `--only pose`, `--only face`, `--only hands`, or `--only objects` for one model family.
 
 * Google MediaPipe Pose Landmarker lite, full and heavy, float16 revision 1.
   [Source and model cards](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker#models)
 * Google MediaPipe Face Landmarker, float16 revision 1.
   [Source and model cards](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker#models)
+* Google MediaPipe Hand Landmarker, float16 revision 1.
+  [Source and model cards](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker#models)
 * MediaPipe software uses Apache-2.0.
   [License](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE).
   See the upstream model cards for the individual components.
@@ -145,7 +148,7 @@ def export_candidate(directory: Path, model: str, size: int, precision: str, cal
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--only", choices=("pose", "face", "objects"))
+    parser.add_argument("--only", choices=("pose", "face", "hands", "objects"))
     parser.add_argument(
         "--matrix", choices=("fp16", "int8"), help="export all detector candidates at 480 and 640"
     )
@@ -181,6 +184,14 @@ def main() -> None:
         with closing(MediaPipeFaceBackend(settings)) as face:
             face.detect(make_frame())
         print("Verified face_landmarker", flush=True)
+    if only in (None, "hands"):
+        download(
+            settings.models_dir / "hand_landmarker.task",
+            f"{GOOGLE}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+        )
+        with closing(MediaPipeHandBackend(settings)) as hands:
+            hands.detect(make_frame())
+        print("Verified hand_landmarker", flush=True)
     if only in (None, "objects"):
         prepare_region(settings.models_dir / "clip")
         prepare_objects(settings)

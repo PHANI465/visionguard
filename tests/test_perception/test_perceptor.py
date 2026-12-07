@@ -12,6 +12,7 @@ from backend.core.testing import make_frame
 from backend.core.types import (
     BBox,
     Frame,
+    HandObservation,
     ObjectClass,
     ObjectDetection,
     ObjectsResult,
@@ -27,7 +28,7 @@ from backend.perception.perceptor import DefaultPerceptor
 
 @pytest.mark.parametrize("tracking_enabled", [False, True])
 def test_parallelism_and_recovery(monkeypatch: pytest.MonkeyPatch, tracking_enabled: bool) -> None:
-    barrier = Barrier(3, timeout=5)
+    barrier = Barrier(4, timeout=5)
     first = True
 
     def pose(frame: Frame) -> list[object]:
@@ -45,6 +46,11 @@ def test_parallelism_and_recovery(monkeypatch: pytest.MonkeyPatch, tracking_enab
             barrier.wait()
         return ObjectsResult(frame.sequence, [], [], 2)
 
+    def hands(frame: Frame) -> list[HandObservation]:
+        if first:
+            barrier.wait()
+        return []
+
     broken = Mock()
     broken.detect.side_effect = objects
     healthy = Mock()
@@ -54,15 +60,18 @@ def test_parallelism_and_recovery(monkeypatch: pytest.MonkeyPatch, tracking_enab
     face_backend = Mock()
     pose_backend.detect.side_effect = pose
     face_backend.detect.side_effect = face
+    hand_backend = Mock()
+    hand_backend.detect.side_effect = hands
     monkeypatch.setattr(perceptor, "MediaPipePoseBackend", lambda _: pose_backend)
     monkeypatch.setattr(perceptor, "MediaPipeFaceBackend", lambda _: face_backend)
+    monkeypatch.setattr(perceptor, "MediaPipeHandBackend", lambda _: hand_backend)
     monkeypatch.setattr(perceptor, "YoloObjectDetector", factory)
     p = DefaultPerceptor(Settings(people_tracking_enabled=tracking_enabled))
     try:
         result = p.process(make_frame())
         # Two person boxes and no pose: someone is there (1), but boxes never add a second person.
         assert result.signals.person_count == 1
-        stages = {"pose", "face", "objects", "fusion", "total"}
+        stages = {"pose", "face", "objects", "hands", "fusion", "total"}
         assert set(result.latency_ms) == (stages | {"tracking"} if tracking_enabled else stages)
         assert all(0 <= t <= result.latency_ms["total"] for t in result.latency_ms.values())
         first = False
@@ -71,13 +80,14 @@ def test_parallelism_and_recovery(monkeypatch: pytest.MonkeyPatch, tracking_enab
             assert p.process(make_frame(i)).signals.person_count == 0
         broken.close.assert_called_once()
         assert p.process(make_frame(11)).signals.person_count == 1
-        assert p.failures == {"objects": 10, "pose": 0, "face": 0}
+        assert p.failures == {"objects": 10, "pose": 0, "face": 0, "hands": 0}
     finally:
         p.close()
     assert factory.call_count == 2
     healthy.close.assert_called_once()
     pose_backend.close.assert_called_once()
     face_backend.close.assert_called_once()
+    hand_backend.close.assert_called_once()
 
 
 def test_pose_and_face_failure_isolation(monkeypatch: pytest.MonkeyPatch) -> None:

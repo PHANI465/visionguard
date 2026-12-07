@@ -233,6 +233,45 @@ class ObjectsResult:
     person_count: int
 
 
+# --------------------------------------------------------------------------- hands (W4 P3)
+
+
+class HandGesture(StrEnum):
+    """Static hand shape from finger joint angles (backend.hands.gestures)."""
+
+    OPEN_PALM = "open_palm"  # at least four fingers straight
+    FIST = "fist"
+    POINT = "point"  # index only
+    PEACE = "peace"  # index and middle
+    THUMB = "thumb"  # thumb only (up or down)
+    MIDDLE_FINGER = "middle_finger"  # rude: middle straight, index and ring curled
+    PINCH = "pinch"  # thumb tip on the index tip: pen grip, OK sign
+    OTHER = "other"  # relaxed or partly curled: resting, typing, gripping something
+
+
+class HandActivity(StrEnum):
+    """What the primary's hands are doing over the last couple of seconds."""
+
+    NONE = "none"  # no hand of the primary visible
+    STILL = "still"
+    WRITING = "writing"  # pen grip, moving
+    SCROLLING = "scrolling"  # the thumb moves on its own while the hand stays put
+    MOVING = "moving"
+
+
+@dataclass(slots=True)
+class HandObservation:
+    landmarks: FloatArray = field(repr=False)  # (21, 3): x, y normalized, z relative depth
+    world: FloatArray = field(repr=False)  # (21, 3) metres around the hand centre
+    side: str  # MediaPipe handedness label, lowercased ("left" / "right")
+    score: float
+    bbox: BBox
+    gesture: HandGesture = HandGesture.OTHER
+    fingers_extended: int = 0  # straight fingers, thumb excluded (0..4)
+    pinched: bool = False
+    primary: bool = False  # belongs to the primary subject
+
+
 # --------------------------------------------------------------------------- fusion
 
 
@@ -279,6 +318,18 @@ class Signals:
     # pose/face. down_glances: head-down looks of >= 2 s without writing motion in the last 60 s.
     presence: str = "present"
     down_glances: int = 0
+    # W4 P3 hands (the primary's hands from the hand landmarker). hand_gesture: the most notable
+    # HandGesture value, or "none". rude_gesture: a middle finger. hand_activity: HandActivity
+    # value. hands_hidden_down: head down with neither hand in view, once hands have been seen
+    # this session. ear_grip: a curled hand held at the ear (a phone held edge-on, an earpiece).
+    hands_visible: int = 0
+    hand_gesture: str = "none"
+    rude_gesture: bool = False
+    hand_activity: str = HandActivity.NONE.value
+    hands_hidden_down: bool = False
+    ear_grip: bool = False
+    # W4 framing gate: the camera moved mid-session and monitoring is paused until it is back.
+    camera_moved: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -339,6 +390,7 @@ class FusedFeatures:
     frame_size: tuple[int, int]  # (width, height) of the source frame
     latency_ms: dict[str, float] = field(default_factory=dict)  # per stage, e.g. {"pose": 21.3}
     people: list[TrackedPerson] = field(default_factory=list)  # empty when tracking is disabled
+    hands: list[HandObservation] = field(default_factory=list)  # W4 P3, every hand in view
 
 
 # --------------------------------------------------------------------------- activity

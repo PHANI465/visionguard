@@ -137,6 +137,15 @@ class OverlayObject(BaseModel):
     track_id: int | None = None
 
 
+class OverlayHand(BaseModel):
+    """W4 P3: one hand from the hand landmarker."""
+
+    landmarks: list[tuple[float, float]]  # 21 × (x, y), normalized
+    side: str
+    gesture: str
+    primary: bool = False
+
+
 class OverlayEvent(_Event):
     """Per processed frame, WS only (never persisted). Dropped first under backpressure."""
 
@@ -147,11 +156,14 @@ class OverlayEvent(_Event):
     persons: list[OverlayPerson] = Field(default_factory=list)
     face: OverlayFace | None = None
     objects: list[OverlayObject] = Field(default_factory=list)
+    hands: list[OverlayHand] = Field(default_factory=list)
     severity: float = 0.0
     level: SeverityLevel = SeverityLevel.NONE
 
 
-PipelineState = Literal["starting", "calibrating", "running", "reconnecting", "stopped", "error"]
+# "framing": live sources only, monitoring waits for (start) or is paused by (camera moved) the
+# framing gate; the status message carries the guidance.
+PipelineState = Literal["starting", "framing", "calibrating", "running", "reconnecting", "stopped", "error"]
 
 
 class StatusEvent(_Event):

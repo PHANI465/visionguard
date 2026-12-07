@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { OverlayMessage } from "../types/api";
 import { hasPhoneInteraction, personChipLabel, personColor, postureNote } from "../utils/peopleVisual";
-import { gazeArrow, letterbox, POSE_CONNECTIONS, toCanvas } from "../utils/pose";
+import { gazeArrow, gestureLabel, HAND_CONNECTIONS, letterbox, POSE_CONNECTIONS, toCanvas } from "../utils/pose";
 
 export interface OverlayLayers {
   skeleton: boolean;
@@ -123,6 +123,34 @@ export function drawOverlay(
       }
     }
   });
+
+  if (layers.skeleton) {
+    for (const hand of overlay.hands ?? []) {
+      const rude = hand.gesture === "middle_finger";
+      const color = rude ? "#dc2626" : hand.primary ? "#14b8a6" : "#94a3b8";
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([]);
+      for (const [a, b] of HAND_CONNECTIONS) {
+        const ka = hand.landmarks[a];
+        const kb = hand.landmarks[b];
+        if (!ka || !kb) continue;
+        const pa = pt(ka[0], ka[1]);
+        const pb = pt(kb[0], kb[1]);
+        ctx.beginPath();
+        ctx.moveTo(pa.x, pa.y);
+        ctx.lineTo(pb.x, pb.y);
+        ctx.stroke();
+      }
+      const wrist = hand.landmarks[0];
+      const label = gestureLabel(hand.gesture);
+      if (layers.labels && wrist && label) {
+        const p = pt(wrist[0], wrist[1]);
+        drawLabelChip(ctx, label, p.x, p.y + 4, color);
+      }
+    }
+  }
 
   if (layers.face && overlay.face?.bbox) {
     const [x1, y1, x2, y2] = overlay.face.bbox;

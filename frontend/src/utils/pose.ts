@@ -6,6 +6,30 @@ export const POSE_CONNECTIONS: readonly (readonly [number, number])[] = [
   [0, 2], [0, 5], [2, 7], [5, 8], [9, 10],
 ];
 
+// MediaPipe hand: 0 wrist, thumb 1-4, index 5-8, middle 9-12, ring 13-16, pinky 17-20.
+export const HAND_CONNECTIONS: readonly (readonly [number, number])[] = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16],
+  [13, 17], [0, 17], [17, 18], [18, 19], [19, 20],
+];
+
+const GESTURE_LABELS: Record<string, string> = {
+  open_palm: "open hand",
+  fist: "fist",
+  point: "pointing",
+  peace: "two fingers",
+  thumb: "thumb",
+  middle_finger: "rude gesture",
+  pinch: "pinch / pen grip",
+};
+
+/** Readable gesture name for the overlay chip; null for shapes not worth a label. */
+export function gestureLabel(gesture: string): string | null {
+  return GESTURE_LABELS[gesture] ?? null;
+}
+
 export interface Letterbox {
   scale: number;
   offsetX: number;

@@ -20,10 +20,12 @@ from backend.core.events import (
     VGEvent,
     ts_to_dt,
 )
-from backend.core.protocols import EventSink, SnapshotStore, SourceError
+from backend.core.protocols import AnomalyScorer, EventSink, SnapshotStore, SourceError
 from backend.core.rules import RuleProfile
 from backend.core.testing import make_frame, make_fused
 from backend.core.types import (
+    ActivityPrediction,
+    AnomalyResult,
     BBox,
     Frame,
     FusedFeatures,
@@ -32,6 +34,7 @@ from backend.core.types import (
     SeverityLevel,
     SourceType,
 )
+from backend.perception.framing import FramingGate, FramingPhase, FramingState
 from backend.pipeline import worker
 from backend.pipeline.manager import CapacityError, PipelineManager
 from backend.pipeline.recording import SessionRecorder, load_recording
@@ -449,3 +452,79 @@ def test_recording_runs_with_the_session_and_a_failure_only_stops_the_recording(
     partial = load_recording(tmp_path, broken)
     assert partial is not None
     assert partial.frames == 3
+
+
+class ScriptedFraming(FramingGate):
+    """The gate's phase per frame sequence, with fixed guidance."""
+
+    def __init__(self, phases: dict[range, FramingPhase]) -> None:
+        super().__init__()
+        self.phases = phases
+
+    def update(self, frame: Frame, fused: FusedFeatures) -> FramingState:
+        phase = next(p for span, p in self.phases.items() if frame.sequence in span)
+        guidance = ("Move closer to the camera.",) if phase != FramingPhase.OK else ()
+        if phase == FramingPhase.MOVED:
+            guidance = ("The camera moved, so monitoring is paused.", *guidance)
+        return FramingState(phase, guidance)
+
+
+class CountingScorer:
+    def __init__(self, inner: AnomalyScorer) -> None:
+        self.inner = inner
+        self.seen: list[tuple[int, bool]] = []
+
+    def update(self, features: FusedFeatures, activity: ActivityPrediction | None) -> AnomalyResult:
+        self.seen.append((features.sequence, features.signals.camera_moved))
+        return self.inner.update(features, activity)
+
+    def reset(self) -> None:
+        self.inner.reset()
+
+
+def test_the_framing_gate_holds_and_pauses_monitoring() -> None:
+    settings = Settings()
+    scorer = CountingScorer(build_scorer(load_builtin_profiles(settings.rules_dir)["exam_strict"], settings))
+    sink = Recorded()
+    gate = ScriptedFraming(
+        {
+            range(0, 10): FramingPhase.CHECKING,
+            range(10, 40): FramingPhase.OK,
+            range(40, 60): FramingPhase.MOVED,
+            range(60, 80): FramingPhase.OK,
+        }
+    )
+    runner = SessionRunner(
+        uuid4(),
+        Source([frame(i) for i in range(80)], SourceType.WEBCAM),
+        Perception(),
+        build_classifier(settings),
+        scorer,
+        sink,
+        None,
+        settings,
+        False,
+        overlay_builder=overlay,
+        framing=gate,
+    )
+    runner.run()
+    assert runner.error is None
+    assert runner.stats.frames == 80
+    scored = dict(scorer.seen)
+    assert not any(i in scored for i in range(10))  # the start check scores nothing
+    assert all(not scored[i] for i in range(10, 40))
+    assert all(scored[i] for i in range(40, 60))  # the move reaches the rules, and only it
+    assert all(not scored[i] for i in range(60, 80))
+    status = [e for e in sink.events if isinstance(e, StatusEvent)]
+    framing = [e for e in status if e.state == "framing"]
+    assert framing[0].message == "Move closer to the camera."
+    assert any(e.message is not None and e.message.startswith("The camera moved") for e in framing)
+    assert status[-1].state == "stopped"
+    moved = [e for e in sink.events if isinstance(e, AnomalyEvent) and "camera_moved" in e.flags]
+    # exam_strict logs the move at medium (the score ramps through low first, like any rule).
+    assert [e.level for e in moved] == [SeverityLevel.LOW, SeverityLevel.MEDIUM]
+    assert all(40 <= e.frame_number < 60 for e in moved)
+    overlays = [e for e in sink.events if isinstance(e, OverlayEvent)]
+    assert len(overlays) == 80  # the overlay keeps updating while paused
+    activities = [e for e in sink.events if isinstance(e, ActivityEvent)]
+    assert all(not (0 <= e.frame_number < 10 or 40 <= e.frame_number < 60) for e in activities)

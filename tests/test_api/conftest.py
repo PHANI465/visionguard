@@ -226,6 +226,8 @@ def make_settings(tmp_path: Path, **overrides: Any) -> Settings:
         "upload_dir": tmp_path / "uploads",
         "snapshot_dir": tmp_path / "snapshots",
         "recording_dir": tmp_path / "recordings",
+        # The fake perceptor shows no face, so the framing gate would hold every live session.
+        "framing_gate_enabled": False,
         "models_dir": tmp_path / "models",
         "rate_limit_per_minute": 10_000,
         "public_base_url": "http://testserver",

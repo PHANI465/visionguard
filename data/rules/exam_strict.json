@@ -91,6 +91,50 @@
       "enabled": true
     },
     {
+      "id": "phone_hidden_at_ear",
+      "description": "A hand held up at the ear for 3 s: a phone held edge-on, or an earpiece (medium)",
+      "signal": "ear_grip",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 3,
+      "severity": 0.7,
+      "cooldown_s": 30,
+      "enabled": true
+    },
+    {
+      "id": "thumb_scrolling",
+      "description": "The thumb scrolls while the hand stays put, for 3 s (medium)",
+      "signal": "hand_activity",
+      "op": "==",
+      "value": "scrolling",
+      "min_duration_s": 3,
+      "severity": 0.7,
+      "cooldown_s": 30,
+      "enabled": true
+    },
+    {
+      "id": "hands_hidden_down",
+      "description": "Head down with both hands out of view for 8 s (medium)",
+      "signal": "hands_hidden_down",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 8,
+      "severity": 0.7,
+      "cooldown_s": 30,
+      "enabled": true
+    },
+    {
+      "id": "rude_gesture",
+      "description": "A rude hand gesture (medium)",
+      "signal": "rude_gesture",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 1,
+      "severity": 0.7,
+      "cooldown_s": 30,
+      "enabled": true
+    },
+    {
       "id": "looking_away",
       "description": "a single look away (low)",
       "signal": "activity",
@@ -180,12 +224,12 @@
     },
     {
       "id": "earbuds_visible",
-      "description": "earbuds visible",
+      "description": "Earbuds or another ear device in view (medium; a per-session hearing-aid exemption comes with the ear-device detector)",
       "signal": "earbuds_visible",
       "op": "==",
       "value": true,
       "min_duration_s": 1,
-      "severity": 0.8,
+      "severity": 0.7,
       "cooldown_s": 10,
       "enabled": true
     },
@@ -209,6 +253,17 @@
       "min_duration_s": 2,
       "severity": 0.85,
       "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "camera_moved",
+      "description": "The camera moved; monitoring paused until it is back (medium)",
+      "signal": "camera_moved",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 0,
+      "severity": 0.7,
+      "cooldown_s": 60,
       "enabled": true
     }
   ],

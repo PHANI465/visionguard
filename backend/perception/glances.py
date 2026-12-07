@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from backend.core.features import FEATURE_INDEX
-from backend.core.types import FusedFeatures
+from backend.core.types import FusedFeatures, HandActivity
 
 
 @dataclass(frozen=True)
@@ -32,6 +32,8 @@ _WRISTS = ((15, 11), (16, 12))  # (wrist, same-side shoulder) pose landmark indi
 
 
 def writing_interval(before: FusedFeatures, after: FusedFeatures, t: GlanceThresholds) -> bool:
+    if after.signals.hand_activity == HandActivity.WRITING:  # a pen grip seen by the hand model
+        return True
     dt = after.timestamp - before.timestamp
     if dt <= 0 or not (before.signals.pose_present and after.signals.pose_present):
         return False

@@ -69,6 +69,17 @@
       "enabled": true
     },
     {
+      "id": "rude_gesture",
+      "description": "A rude hand gesture (medium)",
+      "signal": "rude_gesture",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 1,
+      "severity": 0.7,
+      "cooldown_s": 30,
+      "enabled": true
+    },
+    {
       "id": "absent",
       "description": "brief absence (low)",
       "signal": "activity",
@@ -88,6 +99,17 @@
       "min_duration_s": 2,
       "severity": 0.9,
       "cooldown_s": 10,
+      "enabled": true
+    },
+    {
+      "id": "camera_moved",
+      "description": "The camera moved; monitoring paused until it is back (medium)",
+      "signal": "camera_moved",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 0,
+      "severity": 0.7,
+      "cooldown_s": 60,
       "enabled": true
     }
   ],

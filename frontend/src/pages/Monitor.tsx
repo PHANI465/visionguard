@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { errorMessage } from "../api/client";
 import { GRID_PREVIEW_FPS, previewUrl, sessionsApi, uploadsApi, useActiveSessions, useProfiles, useStopSession } from "../api/endpoints";
 import { OverlayCanvas, type OverlayLayers, DEFAULT_LAYERS } from "../components/OverlayCanvas";
+import { CameraGuidance } from "../components/CameraGuidance";
 import { SnapshotImage } from "../components/SnapshotImage";
 import { ActivityBadge, Badge, Empty, ErrorState, Loading, SeverityGauge } from "../components/ui";
 import { useBrowserCamera } from "../hooks/useBrowserCamera";
@@ -199,6 +200,7 @@ export function LiveTile({
           </div>
         )}
         <SeverityGauge value={severity} />
+        <CameraGuidance state={status?.state} message={status?.message ?? null} />
         {status?.state === "calibrating" && (
           <div>
             <p className="text-sm">Calibrating baseline… <span className="tnum">{Math.round((status.baseline_progress ?? 0) * 100)}%</span></p>

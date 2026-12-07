@@ -1,6 +1,13 @@
 from uuid import UUID
 
-from backend.core.events import OverlayEvent, OverlayFace, OverlayObject, OverlayPerson, ts_to_dt
+from backend.core.events import (
+    OverlayEvent,
+    OverlayFace,
+    OverlayHand,
+    OverlayObject,
+    OverlayPerson,
+    ts_to_dt,
+)
 from backend.core.types import BBox, FusedFeatures, PersonPose, Posture, SeverityLevel, TrackedPerson
 
 
@@ -74,5 +81,14 @@ def to_overlay_event(
                 label=o.label.value, confidence=o.confidence, bbox=coordinates(o.bbox), track_id=o.track_id
             )
             for o in (*fused.objects.persons, *fused.objects.detections)
+        ],
+        hands=[
+            OverlayHand(
+                landmarks=[(float(x), float(y)) for x, y, _ in hand.landmarks],
+                side=hand.side,
+                gesture=hand.gesture.value,
+                primary=hand.primary,
+            )
+            for hand in fused.hands
         ],
     )

@@ -10,6 +10,7 @@ from backend.config import Settings
 from backend.core.protocols import EventSink, FrameSource, Perceptor, SnapshotStore, SourceError
 from backend.core.rules import RuleProfile
 from backend.core.types import SourceType
+from backend.perception.framing import FramingGate
 from backend.pipeline.recording import SessionRecorder
 from backend.pipeline.runner import OverlayBuilder, SessionRunner
 
@@ -105,6 +106,7 @@ class PipelineManager:
                 overlay_builder=self.overlay_builder,
                 source_opened=True,
                 recorder=SessionRecorder(settings.recording_dir, key, target_fps) if record else None,
+                framing=FramingGate() if settings.framing_gate_enabled and source.is_live else None,
             )
             runner.start()
             resources.pop_all()

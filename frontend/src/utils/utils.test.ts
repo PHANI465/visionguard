@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { drawOverlay, drawPhoneIcon } from "../components/OverlayCanvas";
+import { DEFAULT_LAYERS, drawOverlay, drawPhoneIcon } from "../components/OverlayCanvas";
 import { liveMessage } from "../mocks/live";
 import { wsMessageSchema, loginSchema, registerSchema } from "../types/api";
 import { csvEscape, fmtDuration, labelText, levelFromSeverity, toCsv } from "./format";
-import { gazeArrow, letterbox, POSE_CONNECTIONS, toCanvas } from "./pose";
+import { gazeArrow, gestureLabel, HAND_CONNECTIONS, letterbox, POSE_CONNECTIONS, toCanvas } from "./pose";
 import { clampBrush, layoutSegments, segmentAt } from "./timeline";
 
 describe("pose utils", () => {
@@ -162,5 +162,46 @@ describe("overlay drawing", () => {
     );
     expect(dashes.some((d) => d.length > 0)).toBe(true);
     drawPhoneIcon(ctx, 10, 10);
+  });
+});
+
+describe("hands", () => {
+  it("names the telling gestures and skips the rest", () => {
+    expect(gestureLabel("middle_finger")).toBe("rude gesture");
+    expect(gestureLabel("pinch")).toBe("pinch / pen grip");
+    expect(gestureLabel("other")).toBeNull();
+    expect(HAND_CONNECTIONS.every(([a, b]) => a < 21 && b < 21)).toBe(true);
+  });
+
+  it("draws hands on the skeleton layer with a gesture chip", () => {
+    const texts: string[] = [];
+    const colors: string[] = [];
+    const ctx = {
+      clearRect: () => undefined, save: () => undefined, restore: () => undefined, scale: () => undefined,
+      beginPath: () => undefined, moveTo: () => undefined, lineTo: () => undefined,
+      stroke: () => { colors.push(String(ctx.strokeStyle)); }, arc: () => undefined, fill: () => undefined,
+      strokeRect: () => undefined, fillText: (t: string) => { texts.push(t); },
+      setLineDash: () => undefined, roundRect: () => undefined, measureText: () => ({ width: 20 }),
+      strokeStyle: "", fillStyle: "", lineWidth: 1, font: "", globalAlpha: 1,
+    } as unknown as CanvasRenderingContext2D;
+    const landmarks = Array.from({ length: 21 }, (_, i): [number, number] => [0.5 + i * 0.001, 0.5]);
+    const overlay = {
+      type: "overlay" as const, session_id: "s", timestamp: new Date().toISOString(), sequence: 1,
+      width: 960, height: 540, persons: [], face: null, objects: [], severity: 0, level: "none" as const,
+      hands: [
+        { landmarks, side: "right", gesture: "middle_finger", primary: true },
+        { landmarks, side: "left", gesture: "other", primary: false },
+      ],
+    };
+    drawOverlay(ctx, overlay, 640, 360, DEFAULT_LAYERS);
+    expect(texts).toEqual(["rude gesture"]);
+    expect(colors).toContain("#dc2626");
+    expect(colors).toContain("#94a3b8");
+    texts.length = 0;
+    colors.length = 0;
+    drawOverlay(ctx, overlay, 640, 360, { ...DEFAULT_LAYERS, skeleton: false });
+    expect(texts).toEqual([]);
+    expect(colors).toEqual([]);
+    expect(wsMessageSchema.safeParse(overlay).success).toBe(true);
   });
 });

@@ -171,13 +171,24 @@ export const wsMessageSchema = z.discriminatedUnion("type", [
         track_id: z.number().nullable().optional(),
       }),
     ),
+    // W4 P3: hand landmarks (21 × x, y). Optional: older servers do not send them.
+    hands: z
+      .array(
+        z.object({
+          landmarks: z.array(z.tuple([z.number(), z.number()])),
+          side: z.string(),
+          gesture: z.string(),
+          primary: z.boolean().optional(),
+        }),
+      )
+      .optional(),
     severity: z.number(),
     level: z.enum(["none", "low", "medium", "high"]),
   }),
   z.object({
     ...base,
     type: z.literal("status"),
-    state: z.enum(["starting", "calibrating", "running", "reconnecting", "stopped", "error"]),
+    state: z.enum(["starting", "framing", "calibrating", "running", "reconnecting", "stopped", "error"]),
     fps: z.number(),
     latency_ms_p50: z.number(),
     latency_ms_p95: z.number(),

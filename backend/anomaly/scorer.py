@@ -52,10 +52,16 @@ class HybridAnomalyScorer:
     def update(self, features: FusedFeatures, activity: ActivityPrediction | None) -> AnomalyResult:
         ts = features.timestamp
         evaluated = self.engine.update(features.signals, activity.label if activity else None, ts)
-        deviation = self.baseline.update(features, bool(evaluated.active)) if self.baseline else 0.0
+        signals = features.signals
+        # While the camera is out of place the frames say nothing about the person: the
+        # baseline neither learns from nor scores them (the camera_moved rule logs the pause).
+        deviation = (
+            self.baseline.update(features, bool(evaluated.active))
+            if self.baseline is not None and not signals.camera_moved
+            else 0.0
+        )
         # Standing and leaving the seat are labelled states with their own rules. The seated
         # baseline would read every one of them as unusual behaviour (live test d919b657).
-        signals = features.signals
         if signals.presence == PresenceState.AWAY or signals.posture == Posture.STANDING:
             deviation = 0.0
         levels = self.profile.thresholds

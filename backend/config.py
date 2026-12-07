@@ -54,6 +54,12 @@ class Settings(BaseSettings):
     pose_model: Literal["lite", "full", "heavy"] = "full"
     pose_max_persons: int = 2
     face_max_faces: int = 2
+    # W4 P3 hand landmarker (models/hand_landmarker.task). ~30-60 ms per frame on CPU, run
+    # beside pose, face and objects. Two people's hands at most.
+    hands_enabled: bool = True
+    hand_max_hands: int = Field(default=4, ge=1, le=8)
+    # W4 camera framing gate for live sources: a start check and a pause when the camera moves.
+    framing_gate_enabled: bool = True
     # W3 people tracking (stream B3): persistent person IDs, re-ID, seats, phone episodes.
     # False = the B2 single-subject pipeline, unchanged. Extra people beyond the pose/face
     # limits above are tracked as boxes only.

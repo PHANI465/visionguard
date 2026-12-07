@@ -1382,7 +1382,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "starting" | "calibrating" | "running" | "reconnecting" | "stopped" | "error";
+            state: "starting" | "framing" | "calibrating" | "running" | "reconnecting" | "stopped" | "error";
             level: components["schemas"]["SeverityLevel"];
             /** Severity */
             severity: number;

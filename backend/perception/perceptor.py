@@ -3,7 +3,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 from time import perf_counter
-from typing import Generic, Protocol, TypeVar, runtime_checkable
+from typing import Any, Generic, Protocol, TypeVar, runtime_checkable
 from uuid import UUID
 
 import structlog
@@ -17,6 +17,7 @@ from backend.core.types import (
     Frame,
     FusedFeatures,
     GazeResult,
+    HandObservation,
     ObjectClass,
     ObjectDetection,
     ObjectsResult,
@@ -29,10 +30,18 @@ from backend.core.types import (
 )
 from backend.gaze.estimator import GazeEstimator, head_angles
 from backend.gaze.face import Faces, MediaPipeFaceBackend
+from backend.hands.backend import MediaPipeHandBackend
 from backend.objects.detector import YoloObjectDetector
 from backend.objects.region import HandheldHistory, RegionObjects, RegionSettings, RegionTarget
 from backend.perception.fusion import fuse, plausible_observations
 from backend.perception.glances import GlanceCounter
+from backend.perception.hands import (
+    HandSignals,
+    assign_hands,
+    raised_open_hands,
+    real_hands,
+    veto_phones,
+)
 from backend.perception.standing import StandingDetector
 from backend.pose.backend import MediaPipePoseBackend
 from backend.pose.features import compute_pose_features
@@ -121,9 +130,15 @@ class DefaultPerceptor:
         object_factory: Callable[[], Detector[ObjectsResult]] | None = None,
         appearance: AppearanceEmbedder | None = None,
     ) -> None:
-        self._pool = ThreadPoolExecutor(3, thread_name_prefix="perception")
+        self._pool = ThreadPoolExecutor(4, thread_name_prefix="perception")
         self._pose = _Branch[list[PersonPose]]("pose", lambda: MediaPipePoseBackend(settings))
         self._face = _Branch[Faces]("face", lambda: MediaPipeFaceBackend(settings))
+        self._hands = (
+            _Branch[list[HandObservation]]("hands", lambda: MediaPipeHandBackend(settings))
+            if settings.hands_enabled
+            else None
+        )
+        self._hand_signals = HandSignals()
         self._objects = _Branch[ObjectsResult]("objects", object_factory or self._object_detector)
         self._settings = settings
         self._tracker = (
@@ -168,7 +183,18 @@ class DefaultPerceptor:
 
     @property
     def failures(self) -> dict[str, int]:
-        return {b.name: b.failures for b in (self._pose, self._face, self._objects)}
+        return {b.name: b.failures for b in self._branches}
+
+    @property
+    def _branches(self) -> list[_Branch[Any]]:
+        branches: list[_Branch[Any]] = [self._pose, self._face, self._objects]
+        return branches if self._hands is None else [*branches, self._hands]
+
+    def _submit_hands(self, frame: Frame) -> Future[tuple[list[HandObservation], float]] | None:
+        hands = self._hands
+        if hands is None:
+            return None
+        return self._pool.submit(hands.run, lambda: hands.infer(frame), [])
 
     def _detect_pose(self, frame: Frame) -> PoseResult:
         persons = self._pose.infer(frame)
@@ -205,11 +231,23 @@ class DefaultPerceptor:
         object_job = self._pool.submit(
             self._objects.run, lambda: self._objects.infer(frame), ObjectsResult(frame.sequence, [], [], 0)
         )
+        hand_job = self._submit_hands(frame)
         pose, pose_ms = pose_job.result()
         gaze, face_ms = face_job.result()
         objects, obj_ms = object_job.result()
+        hands, hands_ms = hand_job.result() if hand_job is not None else ([], 0.0)
         before_fusion = perf_counter()
+        subject = pose.persons[0] if pose.persons else None
+        hands = real_hands(hands, gaze.face_boxes or ([gaze.face_bbox] if gaze.face_bbox else []))
+        assign_hands(hands, subject, None, frame.width / frame.height)
+        objects = veto_phones(objects, hands)
+        if isinstance(objects, RegionObjects) and raised_open_hands(hands, subject):
+            objects = replace(
+                objects,
+                visible_scores={k: v for k, v in objects.visible_scores.items() if k != ObjectClass.PHONE},
+            )
         result = fuse(pose, gaze, objects, frame, confidence=self._confidence)
+        self._hand_signals.update(result, hands, subject)
         result.signals.down_glances = self._glances.update(result)
         end = perf_counter()
         result.latency_ms = {
@@ -219,6 +257,8 @@ class DefaultPerceptor:
             "fusion": (end - before_fusion) * 1000,
             "total": (end - start) * 1000,
         }
+        if hand_job is not None:
+            result.latency_ms["hands"] = hands_ms
         return result
 
     def _owned_backend(self) -> OwnedDetector | None:
@@ -245,13 +285,17 @@ class DefaultPerceptor:
             lambda: self._detect_tracked_objects(frame),
             ObjectsResult(frame.sequence, [], [], 0),
         )
+        hand_job = self._submit_hands(frame)
         poses, pose_ms = pose_job.result()
         faces, face_ms = face_job.result()
         objects, objects_ms = object_job.result()
-        result = self.process_detections(frame, poses, faces, objects)
+        hands, hands_ms = hand_job.result() if hand_job is not None else ([], 0.0)
+        result = self.process_detections(frame, poses, faces, objects, hands=hands)
         result.latency_ms.update(
             pose=pose_ms, face=face_ms, objects=objects_ms, total=(perf_counter() - start) * 1000
         )
+        if hand_job is not None:
+            result.latency_ms["hands"] = hands_ms
         return result
 
     def process_detections(
@@ -263,11 +307,14 @@ class DefaultPerceptor:
         *,
         appearance: Mapping[BBox, FloatArray] | None = None,
         regions: Mapping[BBox, dict[ObjectClass, float]] | None = None,
+        hands: list[HandObservation] | None = None,
     ) -> FusedFeatures:
         tracker = self._tracker
         if tracker is None:
             raise RuntimeError("Tracked detections require people tracking")
         association_start = perf_counter()
+        hands = real_hands(hands or [], [face.bbox for face in faces.faces])
+        objects = veto_phones(objects, hands)
         boxes = [face.bbox for face in faces.faces]
         candidates = plausible_observations(
             observations(
@@ -289,6 +336,10 @@ class DefaultPerceptor:
         fallback = subject is None and tracker.primary_id is None
         pose_index = subject.pose_index if subject is not None else None
         pose = self._primary_pose(frame, poses, people, pose_index, fallback)
+        subject_pose = pose.persons[0] if pose.persons and (fallback or pose_index is not None) else None
+        assign_hands(
+            hands, subject_pose, subject.bbox if subject is not None else None, frame.width / frame.height
+        )
         primary_face = face_by_box.get(subject.bbox) if subject is not None else None
         previous = self._region_target
         promoted = (
@@ -335,6 +386,8 @@ class DefaultPerceptor:
         if single or fallback:
             primary_objects = None
         region = self._subject_region(frame, objects, target, regions)
+        if raised_open_hands(hands, subject_pose):
+            region.pop(ObjectClass.PHONE, None)
         self._region_target = target
         evidence: dict[Hashable, dict[ObjectClass, float]] = {
             ("person", person.person_id): {} for person in people
@@ -385,6 +438,7 @@ class DefaultPerceptor:
                 result.signals.posture = Posture.STANDING.value
         elif tracker.primary_id is not None:
             result.signals.presence = PresenceState.ABSENT.value
+        self._hand_signals.update(result, hands, subject_pose)
         result.signals.down_glances = self._glances.update(result)
         self._track_phones(frame, result, faces, face_by_box, owners, held)
         self._events = [*tracker.events, *self._events]
@@ -494,7 +548,7 @@ class DefaultPerceptor:
         self._episodes.finish(None)
         self._last_frame = None
         self._events.clear()
-        for branch in (self._pose, self._face, self._objects):
+        for branch in self._branches:
             branch.close()
 
 

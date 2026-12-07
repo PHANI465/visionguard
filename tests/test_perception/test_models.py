@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
@@ -9,7 +10,7 @@ from ultralytics.utils import ASSETS
 
 from backend.capture.sources import open_source
 from backend.config import ROOT_DIR, Settings
-from backend.core.types import Frame, Signals
+from backend.core.types import Frame, HandActivity, Signals
 from backend.perception.perceptor import DefaultPerceptor
 from scripts.evaluate_pipeline import load_labels, truth_at
 
@@ -17,7 +18,12 @@ pytestmark = pytest.mark.models
 
 
 def require_models(settings: Settings) -> None:
-    required = ("pose_landmarker_full.task", "face_landmarker.task", "yolov8n_openvino_model")
+    required = (
+        "pose_landmarker_full.task",
+        "face_landmarker.task",
+        "hand_landmarker.task",
+        "yolov8n_openvino_model",
+    )
     missing = [name for name in required if not (settings.models_dir / name).exists()]
     if missing:
         pytest.skip(f"Run scripts/download_models.py; missing {', '.join(missing)}")
@@ -124,3 +130,29 @@ def test_recorded_focused_false_positives() -> None:
     assert sum(s.person_count >= 2 for s in rows) <= 0.01 * len(rows)
     assert sum(s.gaze_off_screen for s in rows) <= 0.05 * len(rows)
     assert sum(not s.pose_present for s in rows) <= 0.02 * len(rows)
+
+
+def longest_run(name: str, hit: Callable[[Signals], bool]) -> float:
+    """Longest continuous stretch, in seconds at the 5 fps replay rate, where ``hit`` holds."""
+    best = run = 0
+    for _, signals in replay(name):
+        run = run + 1 if hit(signals) else 0
+        best = max(best, run)
+    return best / Settings().target_fps
+
+
+HAND_CLIPS = ("focused", "book", "look_away", "talking", "second_person", "idle", "absent")
+
+
+def test_recorded_hand_signals() -> None:
+    """W4 P3 rules on the sample clips: the phone.mp4 call (41.5-48.5 s, phone held to the ear)
+    keeps a hand at the ear long enough for phone_hidden_at_ear (3 s). Nothing else lasts long
+    enough to fire a hand rule. Chin rests and a face read as a hand were the false leads."""
+    assert longest_run("phone", lambda s: s.ear_grip) >= 5.0
+    for name in HAND_CLIPS:
+        assert longest_run(name, lambda s: s.ear_grip) < 3.0, name
+        assert longest_run(name, lambda s: s.hand_activity == HandActivity.SCROLLING) < 3.0, name
+        assert longest_run(name, lambda s: s.rude_gesture) < 1.0, name
+    # idle.mp4 40-52 s is "reaching" below the desk, head down: the hands_hidden_down case.
+    for name in ("focused", "book"):
+        assert longest_run(name, lambda s: s.hands_hidden_down) < 8.0, name

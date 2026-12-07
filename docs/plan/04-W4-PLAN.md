@@ -73,6 +73,18 @@ Each phase: tests first where practical; ruff, mypy, pytest (+ `-m models` when 
 * Signals: `gesture_left`, `gesture_right`, `rude_gesture`; rule at medium. The overlay draws both hands.
 * Bonus: finger landmarks improve the writing vs texting vs holding decision.
 
+**P3a status (2026-12-06): built.** MediaPipe Hand Landmarker (up to 4 hands) runs as a fourth perception branch: p50 21-68 ms, p95 40-87 ms on the sample clips, in parallel with pose/face/objects. `backend/hands/`: gestures from finger joint angles on the world landmarks (open palm, fist, point, peace, thumb, middle finger, pinch, other; no training needed for these), and hand activity from motion (thumb-scrolling = the thumb moves relative to the knuckles while the hand stays put; writing = a moving pen grip). `backend/perception/hands.py`:
+* Primary's hands: inside their box, near a wrist when the pose placed both (talking.mp4: the pose put a hidden wrist on the other person's hand).
+* Face filter: a "hand" ≥ 90% inside a face box is the face (look_away.mp4 read a nose and mouth as a fist at 0.99).
+* Open-hand phone veto: a phone box < 0.7 confident mostly inside a hand with ≥ 3 straight fingers is dropped; raised open hands also void the region phone score (the live "raised hand flicking fingers = phone" finding).
+* Signals: `hands_visible`, `hand_gesture`, `rude_gesture`, `hand_activity`, `hands_hidden_down` (only once the hands have been seen this session), `ear_grip` (a curled hand reaching ear height: the call in phone.mp4 is 41.5-48.5 s exactly; chin rests stay below the ear).
+* exam_strict rules, all medium: `phone_hidden_at_ear` (3 s), `thumb_scrolling` (3 s), `hands_hidden_down` (8 s), `rude_gesture` (1 s); security_strict gets `rude_gesture`. The overlay draws both hands, with a gesture chip.
+* Still to do: HaGRIDv2 training for the full gesture set and sign-language negatives, and a real-session check of scrolling and the veto (the sample clips have neither).
+
+**Ear devices (2026-12-06): needs data.** Nothing produces `earbuds_visible`: COCO has no earbud class, and zero-shot CLIP on ear crops (face-mesh ear points) scores "earbuds" above 0.5 on 30% of bare ears in the sample clips. The rule is now medium (0.7) as decided. The detector (a small ear-crop classifier) and the per-session hearing-aid exemption wait for positives: recorded sessions wearing earbuds / a hearing aid, plus public sets (P5).
+
+**Camera framing gate (2026-12-06): built.** Live sources only (`framing_gate_enabled`). Start check: face centred and sized, both shoulders in view, held 2 s; hands advisory. New `framing` pipeline state; the status message carries the guidance, and the monitor shows it. A camera move (background shift or mismatch with people masked, for 1.5 s) pauses monitoring and raises `camera_moved` (medium in exam_strict and security_strict). It resumes when the view is back, or after 5 s of good framing in the new spot, or after 120 s regardless. Paused frames neither teach nor score the baseline.
+
 ### P4: audio (M3 audio branch)
 * Browser ingest carries mic audio (consent text updated); server webcam/file sources read audio where available.
 * VAD + **YAMNet** (AudioSet 521 classes: Speech, Whispering, Telephone bell ringing, Ringtone, appliances...). CPU, ~1 Hz.

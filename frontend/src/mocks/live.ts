@@ -51,6 +51,19 @@ export function liveMessage(sessionId: string, tick: number): WsMessage[] {
       ],
       face: { bbox: [0.44, 0.12, 0.56, 0.3], yaw: Math.sin(tick / 8) * 18, pitch: Math.cos(tick / 9) * 6, roll: 1, gaze_region: 4, off_screen: false, eyes_closed: false },
       objects: label === "phone_use" ? [{ label: "phone", confidence: 0.82, bbox: [0.6, 0.5, 0.7, 0.65], track_id: 3 }] : [],
+      hands: [
+        {
+          // A loose open hand resting below the right shoulder, fingers fanned upward.
+          landmarks: Array.from({ length: 21 }, (_, i): [number, number] => {
+            const finger = i === 0 ? 0 : Math.ceil(i / 4);
+            const joint = i === 0 ? 0 : ((i - 1) % 4) + 1;
+            return [0.6 + (finger - 2.5) * 0.012, 0.8 - joint * 0.018 + Math.sin(tick / 6) * 0.004];
+          }),
+          side: "right",
+          gesture: "open_palm",
+          primary: true,
+        },
+      ],
       severity, level: severity >= 0.8 ? "high" : severity >= 0.6 ? "medium" : severity >= 0.3 ? "low" : "none",
     },
     {
