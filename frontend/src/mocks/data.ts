@@ -104,6 +104,9 @@ export interface MockDb {
   webhooks: Webhook[];
   profiles: RuleProfile[];
   retention: { retention_days: number; save_flagged_frames: boolean; blur_faces: boolean };
+  retentionStatus: { last_purge_at: string | null; last_purged_sessions: number | null };
+  /** What the next clean-up would delete. */
+  expired: { sessions: number; uploads: number; snapshot_bytes: number; recording_bytes: number; upload_bytes: number };
 }
 
 function atOffset(started: Date, seconds: number): string {
@@ -329,6 +332,8 @@ function buildDb(): MockDb {
     ],
     profiles: PROFILES.map((name, idx) => defaultProfile(name, idx)),
     retention: { retention_days: 30, save_flagged_frames: true, blur_faces: true },
+    retentionStatus: { last_purge_at: null, last_purged_sessions: null },
+    expired: { sessions: 2, uploads: 1, snapshot_bytes: 3_000_000, recording_bytes: 40_000_000, upload_bytes: 7_000_000 },
     peopleBySession,
     phoneEpisodesBySession,
     feedbackBySession: new Map<string, FeedbackOut[]>(),
@@ -383,6 +388,8 @@ export function resetDb(): void {
   db.webhooks = fresh.webhooks;
   db.profiles = fresh.profiles;
   db.retention = fresh.retention;
+  db.retentionStatus = fresh.retentionStatus;
+  db.expired = fresh.expired;
   db.peopleBySession = fresh.peopleBySession;
   db.phoneEpisodesBySession = fresh.phoneEpisodesBySession;
   db.feedbackBySession = fresh.feedbackBySession;

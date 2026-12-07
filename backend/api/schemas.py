@@ -458,6 +458,28 @@ class RetentionConfig(BaseModel):
     blur_faces: bool
 
 
+class RetentionStatus(BaseModel):
+    last_purge_at: datetime | None = None
+    last_purged_sessions: int | None = None
+
+
+class RetentionOut(RetentionConfig, RetentionStatus):
+    """The retention settings plus the last purge (read-only)."""
+
+
+class PurgeReport(BaseModel):
+    """What a purge deleted, or with ``dry_run`` what it would delete."""
+
+    dry_run: bool
+    ran_at: datetime
+    cutoff: datetime
+    sessions: int
+    uploads: int
+    snapshot_bytes: int
+    recording_bytes: int
+    upload_bytes: int
+
+
 class SignalInfo(BaseModel):
     name: str
     type: Literal["bool", "number", "string"]

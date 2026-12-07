@@ -10,38 +10,28 @@ broker configuration and B's ``reprocess_file`` task is registered here too.
 from __future__ import annotations
 
 import asyncio
-import shutil
 import uuid
 from collections.abc import Coroutine
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from typing import Any, TypeVar
 
-import anyio
 import structlog
 from celery.schedules import crontab
-from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from backend.api.services import get_profile, get_retention
+from backend import retention
+from backend.api.services import get_profile
 from backend.config import Settings, get_settings
 from backend.core.events import VGEvent
 from backend.db import queries
 from backend.db.engine import make_engine, make_sessionmaker
-from backend.db.models import Session, Upload
+from backend.db.models import Session
 from backend.pipeline import worker as pipeline_worker
-from backend.pipeline.recording import remove_recording
 from backend.pipeline.worker import FileReplay
 
 log = structlog.get_logger()
 app = pipeline_worker.app
 T = TypeVar("T")
-
-
-@dataclass(frozen=True)
-class Schedule:
-    retention_hour_utc: int = 3
-    retention_minute: int = 15
 
 
 app.conf.update(
@@ -51,7 +41,7 @@ app.conf.update(
     beat_schedule={
         "retention-purge": {
             "task": "backend.workers.celery_app.purge_expired",
-            "schedule": crontab(hour=Schedule.retention_hour_utc, minute=Schedule.retention_minute),
+            "schedule": crontab(hour=retention.Schedule.hour_utc, minute=retention.Schedule.minute),
         }
     },
 )
@@ -67,43 +57,11 @@ async def _with_db(settings: Settings) -> tuple[Any, async_sessionmaker[AsyncSes
 
 
 async def purge_expired_async(settings: Settings, now: datetime | None = None) -> int:
-    """Delete sessions (rows cascade) and their snapshots older than retention_days; also stale uploads."""
+    """Celery beat's daily purge: the same code path as the API's (backend.retention)."""
     engine, sessionmaker = await _with_db(settings)
     try:
         async with sessionmaker() as db:
-            retention = await get_retention(db, settings)
-            cutoff = (now or datetime.now(UTC)) - timedelta(days=retention.retention_days)
-            expired = list(
-                (
-                    await db.execute(
-                        select(Session.id).where(Session.status != "active", Session.started_at < cutoff)
-                    )
-                ).scalars()
-            )
-            if expired:
-                await db.execute(delete(Session).where(Session.id.in_(expired)))
-            uploads = list((await db.execute(select(Upload).where(Upload.created_at < cutoff))).scalars())
-            in_use = set(
-                (
-                    await db.execute(
-                        select(Session.source_id).where(
-                            Session.source_type == "file", Session.status == "active"
-                        )
-                    )
-                ).scalars()
-            )
-            for upload in uploads:
-                if str(upload.id) not in in_use:
-                    await db.delete(upload)
-            await db.commit()
-        for session_id in expired:
-            shutil.rmtree(settings.snapshot_dir / str(session_id), ignore_errors=True)
-            remove_recording(settings.recording_dir, session_id)
-        for upload in uploads:
-            if str(upload.id) not in in_use:
-                await anyio.Path(upload.stored_path).unlink(missing_ok=True)
-        log.info("retention_purge", sessions=len(expired), cutoff=cutoff.isoformat())
-        return len(expired)
+            return (await retention.purge(db, settings, now=now)).sessions
     finally:
         await engine.dispose()
 

@@ -98,6 +98,22 @@ describe("Settings interactions", () => {
     await user.click(screen.getByRole("button", { name: "Save retention" }));
     await waitFor(() => expect(db.retention.retention_days).toBe(45));
   });
+
+  it("previews the clean-up before deleting and then shows when it ran", async () => {
+    setTestUser("admin");
+    const user = userEvent.setup();
+    renderApp(<Settings />, "/settings");
+    await user.click(await screen.findByRole("tab", { name: "Retention" }));
+    expect(await screen.findByText("No clean-up has run yet.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Check what would be deleted" }));
+    expect(await screen.findByText(/2 sessions and 1 upload from before .* would be deleted, freeing 50 MB/)).toBeInTheDocument();
+    expect(db.retentionStatus.last_purge_at).toBeNull(); // the preview deletes nothing
+    await user.click(screen.getByRole("button", { name: "Delete them now" }));
+    expect(await screen.findByText(/Last clean-up: .*, 2 sessions deleted\./)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete them now" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Check what would be deleted" }));
+    expect(await screen.findByText(/There is nothing to delete\./)).toBeInTheDocument();
+  });
   it("creates and tests a webhook, creates a user", async () => {
     setTestUser("admin");
     const user = userEvent.setup();

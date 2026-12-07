@@ -64,10 +64,13 @@ def test_retention_config_applies_to_new_sessions(make_harness: Callable[..., Ha
         "retention_days": h.settings.retention_days,
         "save_flagged_frames": h.settings.save_flagged_frames,
         "blur_faces": h.settings.blur_faces_in_snapshots,
+        "last_purge_at": None,  # never purged yet
+        "last_purged_sessions": None,
     }
     new = {"retention_days": 7, "save_flagged_frames": True, "blur_faces": False}
     assert h.client.put("/api/v1/config/retention", headers=admin, json=new).json() == new
-    assert h.client.get("/api/v1/config/retention", headers=admin).json() == new
+    after = h.client.get("/api/v1/config/retention", headers=admin).json()
+    assert {k: after[k] for k in new} == new
     assert h.manager is not None
     assert h.manager.settings.save_flagged_frames is True
     assert h.manager.settings.blur_faces_in_snapshots is False
@@ -78,7 +81,8 @@ def test_retention_config_applies_to_new_sessions(make_harness: Callable[..., Ha
     # persisted across restarts
     h.client.__exit__(None, None, None)
     h.client.__enter__()
-    assert h.client.get("/api/v1/config/retention", headers=admin).json() == new
+    restarted = h.client.get("/api/v1/config/retention", headers=admin).json()
+    assert {k: restarted[k] for k in new} == new
 
 
 def _completed_session(h: Harness, headers: dict[str, str], upload_id: str, profile: str, name: str) -> str:

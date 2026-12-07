@@ -12,11 +12,19 @@ from sqlalchemy.exc import IntegrityError
 from backend.anomaly.profiles import load_builtin_profiles
 from backend.api.deps import AdminDep, DbDep, StateDep, UserDep
 from backend.api.errors import APIError, not_found
-from backend.api.schemas import ProfileListItem, RetentionConfig, SignalInfo, SignalsOut
+from backend.api.schemas import (
+    ProfileListItem,
+    PurgeReport,
+    RetentionConfig,
+    RetentionOut,
+    SignalInfo,
+    SignalsOut,
+)
 from backend.api.services import apply_retention, get_retention, put_retention
 from backend.core.rules import RuleProfile
 from backend.core.types import ActivityLabel, Signals
 from backend.db.models import RulesProfileRow
+from backend.retention import purge, read_status
 
 router = APIRouter(prefix="/config", tags=["config"])
 
@@ -110,9 +118,18 @@ async def delete_profile(name: str, _: AdminDep, db: DbDep) -> Response:
     return Response(status_code=204)
 
 
-@router.get("/retention", response_model=RetentionConfig)
-async def read_retention(_: UserDep, state: StateDep, db: DbDep) -> RetentionConfig:
-    return await get_retention(db, state.settings)
+@router.get("/retention", response_model=RetentionOut)
+async def read_retention(_: UserDep, state: StateDep, db: DbDep) -> RetentionOut:
+    config, status = await get_retention(db, state.settings), await read_status(db)
+    return RetentionOut(**config.model_dump(), **status.model_dump())
+
+
+@router.post("/retention/purge", response_model=PurgeReport)
+async def purge_now(
+    _: AdminDep, state: StateDep, db: DbDep, dry_run: Annotated[bool, Query()] = True
+) -> PurgeReport:
+    """Purge what retention has expired now. ``dry_run`` (the default) only reports it."""
+    return await purge(db, state.settings, dry_run=dry_run)
 
 
 @router.put("/retention", response_model=RetentionConfig)

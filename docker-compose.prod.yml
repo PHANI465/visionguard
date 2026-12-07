@@ -37,6 +37,8 @@ x-backend-env: &backend-env
   SAVE_FLAGGED_FRAMES: ${SAVE_FLAGGED_FRAMES:-false}
   BLUR_FACES_IN_SNAPSHOTS: ${BLUR_FACES_IN_SNAPSHOTS:-true}
   RETENTION_DAYS: ${RETENTION_DAYS:-30}
+  # beat owns the daily purge here; the API process only purges on an admin request.
+  RETENTION_SCHEDULER: celery
   WEBHOOK_ALLOW_PRIVATE_TARGETS: ${WEBHOOK_ALLOW_PRIVATE_TARGETS:-false}
 
 x-backend: &backend

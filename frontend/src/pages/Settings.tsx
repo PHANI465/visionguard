@@ -2,13 +2,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, validationMessages } from "../api/client";
 import {
-  configApi, usersApi, useProfiles, useRetention, useRules, useSignals, useUsers, useWebhooks, webhooksApi,
+  configApi, keys, usersApi, useProfiles, useRetention, useRules, useSignals, useUsers, useWebhooks, webhooksApi,
 } from "../api/endpoints";
 import { Empty, ErrorState, Loading } from "../components/ui";
 import { useAuthStore } from "../store/auth";
 import { useCameraDefaults, useUiStore } from "../store/ui";
-import type { Role, Rule, RuleProfile } from "../types/api";
+import type { PurgeReport, Retention, RetentionInfo, Role, Rule, RuleProfile } from "../types/api";
 import { ruleProfileSchema, zodFieldMessages } from "../types/api";
+import { fmtDate } from "../utils/format";
 import { downloadProfileJson, readJsonFile } from "../utils/rulesProfileIo";
 
 type Tab = "rules" | "webhooks" | "camera" | "users" | "retention";
@@ -394,20 +395,97 @@ function UsersTab() {
   );
 }
 
+function megabytes(bytes: number): string {
+  const mb = bytes / 1_000_000;
+  return mb >= 10 ? `${Math.round(mb)} MB` : `${mb.toFixed(1)} MB`;
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** Shows the daily clean-up, previews what it would delete now, and runs it on request. */
+function CleanupPanel({ info }: { info: RetentionInfo }) {
+  const toast = useUiStore((s) => s.toast);
+  const queryClient = useQueryClient();
+  const [preview, setPreview] = useState<PurgeReport | null>(null);
+  const check = useMutation({
+    mutationFn: () => configApi.purge(true),
+    onSuccess: setPreview,
+    onError: (e) => toast(errorMessage(e), "error"),
+  });
+  const run = useMutation({
+    mutationFn: () => configApi.purge(false),
+    onSuccess: (r) => {
+      setPreview(null);
+      toast(`Deleted ${plural(r.sessions, "session")} and ${plural(r.uploads, "upload")}`);
+      void queryClient.invalidateQueries({ queryKey: keys.retention });
+      void queryClient.invalidateQueries({ queryKey: ["sessions"] });
+    },
+    onError: (e) => toast(errorMessage(e), "error"),
+  });
+  const empty = preview !== null && preview.sessions === 0 && preview.uploads === 0;
+  const bytes = preview ? preview.snapshot_bytes + preview.recording_bytes + preview.upload_bytes : 0;
+  return (
+    <section className="card max-w-lg space-y-3 p-4" aria-labelledby="cleanup-title">
+      <h3 id="cleanup-title" className="font-semibold">Clean-up</h3>
+      <p className="text-sm">
+        Every day at 03:15 UTC, finished sessions older than {plural(info.retention_days, "day")} are deleted with their
+        snapshots and recordings, along with uploaded videos of the same age.
+      </p>
+      <p className="text-sm">
+        {info.last_purge_at
+          ? `Last clean-up: ${fmtDate(info.last_purge_at)}, ${plural(info.last_purged_sessions ?? 0, "session")} deleted.`
+          : "No clean-up has run yet."}
+      </p>
+      <button type="button" className="btn-secondary" onClick={() => check.mutate()} disabled={check.isPending || run.isPending}>
+        Check what would be deleted
+      </button>
+      {preview && (
+        <div role="status" className="space-y-2 text-sm">
+          {empty ? (
+            <p>Nothing is older than {fmtDate(preview.cutoff)}. There is nothing to delete.</p>
+          ) : (
+            <>
+              <p>
+                {plural(preview.sessions, "session")} and {plural(preview.uploads, "upload")} from before{" "}
+                {fmtDate(preview.cutoff)} would be deleted, freeing {megabytes(bytes)}.
+              </p>
+              <button type="button" className="btn-danger" onClick={() => run.mutate()} disabled={run.isPending}>
+                Delete them now
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function RetentionTab() {
   const query = useRetention();
-  const [draft, setDraft] = useState<{ retention_days: number; save_flagged_frames: boolean; blur_faces: boolean } | null>(null);
+  const [draft, setDraft] = useState<Retention | null>(null);
   const toast = useUiStore((s) => s.toast);
-  useEffect(() => { if (query.data) setDraft({ ...query.data }); }, [query.data]);
+  useEffect(() => {
+    if (query.data) {
+      const { retention_days, save_flagged_frames, blur_faces } = query.data;
+      setDraft({ retention_days, save_flagged_frames, blur_faces });
+    }
+  }, [query.data]);
+  const queryClient = useQueryClient();
   const save = useMutation({
     mutationFn: () => configApi.saveRetention(draft!),
-    onSuccess: () => toast("Retention saved"),
+    onSuccess: () => {
+      toast("Retention saved");
+      void queryClient.invalidateQueries({ queryKey: keys.retention });
+    },
     onError: (e) => toast(errorMessage(e), "error"),
   });
   if (query.isLoading) return <Loading label="Loading retention" />;
   if (query.isError) return <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />;
-  if (!draft) return <Empty title="No retention settings" />;
+  if (!draft || !query.data) return <Empty title="No retention settings" />;
   return (
+    <div className="space-y-4">
     <form className="card max-w-lg space-y-4 p-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
       <div>
         <label className="label" htmlFor="ret-days">Retention days (1–3650)</label>
@@ -421,6 +499,8 @@ function RetentionTab() {
       </label>
       <button type="submit" className="btn" disabled={save.isPending}>Save retention</button>
     </form>
+    <CleanupPanel info={query.data} />
+    </div>
   );
 }
 

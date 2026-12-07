@@ -47,6 +47,9 @@ export type RuleProfile = Omit<Schemas["RuleProfile"], "thresholds"> & {
 };
 export type ProfileInfo = Schemas["ProfileListItem"];
 export type Retention = Schemas["RetentionConfig"];
+/** The retention settings plus when the clean-up last ran. */
+export type RetentionInfo = Schemas["RetentionOut"];
+export type PurgeReport = Schemas["PurgeReport"];
 export type Webhook = Schemas["WebhookOut"] & { secret?: string };
 export type WebhookCreated = Schemas["WebhookCreatedOut"];
 export type AnomalyEventOut = Omit<Schemas["AnomalyEventOut"], "level" | "activity_label"> & {

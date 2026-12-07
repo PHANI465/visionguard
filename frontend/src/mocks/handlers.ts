@@ -429,7 +429,18 @@ export const handlers = [
     db.profiles = db.profiles.filter((p) => p.name !== params.name);
     return new HttpResponse(null, { status: 204 });
   }),
-  http.get(`${B}/config/retention`, () => HttpResponse.json(db.retention)),
+  http.get(`${B}/config/retention`, () => HttpResponse.json({ ...db.retention, ...db.retentionStatus })),
+  http.post(`${B}/config/retention/purge`, ({ request }) => {
+    const dryRun = new URL(request.url).searchParams.get("dry_run") !== "false";
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - db.retention.retention_days * 86_400_000);
+    const report = { dry_run: dryRun, ran_at: now.toISOString(), cutoff: cutoff.toISOString(), ...db.expired };
+    if (!dryRun) {
+      db.retentionStatus = { last_purge_at: report.ran_at, last_purged_sessions: db.expired.sessions };
+      db.expired = { sessions: 0, uploads: 0, snapshot_bytes: 0, recording_bytes: 0, upload_bytes: 0 };
+    }
+    return HttpResponse.json(report);
+  }),
   http.put(`${B}/config/retention`, async ({ request }) => {
     db.retention = (await request.json()) as typeof db.retention;
     return HttpResponse.json(db.retention);

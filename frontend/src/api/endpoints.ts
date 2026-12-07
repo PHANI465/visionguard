@@ -13,7 +13,9 @@ import type {
   PeopleOut,
   PhoneEpisode,
   ProfileInfo,
+  PurgeReport,
   Retention,
+  RetentionInfo,
   RuleProfile,
   Session,
   SessionListItem,
@@ -160,7 +162,9 @@ export const configApi = {
   saveRules: (profile: string, b: RuleProfile) => send<RuleProfile>("put", `/config/rules?profile=${encodeURIComponent(profile)}`, b),
   resetProfile: (name: string) => send<RuleProfile>("post", `/config/profiles/${encodeURIComponent(name)}/reset`),
   deleteProfile: (name: string) => send<void>("delete", `/config/profiles/${encodeURIComponent(name)}`),
-  retention: () => get<Retention>("/config/retention"),
+  retention: () => get<RetentionInfo>("/config/retention"),
+  /** With ``dryRun`` the server only reports what the clean-up would delete. */
+  purge: (dryRun: boolean) => send<PurgeReport>("post", `/config/retention/purge?dry_run=${dryRun}`),
   saveRetention: (b: Retention) => send<Retention>("put", "/config/retention", b),
   signals: () => get<{ signals: { name: string; type: string }[]; activity_labels: string[] }>("/config/signals"),
 };

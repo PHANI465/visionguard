@@ -162,7 +162,8 @@ Item keys the dashboard uses: `activity:<frame of the segment's first message>`,
 | PUT | `/config/rules?profile=name` | body `RuleProfile` → updated (admin). Built-ins are editable and resettable |
 | POST | `/config/profiles/{name}/reset` | restore a built-in from `data/rules/{name}.json` |
 | DELETE | `/config/profiles/{name}` | custom profiles only |
-| GET/PUT | `/config/retention` | `{retention_days (1–3650), save_flagged_frames, blur_faces}` |
+| GET/PUT | `/config/retention` | `{retention_days (1–3650), save_flagged_frames, blur_faces}`; GET adds `last_purge_at` (ISO or null) and `last_purged_sessions` (int or null) |
+| POST | `/config/retention/purge?dry_run=true` | admin. `PurgeReport {dry_run, ran_at, cutoff, sessions, uploads, snapshot_bytes, recording_bytes, upload_bytes}`; `dry_run` defaults to true (report only), false deletes |
 | GET | `/config/signals` | `{signals: [{name, type: "bool"\|"number"\|"string"}], activity_labels: [...]}`, used by the rule editor |
 
 ```jsonc

@@ -642,6 +642,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config/retention/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Purge Now
+         * @description Purge what retention has expired now. ``dry_run`` (the default) only reports it.
+         */
+        post: operations["purge_now_api_v1_config_retention_purge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config/signals": {
         parameters: {
             query?: never;
@@ -1211,6 +1231,34 @@ export interface components {
             /** Rule Count */
             rule_count: number;
         };
+        /**
+         * PurgeReport
+         * @description What a purge deleted, or with ``dry_run`` what it would delete.
+         */
+        PurgeReport: {
+            /** Dry Run */
+            dry_run: boolean;
+            /**
+             * Ran At
+             * Format: date-time
+             */
+            ran_at: string;
+            /**
+             * Cutoff
+             * Format: date-time
+             */
+            cutoff: string;
+            /** Sessions */
+            sessions: number;
+            /** Uploads */
+            uploads: number;
+            /** Snapshot Bytes */
+            snapshot_bytes: number;
+            /** Recording Bytes */
+            recording_bytes: number;
+            /** Upload Bytes */
+            upload_bytes: number;
+        };
         /** RecordingGapOut */
         RecordingGapOut: {
             /** At S */
@@ -1263,6 +1311,22 @@ export interface components {
         };
         /** RetentionConfig */
         RetentionConfig: {
+            /** Retention Days */
+            retention_days: number;
+            /** Save Flagged Frames */
+            save_flagged_frames: boolean;
+            /** Blur Faces */
+            blur_faces: boolean;
+        };
+        /**
+         * RetentionOut
+         * @description The retention settings plus the last purge (read-only).
+         */
+        RetentionOut: {
+            /** Last Purge At */
+            last_purge_at?: string | null;
+            /** Last Purged Sessions */
+            last_purged_sessions?: number | null;
             /** Retention Days */
             retention_days: number;
             /** Save Flagged Frames */
@@ -3222,7 +3286,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RetentionConfig"];
+                    "application/json": components["schemas"]["RetentionOut"];
                 };
             };
         };
@@ -3247,6 +3311,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RetentionConfig"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    purge_now_api_v1_config_retention_purge_post: {
+        parameters: {
+            query?: {
+                dry_run?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurgeReport"];
                 };
             };
             /** @description Validation Error */

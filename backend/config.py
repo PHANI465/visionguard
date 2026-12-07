@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     hand_gesture_model: bool = True
     # W4 P4: sound monitoring for sessions that ask for it (models/yamnet.tflite).
     audio_enabled: bool = True
+    # D3: who runs the daily retention purge. "in_process": the API (dev, native runs);
+    # "celery": Celery beat (prod compose); "off": only the admin endpoint.
+    retention_scheduler: Literal["in_process", "celery", "off"] = "in_process"
     # W4 camera framing gate for live sources: a start check and a pause when the camera moves.
     framing_gate_enabled: bool = True
     # W3 people tracking (stream B3): persistent person IDs, re-ID, seats, phone episodes.

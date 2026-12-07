@@ -7,6 +7,8 @@ webhooks.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -47,6 +49,7 @@ from backend.events.bus import EventBus
 from backend.events.snapshots import FileSnapshotStore
 from backend.events.subscribers import DbWriter, RedisPublisher
 from backend.events.webhooks import WebhookDispatcher
+from backend.retention import scheduler as retention_scheduler
 
 ManagerFactory = Callable[[Settings, EventSink, SnapshotStore], SessionManager]
 log = structlog.get_logger()
@@ -124,10 +127,19 @@ def create_app(
         await writer.start()
         app.state.vg = state
         app.state.webhooks = dispatcher
+        purger = (
+            asyncio.create_task(retention_scheduler(sessionmaker, redis_client, settings))
+            if settings.retention_scheduler == "in_process"
+            else None
+        )
         log.info("visionguard_started", env=settings.env, recovered_sessions=recovered)
         try:
             yield
         finally:
+            if purger is not None:
+                purger.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await purger
             await anyio.to_thread.run_sync(manager.shutdown)
             await bus.stop()
             await writer.stop()
