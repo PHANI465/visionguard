@@ -4,6 +4,7 @@
 ![Python 3.11](https://img.shields.io/badge/python-3.11-blue)
 ![TypeScript](https://img.shields.io/badge/frontend-React%20%2B%20TypeScript-3178c6)
 ![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-green)
+[![Live demo](https://img.shields.io/badge/live%20demo-visionguard--five--xi.vercel.app-black)](https://visionguard-five-xi.vercel.app)
 
 VisionGuard monitors video in real time and flags unusual activity. It runs entirely on a
 laptop CPU. Point it at a webcam, the browser's camera, an RTSP stream or an uploaded video.
@@ -14,6 +15,13 @@ the screen, someone talking in a silent exam room.
 It is built for exam proctoring and workspace monitoring, with privacy-first defaults: no GPU,
 no video stored unless a session asks for it, no face recognition, and sound analysed in
 memory and thrown away.
+
+**Live demo: [visionguard-five-xi.vercel.app](https://visionguard-five-xi.vercel.app)**
+
+- [Try it on your camera](https://visionguard-five-xi.vercel.app/try): pose tracking, the posture
+  and hand cues, and the project's gesture model run in your browser. No video leaves your device.
+- [Dashboard demo](https://visionguard-five-xi.vercel.app/login): the full monitoring dashboard
+  on sample data (sign-in is pre-filled). No server runs behind it, so the live feed is simulated.
 
 ![Session detail: recording, presence swimlane per person, activity timeline and the events behind the score](docs/plan/reports/img/c3-people-section.png)
 
@@ -103,7 +111,7 @@ flowchart LR
 | Gesture model, held-out HaGRIDv2 subjects (233k hands) | **94.4 %** across 31 classes, **99.0 %** on the 8 used |
 | Rude-gesture precision / recall | 0.995 / 0.968 |
 | Sound classification | about 5 ms per second of audio |
-| Automated tests | 410 backend (unit, integration, real-model), 122 frontend unit, Playwright end-to-end |
+| Automated tests | 410 backend (unit, integration, real-model), 185 frontend unit, Playwright end-to-end |
 
 Where a learned model did not beat the simple baseline, it was not shipped. The GRU
 activity classifier reached 59 % against the heuristic's 91 % on leave-one-clip-out
@@ -141,6 +149,8 @@ evaluation, so a gate keeps it out until retraining on more data makes it win.
   pause.
 - Sound monitoring: speech, whispering, ringing, background noise and a second voice.
 - Daily retention purge with dry run, and a clean-up panel for admins.
+- Public demo site on Vercel: the dashboard on sample data, and an in-browser page that runs
+  pose tracking and the trained gesture model on the visitor's camera.
 
 **Roadmap**
 - [ ] Fine-tune the phone detector on domain-matched webcam frames from recorded sessions.
