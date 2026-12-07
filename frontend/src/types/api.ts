@@ -196,6 +196,22 @@ export const wsMessageSchema = z.discriminatedUnion("type", [
     frames_processed: z.number(),
     frames_dropped: z.number(),
     message: z.string().nullable(),
+    framing: z
+      .object({
+        phase: z.enum(["checking", "ok", "readjust", "moved"]),
+        checks: z.array(
+          z.object({
+            id: z.enum(["face", "position", "distance", "shoulders", "hands"]),
+            ok: z.boolean(),
+            required: z.boolean(),
+          }),
+        ),
+        hold_progress: z.number(),
+        zone: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+        face_height: z.tuple([z.number(), z.number()]),
+      })
+      .nullable()
+      .optional(),
   }),
   z.object({
     ...base,
@@ -237,6 +253,7 @@ export type ActivityMessage = Extract<WsMessage, { type: "activity" }>;
 export type AnomalyMessage = Extract<WsMessage, { type: "anomaly" }>;
 export type OverlayMessage = Extract<WsMessage, { type: "overlay" }>;
 export type StatusMessage = Extract<WsMessage, { type: "status" }>;
+export type FramingInfo = NonNullable<StatusMessage["framing"]>;
 export type PersonMessage = Extract<WsMessage, { type: "person" }>;
 export type PhoneEpisodeMessage = Extract<WsMessage, { type: "phone_episode" }>;
 

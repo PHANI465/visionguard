@@ -18,6 +18,7 @@ from backend.core.types import (
 )
 from backend.core.types import PoseLandmark as L
 from backend.perception.framing import (
+    FramingCheck,
     FramingGate,
     FramingPhase,
     FramingThresholds,
@@ -25,6 +26,7 @@ from backend.perception.framing import (
     _thumbnail,
     assess,
     compare,
+    framing_status,
 )
 
 W, H = 640, 360
@@ -105,6 +107,14 @@ def test_shoulders_and_hands() -> None:
     assert "tilt the camera down so your hands and desk show" in no_hands.advisory[0]
     low_face = assess(fused(0, face=BBox(0.42, 0.4, 0.58, 0.7)), hands_seen=False)
     assert "move the camera back" in low_face.advisory[0]
+    assert no_shoulders.failed == {FramingCheck.SHOULDERS}
+    assert no_hands.failed == {FramingCheck.HANDS}
+    no_face = assess(fused(0, face=None), hands_seen=True)
+    assert no_face.failed == {FramingCheck.FACE, FramingCheck.POSITION, FramingCheck.DISTANCE}
+    assert not no_face.face_seen
+    close_and_left = assess(fused(0, face=BBox(0.0, 0.1, 0.4, 0.9)), hands_seen=True)
+    assert close_and_left.failed == {FramingCheck.DISTANCE, FramingCheck.POSITION}
+    assert close_and_left.guidance == ("Move back from the camera a little.",)  # one step at a time
 
 
 def test_compare_sees_shifts_and_ignores_light() -> None:
@@ -191,3 +201,59 @@ def test_hands_seen_through_pose_wrists_count() -> None:
     assert state.message is None
     state = gate.update(frame(0.2, view()), fused(0.2))
     assert state.message is None  # seen recently
+
+
+def test_setup_waits_for_good_framing_and_counts_the_hold_up() -> None:
+    gate = FramingGate()
+    assert set(run(gate, 0.0, 200.0, view(), face=None)) == {FramingPhase.CHECKING}  # never starts alone
+    t = FramingThresholds()
+    progress = []
+    ts = 200.0
+    while gate.phase == FramingPhase.CHECKING:
+        state = gate.update(frame(ts, view()), fused(ts, hands=1))
+        progress.append(state.hold_progress)
+        ts = round(ts + 0.2, 3)
+    assert progress[0] == 0.0
+    assert progress[-2] >= 0.9
+    assert progress[:-1] == sorted(progress[:-1])  # the last one is the OK state
+    assert ts - 200.0 == pytest.approx(t.hold_s + 0.2, abs=0.21)
+
+
+def test_leaving_the_range_asks_for_a_readjust_and_keeps_monitoring() -> None:
+    gate = FramingGate()
+    run(gate, 0.0, 3.0, view(), hands=1)
+    edge = BBox(0.02, 0.3, 0.16, 0.55)
+    phases = run(gate, 3.0, 5.8, view(), hands=1, face=edge)
+    assert set(phases) == {FramingPhase.OK}  # under readjust_after_s: a lean is fine
+    state = gate.update(frame(6.2, view()), fused(6.2, face=edge, hands=1))
+    assert state.phase == FramingPhase.READJUST
+    assert state.monitoring
+    assert state.message is not None
+    assert state.message.startswith("You're out of the camera range")
+    assert "left edge" in state.message
+    assert run(gate, 6.4, 7.6, view(), hands=1)[-1] == FramingPhase.READJUST  # not yet held
+    assert run(gate, 7.6, 9.0, view(), hands=1)[-1] == FramingPhase.OK
+
+
+def test_a_missing_face_is_not_a_readjust() -> None:
+    gate = FramingGate()
+    run(gate, 0.0, 3.0, view(), hands=1)
+    assert set(run(gate, 3.0, 20.0, view(), hands=1, face=None)) == {FramingPhase.OK}
+
+
+def test_framing_status_for_the_setup_screen() -> None:
+    gate = FramingGate()
+    state = gate.update(frame(0.0, view()), fused(0.0, pose=body(shoulders=False)))
+    status = framing_status(state)
+    assert status.phase == "checking"
+    checks = {c.id: (c.ok, c.required) for c in status.checks}
+    assert checks == {
+        "face": (True, True),
+        "position": (True, True),
+        "distance": (True, True),
+        "shoulders": (False, True),
+        "hands": (False, False),
+    }
+    t = FramingThresholds()
+    assert status.zone == (t.face_x[0], t.face_y[0], t.face_x[1], t.face_y[1])
+    assert status.face_height == t.face_height

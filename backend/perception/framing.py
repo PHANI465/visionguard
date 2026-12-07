@@ -1,9 +1,17 @@
 """Camera framing gate (W4 decision): check the framing at the start, and pause if the camera moves.
 
-Start check. Monitoring waits until the primary's face is centred, a sensible size, and both
-shoulders are in view, held for ``hold_s``. The hands are advisory: many laptop cameras cannot
-show them, so a missing hand gives guidance but does not block. After ``start_timeout_s``
-monitoring starts anyway and the guidance stays up.
+One framing range: the face centre inside ``face_x`` x ``face_y``, the face height inside
+``face_height``, and both shoulders in view. The camera is set up into that range before
+monitoring starts, and leaving it later asks for a readjust.
+
+Setup (``checking``). Monitoring waits until every required check holds for ``hold_s``. It does
+not start on its own unless ``start_timeout_s`` is set. The hands are advisory: many laptop
+cameras cannot show them, so a missing hand gives advice but does not block.
+
+Readjust. While monitoring, a subject in view but outside the range for ``readjust_after_s``
+(leaning out, too close) is asked to readjust (``framing_off``, a rule logs it). Monitoring
+continues, so leaning away cannot switch it off. It clears after ``hold_s`` back in range. A
+face that is not seen at all is absence or looking away, which other signals cover.
 
 Camera move. Once framing passes, a small grey thumbnail of the background (people masked out)
 is the reference. A global shift (phase correlation) or a background that no longer matches
@@ -19,6 +27,7 @@ frame timestamps.
 
 from __future__ import annotations
 
+import math
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -27,6 +36,7 @@ from enum import StrEnum
 import cv2
 import numpy as np
 
+from backend.core.events import FramingCheckStatus, FramingStatus
 from backend.core.types import BBox, Frame, FusedFeatures, ImageArray
 from backend.core.types import PoseLandmark as L
 
@@ -42,7 +52,8 @@ class FramingThresholds:
     frame_edge: float = 0.98  # a landmark beyond this is out of the picture
     hold_s: float = 2.0  # good framing held this long passes the check
     hands_window_s: float = 10.0  # a hand seen within this long counts as "hands in view"
-    start_timeout_s: float = 90.0
+    start_timeout_s: float | None = None  # None: setup waits for good framing
+    readjust_after_s: float = 3.0  # out of range this long while monitoring: ask to readjust
     # Camera move detection on a thumbnail this wide.
     thumb_width: int = 160
     moved_shift: float = 0.04  # global shift, share of the thumbnail width
@@ -61,19 +72,33 @@ class FramingThresholds:
 
 
 class FramingPhase(StrEnum):
-    CHECKING = "checking"  # start check, not monitoring yet
+    CHECKING = "checking"  # setup, not monitoring yet
     OK = "ok"
+    READJUST = "readjust"  # out of range for a while: asked to readjust, still monitoring
     MOVED = "moved"  # paused: the camera moved
+
+
+class FramingCheck(StrEnum):
+    FACE = "face"
+    POSITION = "position"
+    DISTANCE = "distance"
+    SHOULDERS = "shoulders"
+    HANDS = "hands"  # advisory
+
+
+REQUIRED_CHECKS = (FramingCheck.FACE, FramingCheck.POSITION, FramingCheck.DISTANCE, FramingCheck.SHOULDERS)
 
 
 @dataclass(frozen=True)
 class FramingState:
     phase: FramingPhase
     guidance: tuple[str, ...] = ()
+    failed: frozenset[FramingCheck] = frozenset()
+    hold_progress: float = 0.0  # setup: share of hold_s held so far, in steps of 0.1
 
     @property
     def monitoring(self) -> bool:
-        return self.phase == FramingPhase.OK
+        return self.phase in (FramingPhase.OK, FramingPhase.READJUST)
 
     @property
     def message(self) -> str | None:
@@ -82,23 +107,44 @@ class FramingState:
 
 @dataclass(frozen=True)
 class Framing:
-    """One frame's framing problems, most important first. Blocking problems come before the
-    advisory one (hands)."""
+    """One frame's framing problems, most important first, and the checks that failed."""
 
     blocking: tuple[str, ...] = ()
     advisory: tuple[str, ...] = ()
+    failed: frozenset[FramingCheck] = frozenset()
+
+    @property
+    def face_seen(self) -> bool:
+        return FramingCheck.FACE not in self.failed
+
+    @property
+    def guidance(self) -> tuple[str, ...]:
+        """Step by step: the most important blocking problem, else the advice."""
+        return self.blocking[:1] or self.advisory
 
 
 def assess(fused: FusedFeatures, hands_seen: bool, t: FramingThresholds = FramingThresholds()) -> Framing:
     face = fused.gaze.face_bbox
+    pose = fused.pose.persons[0] if fused.pose.primary_features is not None else None
+    shoulders = pose is not None and all(
+        pose.keypoints[i, 3] >= t.visibility and pose.keypoints[i, 1] < t.frame_edge
+        for i in (L.LEFT_SHOULDER, L.RIGHT_SHOULDER)
+    )
+    failed: set[FramingCheck] = set() if shoulders else {FramingCheck.SHOULDERS}
+    if not hands_seen:
+        failed.add(FramingCheck.HANDS)
     if face is None:
-        return Framing(("We can't see your face. Sit facing the camera.",))
+        failed |= {FramingCheck.FACE, FramingCheck.POSITION, FramingCheck.DISTANCE}
+        return Framing(("We can't see your face. Sit facing the camera.",), (), frozenset(failed))
     problems: list[str] = []
     cx, cy = face.center
     if face.height < t.face_height[0]:
         problems.append("Move closer to the camera.")
     elif face.height > t.face_height[1]:
         problems.append("Move back from the camera a little.")
+    if problems:
+        failed.add(FramingCheck.DISTANCE)
+    placed = len(problems)
     if cx < t.face_x[0]:
         problems.append("You're near the left edge of the picture: turn the camera a little to your right.")
     elif cx > t.face_x[1]:
@@ -107,19 +153,16 @@ def assess(fused: FusedFeatures, hands_seen: bool, t: FramingThresholds = Framin
         problems.append("Your head is near the top of the picture: tilt the camera up a little.")
     elif cy > t.face_y[1]:
         problems.append("Your face is low in the picture: tilt the camera down a little.")
-    pose = fused.pose.persons[0] if fused.pose.primary_features is not None else None
-    shoulders = pose is not None and all(
-        pose.keypoints[i, 3] >= t.visibility and pose.keypoints[i, 1] < t.frame_edge
-        for i in (L.LEFT_SHOULDER, L.RIGHT_SHOULDER)
-    )
-    if not shoulders and not problems:
+    if len(problems) > placed:
+        failed.add(FramingCheck.POSITION)
+    if not shoulders:
         problems.append("Both shoulders should show: move the camera back or tilt it down a little.")
     advisory: list[str] = []
     if not hands_seen:
         # With the face high in the picture there is room to tilt down; otherwise widen the view.
         how = "tilt the camera down" if cy < sum(t.face_y) / 2 else "move the camera back"
         advisory.append(f"For the best results, {how} so your hands and desk show.")
-    return Framing(tuple(problems), tuple(advisory))
+    return Framing(tuple(problems), tuple(advisory), frozenset(failed))
 
 
 def _thumbnail(image: ImageArray, width: int) -> GrayArray:
@@ -187,6 +230,7 @@ class FramingGate:
         self._last_check: float | None = None
         self._offs: deque[bool] = deque(maxlen=thresholds.confirm_checks[1])
         self._paused_at: float | None = None
+        self._off_since: float | None = None
 
     @property
     def phase(self) -> FramingPhase:
@@ -203,14 +247,17 @@ class FramingGate:
         good = not framing.blocking
         self._good_since = (self._good_since if self._good_since is not None else ts) if good else None
         good_for = ts - self._good_since if self._good_since is not None else -1.0
-        guidance = framing.blocking + framing.advisory
+        guidance = framing.guidance
         if self._phase == FramingPhase.CHECKING:
-            if good_for >= t.hold_s or ts - self._started >= t.start_timeout_s:
+            timed_out = t.start_timeout_s is not None and ts - self._started >= t.start_timeout_s
+            if good_for >= t.hold_s or timed_out:
                 self._begin(frame, fused, FramingPhase.OK)
-            return FramingState(self._phase, guidance)
-        if self._phase == FramingPhase.OK:
+                return FramingState(self._phase, guidance, framing.failed)
+            progress = math.floor(max(0.0, good_for) / t.hold_s * 10) / 10
+            return FramingState(self._phase, guidance, framing.failed, progress)
+        if self._phase in (FramingPhase.OK, FramingPhase.READJUST):
             if not self._moved(frame, fused):
-                return FramingState(self._phase, guidance)
+                return self._drift(ts, framing, good_for)
             self._phase, self._paused_at = FramingPhase.MOVED, ts
         paused_at = self._paused_at if self._paused_at is not None else ts
         # A new view becomes the reference only after being framed well for rebase_s of the pause.
@@ -218,9 +265,28 @@ class FramingGate:
         restored = self._restored(frame, fused)
         if restored or framed_for >= t.rebase_s or ts - paused_at >= t.pause_timeout_s:
             self._begin(frame, fused, FramingPhase.OK, keep_reference=restored)
-            return FramingState(self._phase, guidance)
+            return FramingState(self._phase, guidance, framing.failed)
         moved = ("The camera moved, so monitoring is paused. Put it back where it was.",)
-        return FramingState(self._phase, moved + guidance)
+        return FramingState(self._phase, moved + framing.blocking[:1], framing.failed)
+
+    def _drift(self, ts: float, framing: Framing, good_for: float) -> FramingState:
+        """Monitoring: ask for a readjust after readjust_after_s out of range with the face in
+        view; clear it after hold_s back in range."""
+        t = self.thresholds
+        off = framing.face_seen and bool(framing.blocking)
+        self._off_since = (self._off_since if self._off_since is not None else ts) if off else None
+        if (
+            self._phase == FramingPhase.OK
+            and self._off_since is not None
+            and ts - self._off_since >= t.readjust_after_s
+        ):
+            self._phase = FramingPhase.READJUST
+        elif self._phase == FramingPhase.READJUST and good_for >= t.hold_s:
+            self._phase = FramingPhase.OK
+        if self._phase == FramingPhase.READJUST:
+            ask = ("You're out of the camera range: please readjust.",)
+            return FramingState(self._phase, ask + framing.blocking[:1], framing.failed)
+        return FramingState(self._phase, framing.advisory, framing.failed)
 
     def _wrists(self, fused: FusedFeatures) -> bool:
         t, pose = self.thresholds, fused.pose.persons[0]
@@ -234,6 +300,7 @@ class FramingGate:
     ) -> None:
         self._phase = phase
         self._paused_at = None
+        self._off_since = None
         self._offs.clear()
         self._last_check = fused.timestamp
         if not keep_reference or self._reference is None:
@@ -271,3 +338,18 @@ class FramingGate:
             return False
         shift, similarity = difference
         return shift <= t.restored_shift and similarity >= t.restored_similarity
+
+
+def framing_status(state: FramingState, t: FramingThresholds = FramingThresholds()) -> FramingStatus:
+    """The gate's state for the camera setup screen (StatusEvent.framing)."""
+    checks = [
+        FramingCheckStatus(id=check.value, ok=check not in state.failed, required=check in REQUIRED_CHECKS)
+        for check in FramingCheck
+    ]
+    return FramingStatus(
+        phase=state.phase.value,
+        checks=checks,
+        hold_progress=state.hold_progress,
+        zone=(t.face_x[0], t.face_y[0], t.face_x[1], t.face_y[1]),
+        face_height=t.face_height,
+    )

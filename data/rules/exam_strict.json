@@ -265,6 +265,17 @@
       "severity": 0.7,
       "cooldown_s": 60,
       "enabled": true
+    },
+    {
+      "id": "framing_readjust",
+      "description": "Out of the camera range for 3 s; asked to readjust, monitoring continues (low)",
+      "signal": "framing_off",
+      "op": "==",
+      "value": true,
+      "min_duration_s": 0,
+      "severity": 0.4,
+      "cooldown_s": 60,
+      "enabled": true
     }
   ],
   "thresholds": {

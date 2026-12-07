@@ -85,6 +85,9 @@ Each phase: tests first where practical; ruff, mypy, pytest (+ `-m models` when 
 
 **Camera framing gate (2026-12-06): built.** Live sources only (`framing_gate_enabled`). Start check: face centred and sized, both shoulders in view, held 2 s; hands advisory. New `framing` pipeline state; the status message carries the guidance, and the monitor shows it. A camera move (background shift or mismatch with people masked, for 1.5 s) pauses monitoring and raises `camera_moved` (medium in exam_strict and security_strict). It resumes when the view is back, or after 5 s of good framing in the new spot, or after 120 s regardless. Paused frames neither teach nor score the baseline.
 
+**Camera setup step + one range (2026-12-06, user: "first we adjust the camera, then we start"; "if they cross the range, ask to readjust").** Setup is now an explicit step: the monitor shows "Set up your camera" with a checklist (face, inside the box, distance, shoulders; hands and desk recommended), one instruction at a time over the video, a dashed box on the video where the face centre must stay with a dot on the face, and a hold bar. Monitoring starts only after every required check holds 2 s; there is no auto-start. The same range applies for the whole session: 3 s outside it with the face in view → "Please readjust" (`framing_off`, rule `framing_readjust`, low). Monitoring continues during a readjust so leaning out cannot switch it off; a camera move still pauses. A face not seen at all is absence/looking away, handled by those rules.
+**Earbuds: on hold (user, 2026-12-06).**
+
 ### P4: audio (M3 audio branch)
 * Browser ingest carries mic audio (consent text updated); server webcam/file sources read audio where available.
 * VAD + **YAMNet** (AudioSet 521 classes: Speech, Whispering, Telephone bell ringing, Ringtone, appliances...). CPU, ~1 Hz.

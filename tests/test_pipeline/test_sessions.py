@@ -519,6 +519,12 @@ def test_the_framing_gate_holds_and_pauses_monitoring() -> None:
     framing = [e for e in status if e.state == "framing"]
     assert framing[0].message == "Move closer to the camera."
     assert any(e.message is not None and e.message.startswith("The camera moved") for e in framing)
+    assert framing[0].framing is not None
+    assert framing[0].framing.phase == "checking"
+    assert {e.framing.phase for e in framing if e.framing is not None} == {"checking", "moved"}
+    running = [e for e in status if e.state in ("calibrating", "running")]
+    assert running
+    assert all(e.framing is not None and e.framing.phase == "ok" for e in running)
     assert status[-1].state == "stopped"
     moved = [e for e in sink.events if isinstance(e, AnomalyEvent) and "camera_moved" in e.flags]
     # exam_strict logs the move at medium (the score ramps through low first, like any rule).

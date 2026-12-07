@@ -13,6 +13,7 @@ from backend.config import Settings
 from backend.core.events import (
     ActivityEvent,
     AnomalyEvent,
+    FramingStatus,
     OverlayEvent,
     PersonEvent,
     PhoneEpisodeEvent,
@@ -40,7 +41,7 @@ from backend.core.types import (
     Signals,
     SourceType,
 )
-from backend.perception.framing import FramingGate, FramingPhase, FramingState
+from backend.perception.framing import FramingGate, FramingPhase, FramingState, framing_status
 from backend.pipeline.recording import SessionRecorder
 
 OverlayBuilder = Callable[[UUID, FusedFeatures, float, SeverityLevel], OverlayEvent]
@@ -112,6 +113,7 @@ class SessionRunner(Thread):
         self._recorder = recorder
         self._framing = framing
         self._message: str | None = None
+        self._framing_status: FramingStatus | None = None
         self._stopping = Event()
         self._window: deque[FusedFeatures] = deque(maxlen=classifier.window_size)
         self._latencies: deque[float] = deque(maxlen=RunnerLimits.stats_window)
@@ -136,7 +138,9 @@ class SessionRunner(Thread):
     def _timestamp(self) -> datetime:
         return ts_to_dt(self._last_frame_ts) if self._last_frame_ts is not None else utcnow()
 
-    def _status(self, state: PipelineState, message: str | None = None) -> None:
+    def _status(
+        self, state: PipelineState, message: str | None = None, framing: FramingStatus | None = None
+    ) -> None:
         anomaly = self.stats.last_anomaly
         p50, p95 = np.percentile(self._latencies, [50, 95]) if self._latencies else (0.0, 0.0)
         self.sink.emit(
@@ -151,9 +155,10 @@ class SessionRunner(Thread):
                 baseline_progress=anomaly.baseline_progress if anomaly else 0,
                 latency_ms_p50=p50,
                 latency_ms_p95=p95,
+                framing=framing,
             )
         )
-        self._state, self._message = state, message
+        self._state, self._message, self._framing_status = state, message, framing
         self._status_ts = self._times[-1] if self._times else None
 
     def _emit_anomaly(
@@ -219,6 +224,7 @@ class SessionRunner(Thread):
         framing = self._framing.update(frame, fused) if self._framing is not None else None
         if framing is not None:
             fused.signals.camera_moved = framing.phase == FramingPhase.MOVED
+            fused.signals.framing_off = framing.phase == FramingPhase.READJUST
         paused = framing is not None and not framing.monitoring
         if self._tracking is not None:
             for event in self._tracking.take_tracking_events():
@@ -264,7 +270,9 @@ class SessionRunner(Thread):
             self._emit_anomaly(frame, fused, anomaly, activity)
         failure = getattr(self.scorer, "calibration_failure", None)
         state: PipelineState = "running" if anomaly.baseline_ready or failure else "calibrating"
-        self._maybe_status(fused, state, failure or (framing.message if framing is not None else None))
+        self._maybe_status(
+            fused, state, failure or (framing.message if framing is not None else None), framing
+        )
 
     def _tick(self, fused: FusedFeatures) -> float:
         self._times.append(fused.timestamp)
@@ -272,14 +280,18 @@ class SessionRunner(Thread):
         elapsed = self._times[-1] - self._times[0]
         return (len(self._times) - 1) / elapsed if elapsed > 0 else 0.0
 
-    def _maybe_status(self, fused: FusedFeatures, state: PipelineState, message: str | None) -> None:
+    def _maybe_status(
+        self, fused: FusedFeatures, state: PipelineState, message: str | None, framing: FramingState | None
+    ) -> None:
+        status = framing_status(framing, self._framing.thresholds) if framing and self._framing else None
         if (
             state != self._state
             or message != self._message
+            or status != self._framing_status
             or self._status_ts is None
             or fused.timestamp - self._status_ts >= RunnerLimits.status_period_s
         ):
-            self._status(state, message)
+            self._status(state, message, status)
 
     def _paused(self, frame: Frame, fused: FusedFeatures, count: int, framing: FramingState) -> None:
         """The framing gate holds monitoring: no activity, no rules on these frames. A camera
@@ -291,7 +303,7 @@ class SessionRunner(Thread):
             if anomaly.is_event:
                 self._emit_anomaly(frame, moved, anomaly, None)
         self._stats = RunnerStats(count, self._tick(fused), None, anomaly)
-        self._maybe_status(fused, "framing", framing.message)
+        self._maybe_status(fused, "framing", framing.message, framing)
 
     def run(self) -> None:
         message = None

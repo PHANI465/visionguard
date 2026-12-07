@@ -165,6 +165,33 @@ class OverlayEvent(_Event):
 # framing gate; the status message carries the guidance.
 PipelineState = Literal["starting", "framing", "calibrating", "running", "reconnecting", "stopped", "error"]
 
+FramingCheckId = Literal["face", "position", "distance", "shoulders", "hands"]
+
+
+class FramingCheckStatus(BaseModel):
+    """One camera setup check. ``required`` false: advice only (hands and desk in view)."""
+
+    id: FramingCheckId
+    ok: bool
+    required: bool = True
+
+
+class FramingStatus(BaseModel):
+    """The W4 framing gate, for the camera setup screen (live sources only).
+
+    phase: ``checking`` (setup: monitoring starts once every required check holds for the hold
+    time; ``hold_progress`` counts it up), ``ok``, ``readjust`` (out of range for a while: asked
+    to readjust, monitoring continues) or ``moved`` (the camera moved: paused). ``zone`` is the
+    one framing range: where the face centre must stay, (x1, y1, x2, y2) normalized to the frame.
+    ``face_height`` is the allowed face box height, a share of the frame height.
+    """
+
+    phase: Literal["checking", "ok", "readjust", "moved"]
+    checks: list[FramingCheckStatus] = Field(default_factory=list)
+    hold_progress: float = Field(default=0.0, ge=0.0, le=1.0)
+    zone: tuple[float, float, float, float]
+    face_height: tuple[float, float]
+
 
 class StatusEvent(_Event):
     """Pipeline health, emitted at least every 2 s and on every state change. WS only."""
@@ -178,6 +205,7 @@ class StatusEvent(_Event):
     frames_processed: int = 0
     frames_dropped: int = 0
     message: str | None = None
+    framing: FramingStatus | None = None
 
 
 class SessionLifecycleEvent(_Event):

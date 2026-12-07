@@ -330,6 +330,9 @@ class Signals:
     ear_grip: bool = False
     # W4 framing gate: the camera moved mid-session and monitoring is paused until it is back.
     camera_moved: bool = False
+    # W4 framing gate: the subject has been outside the framing range (face position or size,
+    # shoulders) for a while and was asked to readjust. Monitoring continues.
+    framing_off: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

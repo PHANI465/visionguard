@@ -6,7 +6,9 @@ import { Link } from "react-router-dom";
 import { errorMessage } from "../api/client";
 import { GRID_PREVIEW_FPS, previewUrl, sessionsApi, uploadsApi, useActiveSessions, useProfiles, useStopSession } from "../api/endpoints";
 import { OverlayCanvas, type OverlayLayers, DEFAULT_LAYERS } from "../components/OverlayCanvas";
-import { CameraGuidance } from "../components/CameraGuidance";
+
+const NO_LAYERS: OverlayLayers = { skeleton: false, face: false, objects: false, labels: false };
+import { CameraGuidance, FramingBanner } from "../components/CameraGuidance";
 import { SnapshotImage } from "../components/SnapshotImage";
 import { ActivityBadge, Badge, Empty, ErrorState, Loading, SeverityGauge } from "../components/ui";
 import { useBrowserCamera } from "../hooks/useBrowserCamera";
@@ -116,6 +118,7 @@ export function LiveTile({
   const ingestFallback = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/ws/ingest/${session.id}`;
   const camera = useBrowserCamera({ ingestUrl: session.ingest_url ?? ingestFallback, targetFps: session.target_fps, enabled: enableCamera && isBrowser });
   const getOverlay = useCallback(() => liveStoreFor(session.id).getState().overlay, [session.id]);
+  const getFraming = useCallback(() => liveStoreFor(session.id).getState().status?.framing, [session.id]);
   const severity = overlay?.severity ?? (anomalies[0]?.severity ?? 0);
   const latestHigh = anomalies.find((a) => a.level === "high");
   const token = useAuthStore((s) => s.accessToken);
@@ -139,22 +142,27 @@ export function LiveTile({
           <>
             {/* Local browser camera preview; overlay is drawn from WS overlay messages. */}
             <video ref={camera.videoRef} muted playsInline className="h-full w-full object-contain" aria-label="Browser camera preview" />
-            <OverlayCanvas getOverlay={getOverlay} layers={layers} />
+            <OverlayCanvas getOverlay={getOverlay} layers={layers} getFraming={getFraming} />
           </>
         ) : previewFailed ? (
           <>
             {/* MJPEG unavailable: canvas overlay from WS messages as fallback. */}
             <div className="flex h-full items-center justify-center text-sm text-slate-300">Preview unavailable — showing live overlay</div>
-            <OverlayCanvas getOverlay={getOverlay} layers={layers} />
+            <OverlayCanvas getOverlay={getOverlay} layers={layers} getFraming={getFraming} />
           </>
         ) : (
-          <img
-            src={previewUrl(session.id, token, previewFps)}
-            alt="Server camera preview with overlay drawn by the server"
-            className="h-full w-full object-contain"
-            onError={() => setPreviewFailed(true)}
-          />
+          <>
+            <img
+              src={previewUrl(session.id, token, previewFps)}
+              alt="Server camera preview with overlay drawn by the server"
+              className="h-full w-full object-contain"
+              onError={() => setPreviewFailed(true)}
+            />
+            {/* The server draws the overlay; the canvas adds only the camera setup box. */}
+            <OverlayCanvas getOverlay={getOverlay} layers={NO_LAYERS} getFraming={getFraming} label="Camera setup guide" />
+          </>
         )}
+        <FramingBanner framing={status?.framing} message={status?.message ?? null} />
         <div className="absolute left-2 top-2 flex gap-2">
           <ActivityBadge label={activity?.label ?? null} />
           <Badge level={levelFromSeverity(severity)}>{levelFromSeverity(severity)}</Badge>
@@ -200,7 +208,7 @@ export function LiveTile({
           </div>
         )}
         <SeverityGauge value={severity} />
-        <CameraGuidance state={status?.state} message={status?.message ?? null} />
+        <CameraGuidance state={status?.state} message={status?.message ?? null} framing={status?.framing} />
         {status?.state === "calibrating" && (
           <div>
             <p className="text-sm">Calibrating baseline… <span className="tnum">{Math.round((status.baseline_progress ?? 0) * 100)}%</span></p>

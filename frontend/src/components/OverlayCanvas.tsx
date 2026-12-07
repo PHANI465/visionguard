@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { OverlayMessage } from "../types/api";
+import type { FramingInfo, OverlayMessage } from "../types/api";
 import { hasPhoneInteraction, personChipLabel, personColor, postureNote } from "../utils/peopleVisual";
 import { gazeArrow, gestureLabel, HAND_CONNECTIONS, letterbox, POSE_CONNECTIONS, toCanvas } from "../utils/pose";
 
@@ -187,13 +187,56 @@ export function drawOverlay(
   }
 }
 
+/**
+ * The framing range during camera setup, a readjust or a camera move: the box the face centre
+ * must stay in, and a dot on the face centre (green inside, amber outside).
+ */
+export function drawFramingGuide(
+  ctx: CanvasRenderingContext2D,
+  overlay: OverlayMessage,
+  framing: FramingInfo,
+  width: number,
+  height: number,
+): void {
+  if (framing.phase === "ok") return;
+  const box = letterbox(width, height, overlay.width, overlay.height);
+  const pt = (x: number, y: number) => toCanvas(x, y, box, overlay.width, overlay.height);
+  const [x1, y1, x2, y2] = framing.zone;
+  const a = pt(x1, y1);
+  const b = pt(x2, y2);
+  const face = overlay.face?.bbox;
+  const cx = face ? (face[0] + face[2]) / 2 : null;
+  const cy = face ? (face[1] + face[3]) / 2 : null;
+  const inside = cx != null && cy != null && cx >= x1 && cx <= x2 && cy >= y1 && cy <= y2;
+  const color = inside ? "#10b981" : "#f59e0b";
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([8, 6]);
+  ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+  ctx.setLineDash([]);
+  if (cx != null && cy != null) {
+    const p = pt(cx, cy);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = "#0f172a";
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+  drawLabelChip(ctx, "Keep the dot inside this box", a.x + 4, a.y + 4, color);
+}
+
 export function OverlayCanvas({
   getOverlay,
   layers,
+  getFraming,
   label = "Pose and detection overlay",
 }: {
   getOverlay: () => OverlayMessage | null;
   layers: OverlayLayers;
+  getFraming?: () => FramingInfo | null | undefined;
   label?: string;
 }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
@@ -221,6 +264,8 @@ export function OverlayCanvas({
           ctx.save();
           ctx.scale(dpr, dpr);
           drawOverlay(ctx, overlay, w, h, layersRef.current);
+          const framing = getFraming?.();
+          if (framing) drawFramingGuide(ctx, overlay, framing, w, h);
           ctx.restore();
         }
       }
@@ -228,7 +273,7 @@ export function OverlayCanvas({
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [getOverlay]);
+  }, [getOverlay, getFraming]);
 
   return <canvas ref={ref} aria-label={label} role="img" className="pointer-events-none absolute inset-0" />;
 }
