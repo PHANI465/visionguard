@@ -70,21 +70,25 @@ function drawFrame(canvas: HTMLCanvasElement, video: HTMLVideoElement, frame: Fr
       ctx.fill();
     }
   }
-  ctx.strokeStyle = PHONE;
+  const boxes = [
+    ...frame.phones.map((box) => ({ box, name: "phone", colour: PHONE })),
+    ...frame.others.map((box) => ({ box, name: "person", colour: OTHER_PERSON })),
+  ];
   ctx.lineWidth = line * 1.5;
-  for (const phone of frame.phones) {
-    ctx.strokeRect(phone.x1 * w, phone.y1 * h, (phone.x2 - phone.x1) * w, (phone.y2 - phone.y1) * h);
+  for (const { box, colour } of boxes) {
+    ctx.strokeStyle = colour;
+    ctx.strokeRect(box.x1 * w, box.y1 * h, (box.x2 - box.x1) * w, (box.y2 - box.y1) * h);
   }
   ctx.restore();
   // Labels are drawn unmirrored, at the mirrored box corner.
   ctx.font = `600 ${Math.max(12, Math.round(w / 60))}px "Archivo Variable", sans-serif`;
-  for (const phone of frame.phones) {
-    const text = `phone ${Math.round(phone.score * 100)}%`;
-    const x = (1 - phone.x2) * w;
-    const y = Math.max(0, phone.y1 * h - line * 10);
+  for (const { box, name, colour } of boxes) {
+    const text = `${name} ${Math.round(box.score * 100)}%`;
+    const x = (1 - box.x2) * w;
+    const y = Math.max(0, box.y1 * h - line * 10);
     const pad = line * 2;
     const metrics = ctx.measureText(text);
-    ctx.fillStyle = PHONE;
+    ctx.fillStyle = colour;
     ctx.fillRect(x, y, metrics.width + pad * 2, line * 10);
     ctx.fillStyle = "#0f1a2e";
     ctx.fillText(text, x + pad, y + line * 7.5);

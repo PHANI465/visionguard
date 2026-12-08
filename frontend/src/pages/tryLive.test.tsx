@@ -13,6 +13,8 @@ vi.mock("../demo/vision", () => ({ createAnalyzer: vision.createAnalyzer }));
 const keypoints = Array.from({ length: 33 }, () => [0.5, 0.5, 0, 1] as const);
 const FRAME: FrameAnalysis = {
   people: [{ keypoints, box: { x1: 0.3, y1: 0.2, x2: 0.7, y2: 0.9 } }],
+  others: [{ x1: 0.75, y1: 0, x2: 1, y2: 0.8, score: 0.9 }],
+  peopleCount: 2,
   primary: {
     shoulderAngle: 0, lean: 30, yaw: 0, leftHandFace: 2, rightHandFace: 0.5,
     leftExtension: 0.5, rightExtension: 0.4, posture: "slouching", nearFace: true, nearEar: false, reaching: false,
@@ -96,6 +98,7 @@ describe("Try it live", () => {
     expect(await screen.findByText("Slouching or leaning")).toBeInTheDocument();
     expect(screen.getByText("Hand near face: yes")).toBeInTheDocument();
     expect(screen.getByText("Hand at the ear: no")).toBeInTheDocument();
+    expect(screen.getByText("More than one person: yes")).toBeInTheDocument();
     expect(screen.getByText("Phone at the ear")).toBeInTheDocument();
     expect(screen.getByText(/flags this as a phone call \(high\)/)).toBeInTheDocument();
     expect(screen.getByText("Hand 1: two fingers")).toBeInTheDocument();

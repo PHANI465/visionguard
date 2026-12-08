@@ -64,7 +64,7 @@ export function summarize(frame: FrameAnalysis): FrameSummary {
     { label: "Reaching out", active: Boolean(f?.reaching), note: "A straight arm held out past the shoulders." },
     {
       label: "More than one person",
-      active: frame.people.length > 1,
+      active: frame.peopleCount > 1,
       note: "In a monitored session this raises a multiple-people alert.",
     },
   ];
@@ -75,7 +75,7 @@ export function summarize(frame: FrameAnalysis): FrameSummary {
     rude: prediction.gesture === "middle_finger",
   }));
   return {
-    people: frame.people.length,
+    people: frame.peopleCount,
     posture: f ? POSTURE_TEXT[f.posture] : "No one in view",
     phone: { use: frame.phone.use, ...PHONE_TEXT[frame.phone.use] },
     cues,

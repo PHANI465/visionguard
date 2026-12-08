@@ -10,9 +10,10 @@ import {
   distinctPeople,
   GESTURE_WEIGHTS_URL,
   HAND_MODEL_URL,
+  detectionBoxes,
+  PHONE_HOLD_MS,
   PHONE_INTERVAL_MS,
   PHONE_MODEL_URL,
-  phoneBoxes,
   POSE_MODEL_URL,
 } from "./vision";
 import { poseBox } from "./poseFeatures";
@@ -108,7 +109,7 @@ describe("analyzeFrame", () => {
 
   it("keeps only confident phones and classifies their use", () => {
     const frame = analyzeFrame([person(0.5, 0.15)], [], 1, gestures, [
-      { x1: 0.8, y1: 0.85, x2: 0.9, y2: 0.95, score: 0.9 },
+      { x1: 0.93, y1: 0.85, x2: 0.99, y2: 0.95, score: 0.9 },
       { x1: 0.1, y1: 0.1, x2: 0.2, y2: 0.2, score: 0.1 },
     ]);
     expect(frame.phones).toHaveLength(1);
@@ -117,18 +118,53 @@ describe("analyzeFrame", () => {
   });
 });
 
-describe("phoneBoxes", () => {
-  it("normalizes pixel boxes, clips them and skips detections without one", () => {
-    const boxes = phoneBoxes(
-      [
-        { categories: [{ score: 0.7, index: 77, categoryName: "cell phone", displayName: "" }], keypoints: [], boundingBox: { originX: 480, originY: 270, width: 96, height: 540, angle: 0 } },
-        { categories: [], keypoints: [] },
-      ],
-      960,
-      540,
-    );
-    expect(boxes).toEqual([{ x1: 0.5, y1: 0.5, x2: 0.6, y2: 1, score: 0.7 }]);
-    expect(phoneBoxes([{ categories: [], keypoints: [], boundingBox: { originX: 0, originY: 0, width: 1, height: 1, angle: 0 } }], 0, 0)).toEqual([]);
+function detection(categoryName: string, score: number, originX: number, originY: number, width: number, height: number) {
+  return {
+    categories: [{ score, index: 0, categoryName, displayName: "" }],
+    keypoints: [],
+    boundingBox: { originX, originY, width, height, angle: 0 },
+  };
+}
+
+describe("detectionBoxes", () => {
+  it("normalizes one class's pixel boxes, clips them and skips the rest", () => {
+    const detections = [
+      detection("cell phone", 0.7, 480, 270, 96, 540),
+      detection("person", 0.9, 0, 0, 960, 540),
+      { categories: [], keypoints: [] },
+    ];
+    expect(detectionBoxes(detections, "cell phone", 960, 540)).toEqual([{ x1: 0.5, y1: 0.5, x2: 0.6, y2: 1, score: 0.7 }]);
+    expect(detectionBoxes(detections, "person", 960, 540)).toEqual([{ x1: 0, y1: 0, x2: 1, y2: 1, score: 0.9 }]);
+    expect(detectionBoxes(detections, "person", 0, 0)).toEqual([]);
+  });
+});
+
+describe("people the pose model misses", () => {
+  // The second-person sample: the subject in the middle, a second person's head in the right corner.
+  const subject = { x1: 0.25, y1: 0.25, x2: 0.65, y2: 1, score: 0.82 };
+  const corner = { x1: 0.64, y1: 0.01, x2: 1, y2: 0.99, score: 0.9 };
+
+  it("boxes a detected person with no skeleton and counts them", () => {
+    const frame = analyzeFrame([person(0.45, 0.12)], [], 16 / 9, gestures, [], [subject, corner]);
+    expect(frame.people).toHaveLength(1);
+    expect(frame.others).toEqual([corner]);
+    expect(frame.peopleCount).toBe(2);
+    expect(summarize(frame).cues.find((c) => c.label === "More than one person")?.active).toBe(true);
+  });
+
+  it("ignores weak person boxes and matches a skeleton by its box when the nose is hidden", () => {
+    const body = person(0.45, 0.12);
+    body[0] = lm(0.45, 0.3, 0);
+    const frame = analyzeFrame([body], [], 16 / 9, gestures, [], [subject, { ...corner, score: 0.3 }]);
+    expect(frame.others).toEqual([]);
+    expect(frame.peopleCount).toBe(1);
+  });
+
+  it("still counts two detected people when one skeleton sits inside both boxes", () => {
+    const wide = { x1: 0, y1: 0, x2: 1, y2: 1, score: 0.8 };
+    const frame = analyzeFrame([person(0.5, 0.15)], [], 1, gestures, [], [wide, { ...wide, score: 0.7 }]);
+    expect(frame.others).toEqual([]);
+    expect(frame.peopleCount).toBe(2);
   });
 });
 
@@ -142,6 +178,8 @@ describe("summarize", () => {
         { landmarks: [], prediction: { name: "two_up", confidence: 0.8, gesture: "peace" } },
         { landmarks: [], prediction: { name: "call", confidence: 0.7, gesture: "other" } },
       ],
+      others: [],
+      peopleCount: 0,
       phones: [],
       phone: { use: "none", phone: null },
     });
@@ -158,12 +196,9 @@ describe("createAnalyzer", () => {
     return { detectForVideo: vi.fn(() => ({ landmarks: [] })), close: vi.fn() };
   }
   function detector() {
-    const detection = {
-      categories: [{ score: 0.8, index: 77, categoryName: "cell phone", displayName: "" }],
-      keypoints: [],
-      boundingBox: { originX: 96, originY: 54, width: 96, height: 108, angle: 0 },
-    };
-    return { detectForVideo: vi.fn(() => ({ detections: [detection] })), close: vi.fn() };
+    const phone = detection("cell phone", 0.8, 96, 54, 96, 108);
+    const someone = detection("person", 0.9, 700, 0, 260, 540);
+    return { detectForVideo: vi.fn(() => ({ detections: [phone, someone] })), close: vi.fn() };
   }
 
   it("loads the models, falls back to the CPU when the GPU fails, and closes both tasks", async () => {
@@ -191,8 +226,8 @@ describe("createAnalyzer", () => {
     expect(mp.objectCreate.mock.calls[0]?.[1]).toMatchObject({
       baseOptions: { modelAssetPath: PHONE_MODEL_URL },
       runningMode: "VIDEO",
-      categoryAllowlist: ["cell phone"],
-      maxResults: DEMO_LIMITS.maxPhones,
+      categoryAllowlist: ["cell phone", "person"],
+      maxResults: DEMO_LIMITS.maxDetections,
     });
 
     // One warm-up frame each while the page still shows "Loading the models".
@@ -204,8 +239,9 @@ describe("createAnalyzer", () => {
     const frame = analyzer.analyze(video, 1234);
     expect(pose.detectForVideo).toHaveBeenCalledWith(video, 1234);
     expect(hand.detectForVideo).toHaveBeenCalledWith(video, 1234);
-    expect(frame).toMatchObject({ people: [], primary: null, hands: [], phone: { use: "in_view" } });
+    expect(frame).toMatchObject({ people: [], primary: null, hands: [], phone: { use: "in_view" }, peopleCount: 1 });
     expect(frame.phones[0]).toMatchObject({ x1: 0.1, y1: 0.1, score: 0.8 });
+    expect(frame.others).toHaveLength(1);
 
     // The phone detector runs every PHONE_INTERVAL_MS; frames in between reuse its boxes.
     const phoneCalls = () => objects.detectForVideo.mock.calls.length;
@@ -214,6 +250,14 @@ describe("createAnalyzer", () => {
     expect(phoneCalls()).toBe(before);
     analyzer.analyze(video, 1234 + PHONE_INTERVAL_MS);
     expect(phoneCalls()).toBe(before + 1);
+
+    // A phone missed on a few frames is held for PHONE_HOLD_MS, then dropped.
+    objects.detectForVideo.mockReturnValue({ detections: [] });
+    const lastSeen = 1234 + PHONE_INTERVAL_MS;
+    expect(analyzer.analyze(video, lastSeen + PHONE_HOLD_MS).phones).toHaveLength(1);
+    const gone = analyzer.analyze(video, lastSeen + PHONE_HOLD_MS + PHONE_INTERVAL_MS);
+    expect(gone.phones).toEqual([]);
+    expect(gone.peopleCount).toBe(0);
 
     analyzer.close();
     expect(pose.close).toHaveBeenCalled();

@@ -7,19 +7,25 @@ import { POSE_THRESHOLDS } from "./poseFeatures";
 
 export type PhoneUse = "none" | "in_view" | "in_hand" | "shown" | "at_ear";
 
-export interface PhoneBox extends Box {
+/** A detector box with its score, in normalized image coordinates. */
+export interface ScoredBox extends Box {
   score: number;
 }
 
+export type PhoneBox = ScoredBox;
+
 /** Backend PhoneThresholds (the subset used here) plus the browser detector's score floor. */
 export const PHONE_THRESHOLDS = {
-  minScore: 0.4, // EfficientDet-Lite2 "cell phone"; 0.73 on a phone held to the camera in testing
+  // EfficientDet-Lite2 "cell phone" on data/sample_videos: a phone held flat in the hand scores
+  // 0.3-0.65, one at the ear 0.54-0.75, and no frame without a phone scored above 0.25.
+  minScore: 0.3,
   handDistance: 0.12, // x person height
   upperBodyFraction: 0.3,
   faceDistance: 0.55, // ear range, x face height
   callMaxFaceAreas: 0.8, // bigger than this many face areas: shown to the camera, not at the ear
   callSideOffset: 1 / 3, // a call sits at least this many face widths beside the face centre
   faceHeightPerEarSpan: 1.3, // no face box in the browser: face height estimated from the ears
+  heldReach: 0.5, // hands out of view: a phone this many body widths either side of the body is held
 } as const;
 
 const NOSE = 0;
@@ -87,14 +93,21 @@ export function phoneUse(
 
   const nearHand = handPoints.some((p) => boxDistance(p, box) <= personHeight * t.handDistance);
   const atEar = ears.some((ear) => boxDistance(ear, box) <= earRange);
-  const shown =
+  const coversFace = face !== null && boxDistance([face.cx, face.cy], box) === 0;
+  // The server's veto: in front of the face, or too big for a phone at head depth, is not a call.
+  const notACall =
     face !== null &&
-    (boxDistance([face.cx, face.cy], box) === 0 ||
+    (coversFace ||
       Math.abs((box.x1 + box.x2) / 2 - face.cx) < face.width * t.callSideOffset ||
       (box.x2 - box.x1) * (box.y2 - box.y1) > face.width * face.height * t.callMaxFaceAreas);
+  // With the hands out of view, a phone in front of the body below the chin is still held.
+  const chin = face ? face.cy + face.height / 2 : body.y1 + personHeight * t.upperBodyFraction;
+  const [cx, cy] = [(box.x1 + box.x2) / 2, (box.y1 + box.y2) / 2];
+  const reach = (body.x2 - body.x1) * t.heldReach;
+  const heldOutOfView = handPoints.length === 0 && cy > chin && cx >= body.x1 - reach && cx <= body.x2 + reach;
 
-  if (atEar && !shown) return { use: "at_ear", phone };
-  if (shown) return { use: "shown", phone };
-  if (nearHand) return { use: "in_hand", phone };
+  if (atEar && !notACall) return { use: "at_ear", phone };
+  if (coversFace) return { use: "shown", phone };
+  if (nearHand || heldOutOfView) return { use: "in_hand", phone };
   return { use: "in_view", phone };
 }

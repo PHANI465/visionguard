@@ -32,7 +32,7 @@ describe("phone use", () => {
 
   it("reports nothing without a confident phone", () => {
     expect(phoneUse(person(), [], [], ASPECT).use).toBe("none");
-    expect(phoneUse(person(), [phone(0.1, 0.1, 0.2, 0.2, 0.2)], [], ASPECT).use).toBe("none");
+    expect(phoneUse(person(), [phone(0.1, 0.1, 0.2, 0.2, 0.25)], [], ASPECT).use).toBe("none");
   });
 
   it("sees a phone with nobody in view", () => {
@@ -58,6 +58,21 @@ describe("phone use", () => {
     expect(phoneUse(person([0.55, 0.45]), [shown], [], ASPECT).use).toBe("shown");
   });
 
+  it("counts a big phone in front of the body as held when the hands are out of view", () => {
+    const p = person();
+    p.keypoints[16] = [0.4, 0.8, 0, 0]; // wrist not seen
+    const close = phone(0.5, 0.6, 0.8, 1.0); // below the chin, larger than the face, to one side
+    expect(phoneUse(p, [close], [], ASPECT).use).toBe("in_hand");
+    expect(phoneUse(p, [phone(0.9, 0.6, 1.0, 0.7)], [], ASPECT).use).toBe("in_view"); // far to the side
+    // With a hand in view far from it, the same phone is only in view.
+    expect(phoneUse(person([0.1, 0.5]), [close], [], ASPECT).use).toBe("in_view");
+  });
+
+  it("does not call a big phone beside the ear a call", () => {
+    const big = phone(0.58, 0.1, 0.9, 0.5);
+    expect(phoneUse(person([0.62, 0.36]), [big], [], ASPECT).use).toBe("in_hand");
+  });
+
   it("picks the phone nearest the person and estimates ear range without both ears", () => {
     const p = person();
     p.keypoints[8] = [0.42, 0.3, 0, 0]; // one ear hidden: no face estimate
@@ -71,6 +86,8 @@ describe("summary smoothing", () => {
   function frame(posture: "upright" | "turning", use: "none" | "shown"): FrameAnalysis {
     return {
       people: [],
+      others: [],
+      peopleCount: 1,
       primary: {
         shoulderAngle: 0, lean: 0, yaw: 0, leftHandFace: 1, rightHandFace: 1, leftExtension: 0, rightExtension: 0,
         posture, nearFace: false, nearEar: false, reaching: false,
