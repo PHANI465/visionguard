@@ -75,7 +75,7 @@ export function CameraGuidance({
               aria-valuemax={100}
               aria-valuenow={progress}
             >
-              <div className="h-full rounded bg-emerald-600" style={{ width: `${progress}%` }} />
+              <div className="h-full rounded bg-brand-600" style={{ width: `${progress}%` }} />
             </div>
           </div>
         )}

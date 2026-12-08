@@ -1,6 +1,6 @@
 import { http, HttpResponse } from "msw";
 import { ACTIVITY_LABELS, type ActivityLabel, type FeedbackIn, type FeedbackOut, type FeedbackSummary } from "../types/api";
-import { PASSWORDS, SIGNALS, db, defaultProfile, uuid } from "./data";
+import { PASSWORDS, SIGNALS, db, defaultProfile, mockWsOrigin, uuid } from "./data";
 
 const B = "*/api/v1";
 const err = (status: number, detail: string, code = "error") =>
@@ -176,8 +176,8 @@ export const handlers = [
       rules_profile: String(body.rules_profile), target_fps: Number(body.target_fps ?? 5),
       status: "active" as const, started_at: now, ended_at: null, total_frames: 0, notes: null,
       error_message: null, metadata: (body.metadata as Record<string, string>) ?? {},
-      websocket_url: `ws://localhost:5173/ws/session/${id}`,
-      ingest_url: body.source_type === "browser" ? `ws://localhost:5173/ws/ingest/${id}` : null,
+      websocket_url: `${mockWsOrigin()}/ws/session/${id}`,
+      ingest_url: body.source_type === "browser" ? `${mockWsOrigin()}/ws/ingest/${id}` : null,
       summary: null, duration_s: 0, focus_score: 0, anomaly_count: 0, max_severity: 0,
       record: body.record === true, audio: body.audio === true, recording: null,
       live: {

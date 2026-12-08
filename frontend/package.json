@@ -21,6 +21,7 @@
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"*.{ts,js,json,html}\""
   },
   "dependencies": {
+    "@fontsource-variable/archivo": "5.3.1",
     "@mediapipe/tasks-vision": "1.3.0",
     "@radix-ui/react-dialog": "^1.1.0",
     "@tanstack/react-query": "^5.0.0",

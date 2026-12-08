@@ -220,7 +220,7 @@ export function LiveTile({
           <div>
             <p className="text-sm">Calibrating baseline… <span className="tnum">{Math.round((status.baseline_progress ?? 0) * 100)}%</span></p>
             <div className="h-2 rounded bg-slate-200 dark:bg-slate-700" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((status.baseline_progress ?? 0) * 100)} aria-label="Baseline calibration progress">
-              <div className="h-full rounded bg-emerald-600" style={{ width: `${(status.baseline_progress ?? 0) * 100}%` }} />
+              <div className="h-full rounded bg-brand-600" style={{ width: `${(status.baseline_progress ?? 0) * 100}%` }} />
             </div>
           </div>
         )}

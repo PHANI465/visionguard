@@ -12,6 +12,13 @@ import {
 } from "../types/api";
 import type { components } from "../types/openapi";
 
+/** The page's own WebSocket origin, so the MSW socket handlers match wherever the mock build
+ * is served (Vite dev, preview, or the public demo over https). */
+export function mockWsOrigin(): string {
+  if (typeof window === "undefined") return "ws://localhost:5173";
+  return `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}`;
+}
+
 /** Raw timeline exactly as the API sends it (ISO datetimes). */
 export type RawTimeline = components["schemas"]["TimelineOut"];
 
@@ -224,8 +231,8 @@ function buildDb(): MockDb {
       notes: i % 7 === 0 ? "Reviewed by proctor." : null,
       error_message: status === "error" ? "Camera disconnected" : null,
       metadata: { exam_name: `CS30${i % 5} Midterm`, student_id: `stu_${10000 + i}` },
-      websocket_url: `ws://localhost:5173/ws/session/${id}`,
-      ingest_url: (active ? "browser" : SOURCES[i % SOURCES.length]!) === "browser" ? `ws://localhost:5173/ws/ingest/${id}` : null,
+      websocket_url: `${mockWsOrigin()}/ws/session/${id}`,
+      ingest_url: (active ? "browser" : SOURCES[i % SOURCES.length]!) === "browser" ? `${mockWsOrigin()}/ws/ingest/${id}` : null,
       summary,
       duration_s: durationS,
       focus_score: summary?.focus_score ?? 72,

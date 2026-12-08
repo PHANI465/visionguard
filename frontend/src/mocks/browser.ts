@@ -1,11 +1,11 @@
 import { ws } from "msw";
 import { setupWorker } from "msw/browser";
+import { mockWsOrigin } from "./data";
 import { handlers } from "./handlers";
 import { liveMessage } from "./live";
 
 function liveWsHandlers() {
-  const base = `ws://${window.location.host}`;
-  const clean = base.replace(/\/$/, "");
+  const clean = mockWsOrigin();
   const link = ws.link(`${clean}/ws/session/:sessionId`);
   const ingest = ws.link(`${clean}/ws/ingest/:sessionId`);
   return [

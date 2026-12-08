@@ -80,7 +80,7 @@ export function Roster({
             return (
               <Fragment key={session.id}>
               <tr
-                className={`border-b ${focusedId === session.id ? "bg-emerald-50 dark:bg-emerald-950" : ""} ${flashing.has(session.id) ? "vg-flash" : ""}`}
+                className={`border-b ${focusedId === session.id ? "bg-brand-50 dark:bg-brand-950" : ""} ${flashing.has(session.id) ? "vg-flash" : ""}`}
               >
                 <td className="p-2">
                   <button type="button" className="text-left underline" onClick={() => onFocus(session.id)}>

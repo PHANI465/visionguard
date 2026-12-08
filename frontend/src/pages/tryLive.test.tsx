@@ -76,11 +76,11 @@ afterEach(() => {
 describe("Try it live", () => {
   it("explains the privacy model before any camera starts", () => {
     renderApp(<TryLive />, "/try");
-    expect(screen.getByRole("heading", { name: "Try VisionGuard on your camera" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "See what VisionGuard sees." })).toBeInTheDocument();
     expect(screen.getByText(/never leaves this device/)).toBeInTheDocument();
-    expect(screen.getByText("The camera is off.")).toBeInTheDocument();
+    expect(screen.getByText("Camera off")).toBeInTheDocument();
     expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
-    expect(screen.getByRole("link", { name: /Source/ })).toHaveAttribute("href", "https://github.com/PHANI465/visionguard");
+    expect(screen.getByRole("link", { name: "Source" })).toHaveAttribute("href", "https://github.com/PHANI465/visionguard");
   });
 
   it("runs the analyzer on the camera, shows the signals, and releases the camera on stop", async () => {
@@ -94,7 +94,9 @@ describe("Try it live", () => {
     expect(await screen.findByText("Slouching or leaning")).toBeInTheDocument();
     expect(screen.getByText("Hand near face: yes")).toBeInTheDocument();
     expect(screen.getByText("Phone-to-ear pose: no")).toBeInTheDocument();
-    expect(screen.getByText(/Hand 1: two fingers/)).toHaveTextContent("(two up, 91%)");
+    expect(screen.getByText("Hand 1: two fingers")).toBeInTheDocument();
+    expect(screen.getByText("(two up, 91%)")).toBeInTheDocument();
+    expect(screen.getByText("Live, on this device")).toBeInTheDocument();
     expect(screen.getByText(/Rude gesture: a monitored session would raise an alert/)).toBeInTheDocument();
     expect(screen.getByText(/\d+ fps/)).toBeInTheDocument();
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith(expect.objectContaining({ audio: false }));
@@ -103,6 +105,7 @@ describe("Try it live", () => {
     expect(track.stop).toHaveBeenCalled();
     expect(analyzer.close).toHaveBeenCalled();
     expect(screen.getByText("Start the camera to see the signals.")).toBeInTheDocument();
+    expect(screen.getByText("Camera off")).toBeInTheDocument();
   });
 
   it("explains a blocked camera and a missing camera API", async () => {
@@ -134,7 +137,7 @@ describe("public demo build", () => {
   it("opens on the camera page and prefills the demo sign-in", async () => {
     vi.stubEnv("VITE_USE_MOCKS", "true");
     renderApp(<App />, "/");
-    expect(await screen.findByRole("heading", { name: "Try VisionGuard on your camera" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "See what VisionGuard sees." })).toBeInTheDocument();
 
     renderApp(<Login />, "/login");
     expect(screen.getByLabelText("Username")).toHaveValue("admin");

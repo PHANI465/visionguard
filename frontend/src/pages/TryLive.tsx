@@ -1,17 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Camera, CameraOff, Github } from "lucide-react";
+import { Armchair, Camera, CameraOff, Ear, Github, Hand, ShieldCheck, Users } from "lucide-react";
+import { FrameCorners, TrackedFigure, Wordmark } from "../components/Viewfinder";
+import { REPO_URL } from "../demo/mode";
 import { POSE_THRESHOLDS } from "../demo/poseFeatures";
 import { summarize, type FrameSummary } from "../demo/summary";
 import { createAnalyzer, type Analyzer, type FrameAnalysis } from "../demo/vision";
 import { HAND_CONNECTIONS, POSE_CONNECTIONS } from "../utils/pose";
-import { REPO_URL } from "../demo/mode";
 
 const SUMMARY_INTERVAL_MS = 250; // the panel updates 4 times a second; the overlay every frame
-const PRIMARY = "#10b981";
-const OTHER = "#f59e0b";
-const HAND = "#38bdf8";
-const RUDE = "#dc2626";
+// Overlay colours on the dark camera frame (lighter than the page tokens so they read on video).
+const BODY = "#3dd6d0";
+const OTHER_PERSON = "#f2a541";
+const HAND = "#a5b0ff";
+const RUDE = "#ff4d6a";
 
 type Status = "idle" | "loading" | "running" | "error";
 
@@ -26,9 +28,11 @@ function drawFrame(canvas: HTMLCanvasElement, video: HTMLVideoElement, frame: Fr
   ctx.save();
   ctx.setTransform(-1, 0, 0, 1, w, 0);
   ctx.drawImage(video, 0, 0, w, h);
-  ctx.lineWidth = Math.max(2, w / 320);
+  const line = Math.max(2, w / 320);
+  ctx.lineWidth = line;
+  ctx.lineCap = "round";
   frame.people.forEach((person, index) => {
-    ctx.strokeStyle = index === 0 ? PRIMARY : OTHER;
+    ctx.strokeStyle = index === 0 ? BODY : OTHER_PERSON;
     ctx.fillStyle = ctx.strokeStyle;
     const kp = person.keypoints;
     for (const [a, b] of POSE_CONNECTIONS) {
@@ -39,6 +43,12 @@ function drawFrame(canvas: HTMLCanvasElement, video: HTMLVideoElement, frame: Fr
       ctx.moveTo(pa[0] * w, pa[1] * h);
       ctx.lineTo(pb[0] * w, pb[1] * h);
       ctx.stroke();
+    }
+    for (const [x, y, , visibility] of kp.slice(0, 25)) {
+      if (visibility < POSE_THRESHOLDS.visibility) continue;
+      ctx.beginPath();
+      ctx.arc(x * w, y * h, line * 1.6, 0, 2 * Math.PI);
+      ctx.fill();
     }
   });
   for (const hand of frame.hands) {
@@ -55,12 +65,40 @@ function drawFrame(canvas: HTMLCanvasElement, video: HTMLVideoElement, frame: Fr
     }
     for (const p of hand.landmarks) {
       ctx.beginPath();
-      ctx.arc(p.x * w, p.y * h, ctx.lineWidth * 1.2, 0, 2 * Math.PI);
+      ctx.arc(p.x * w, p.y * h, line * 1.2, 0, 2 * Math.PI);
       ctx.fill();
     }
   }
   ctx.restore();
 }
+
+function Chip({ children, tone = "plain" }: { children: ReactNode; tone?: "plain" | "live" }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold backdrop-blur ${
+        tone === "live" ? "bg-track/20 text-track" : "bg-white/10 text-slate-200"
+      }`}
+    >
+      {tone === "live" && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-track" />}
+      {children}
+    </span>
+  );
+}
+
+const TRY_THESE = [
+  { icon: Armchair, text: "Sit up straight, then slouch or turn away" },
+  { icon: Ear, text: "Raise a hand to your ear as if taking a call" },
+  { icon: Hand, text: "Show a peace sign, a thumbs up, a fist or an open palm" },
+  { icon: Users, text: "Ask someone to step into view" },
+] as const;
+
+const RESULTS = [
+  ["Activity accuracy", "90.6 %", "10 labels, leave-one-clip-out"],
+  ["Latency per frame (p95)", "128 ms", "laptop CPU, no GPU"],
+  ["Gesture accuracy", "99.0 %", "the 8 gestures in use, unseen people"],
+  ["Training hands", "1.37 M", "HaGRIDv2 landmarks"],
+  ["Automated tests", "595", "backend, frontend and end-to-end"],
+] as const;
 
 export default function TryLive() {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -133,7 +171,13 @@ export default function TryLive() {
       stop();
       setStatus("error");
       const denied = err instanceof DOMException && err.name === "NotAllowedError";
-      setError(denied ? "Camera permission was blocked. Allow it in the address bar and try again." : err instanceof Error ? err.message : String(err));
+      setError(
+        denied
+          ? "Camera permission was blocked. Allow the camera in your browser's address bar, then start again."
+          : err instanceof Error
+            ? err.message
+            : String(err),
+      );
     }
   };
 
@@ -142,138 +186,207 @@ export default function TryLive() {
     setStatus("idle");
   };
 
+  const running = status === "running";
+
   return (
     <div className="min-h-screen">
-      <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3">
-          <Link to="/try" className="text-lg font-bold">VisionGuard</Link>
-          <nav aria-label="Demo" className="ml-auto flex flex-wrap gap-2">
-            <Link to="/login" className="btn-secondary">Dashboard demo</Link>
-            <a href={REPO_URL} className="btn-secondary" target="_blank" rel="noreferrer">
-              <Github size={16} aria-hidden="true" /> Source
-            </a>
-          </nav>
-        </div>
+      <header className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-4 sm:px-6">
+        <Link to="/try" aria-label="VisionGuard home">
+          <Wordmark />
+        </Link>
+        <nav aria-label="Demo" className="ml-auto flex flex-wrap items-center gap-1 text-sm font-medium">
+          <Link to="/login" className="rounded-md px-3 py-2 hover:bg-white dark:hover:bg-slate-900">
+            Dashboard<span className="hidden sm:inline"> demo</span>
+          </Link>
+          <a href={REPO_URL} className="inline-flex items-center gap-1.5 rounded-md px-3 py-2 hover:bg-white dark:hover:bg-slate-900" target="_blank" rel="noreferrer">
+            <Github size={16} aria-hidden="true" /> Source
+          </a>
+        </nav>
       </header>
-      <main id="main" className="mx-auto max-w-7xl space-y-6 px-4 py-6">
-        <section>
-          <h1 className="text-2xl font-bold">Try VisionGuard on your camera</h1>
-          <p className="mt-2 max-w-3xl text-slate-700 dark:text-slate-300">
-            This page runs part of the VisionGuard perception pipeline in your browser: MediaPipe pose and hand tracking,
-            the posture and hand cues the server computes, and the gesture classifier trained for this project.
-            Try sitting up straight, then slouching, raising a hand to your ear, or showing a peace sign or thumbs up.
-          </p>
-          <p className="mt-2 max-w-3xl text-sm text-slate-600 dark:text-slate-400">
-            Your video never leaves this device: the camera frames are processed locally and nothing is uploaded or recorded.
-            The model files download from Google&apos;s MediaPipe servers the first time you start.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {status === "running" ? (
-              <button type="button" className="btn-danger" onClick={onStop}>
-                <CameraOff size={16} aria-hidden="true" /> Stop camera
-              </button>
-            ) : (
-              <button type="button" className="btn" onClick={() => void start()} disabled={status === "loading"}>
-                <Camera size={16} aria-hidden="true" /> {status === "loading" ? "Loading the models…" : "Start camera"}
-              </button>
+
+      <main id="main" className="mx-auto max-w-7xl px-4 pb-16 sm:px-6">
+        <section className="grid gap-6 pt-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-8 lg:pt-8">
+          <div className="max-w-3xl lg:col-span-2">
+            <h1 className="display text-4xl sm:text-5xl lg:text-6xl">See what VisionGuard sees.</h1>
+            <p className="mt-4 max-w-2xl text-lg text-slate-700 dark:text-slate-300">
+              Turn on your camera and VisionGuard tracks your posture and hands and reads your gestures, the same way it
+              does in a monitored session.
+            </p>
+            <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
+              {running ? (
+                <button type="button" className="btn-danger px-5 py-3 text-base" onClick={onStop}>
+                  <CameraOff size={18} aria-hidden="true" /> Stop camera
+                </button>
+              ) : (
+                <button type="button" className="btn px-5 py-3 text-base" onClick={() => void start()} disabled={status === "loading"}>
+                  <Camera size={18} aria-hidden="true" /> {status === "loading" ? "Loading the models…" : "Start camera"}
+                </button>
+              )}
+              <p className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
+                <ShieldCheck size={18} aria-hidden="true" className="shrink-0 text-brand-600 dark:text-brand-300" />
+                Your video never leaves this device: it is processed in this tab and nothing is uploaded or recorded.
+              </p>
+            </div>
+            {error && (
+              <div role="alert" className="mt-4 max-w-2xl rounded-md border border-alert/30 bg-alert/5 p-3 text-sm text-alert dark:text-red-300">
+                {error}
+              </div>
             )}
           </div>
-          {error && (
-            <div role="alert" className="mt-4 rounded border border-red-300 bg-red-50 p-3 text-red-900 dark:bg-red-950 dark:text-red-100">
-              {error}
-            </div>
-          )}
-        </section>
 
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <div className="card overflow-hidden">
-            <div className="relative aspect-video bg-slate-900">
-              {/* Rendered but invisible: some browsers stop decoding a display:none video. */}
-              <video ref={videoRef} className="pointer-events-none absolute h-px w-px opacity-0" playsInline muted />
-              <canvas
-                ref={canvasRef}
-                className="h-full w-full object-contain"
-                role="img"
-                aria-label="Mirrored camera view with the tracked body and hand landmarks"
-              />
-              {status !== "running" && (
-                <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-slate-300">
-                  {status === "loading" ? "Starting the camera and loading the models…" : "The camera is off."}
-                </p>
+          <div className="relative aspect-video overflow-hidden rounded-lg bg-finder shadow-[0_24px_60px_-30px_rgba(18,26,51,0.6)]">
+            {/* Rendered but invisible: some browsers stop decoding a display:none video. */}
+            <video ref={videoRef} className="pointer-events-none absolute h-px w-px opacity-0" playsInline muted />
+            <canvas
+              ref={canvasRef}
+              className={`h-full w-full object-contain ${running ? "" : "invisible"}`}
+              role="img"
+              aria-label="Mirrored camera view with the tracked body and hand landmarks"
+            />
+            {!running && (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <TrackedFigure className="h-full w-full" />
+              </div>
+            )}
+            <FrameCorners />
+            <div className="absolute left-5 top-5 flex gap-2 sm:left-8 sm:top-8">
+              {running ? (
+                <Chip tone="live">Live, on this device</Chip>
+              ) : (
+                <Chip>{status === "loading" ? "Starting the camera and loading the models…" : "Camera off"}</Chip>
               )}
             </div>
+            {running && (
+              <div className="absolute right-5 top-5 sm:right-8 sm:top-8">
+                <Chip>
+                  <span className="tnum">{fps} fps</span>
+                </Chip>
+              </div>
+            )}
           </div>
 
-          <aside className="card space-y-4 p-4" aria-label="Live signals">
-            <div className="flex items-baseline justify-between">
-              <h2 className="text-lg font-semibold">Live signals</h2>
-              {status === "running" && <span className="tnum text-sm text-slate-600 dark:text-slate-400">{fps} fps</span>}
-            </div>
+          <aside aria-label="Live signals" className="flex flex-col rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="display text-xl">Live signals</h2>
             {summary ? (
-              <>
-                <dl className="grid grid-cols-2 gap-2 text-sm">
-                  <dt className="text-slate-600 dark:text-slate-400">People in view</dt>
-                  <dd className="tnum font-semibold">{summary.people}</dd>
-                  <dt className="text-slate-600 dark:text-slate-400">Posture</dt>
-                  <dd className="font-semibold">{summary.posture}</dd>
-                </dl>
-                <ul className="space-y-2 text-sm">
+              <div className="mt-4 flex flex-1 flex-col gap-5">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <p className="text-sm text-slate-600 dark:text-slate-400">People in view</p>
+                    <p className="display tnum text-3xl">{summary.people}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-slate-600 dark:text-slate-400">Posture</p>
+                    <p className="text-lg font-semibold leading-tight">{summary.posture}</p>
+                  </div>
+                </div>
+                <ul className="space-y-2.5 text-sm">
                   {summary.cues.map((cue) => (
-                    <li key={cue.label} className="flex gap-2">
+                    <li key={cue.label} className="flex gap-2.5" title={cue.note}>
                       <span
                         aria-hidden="true"
-                        className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${cue.active ? "bg-amber-500" : "bg-slate-300 dark:bg-slate-700"}`}
+                        className={`mt-1 h-3 w-3 shrink-0 rounded-sm ${cue.active ? "bg-cue" : "border border-slate-300 dark:border-slate-600"}`}
                       />
-                      <span>
-                        <span className="font-medium">{cue.label}: {cue.active ? "yes" : "no"}</span>
-                        <span className="block text-slate-600 dark:text-slate-400">{cue.note}</span>
+                      <span className={cue.active ? "font-semibold" : "text-slate-600 dark:text-slate-400"}>
+                        {cue.label}: {cue.active ? "yes" : "no"}
                       </span>
                     </li>
                   ))}
                 </ul>
                 <div>
-                  <h3 className="font-semibold">Hands</h3>
+                  <h3 className="text-sm text-slate-600 dark:text-slate-400">Hands</h3>
                   {summary.hands.length === 0 ? (
-                    <p className="text-sm text-slate-600 dark:text-slate-400">No hands in view.</p>
+                    <p className="mt-1 text-sm">No hands in view.</p>
                   ) : (
-                    <ul className="mt-1 space-y-1 text-sm">
+                    <ul className="mt-1.5 space-y-3">
                       {summary.hands.map((hand, i) => (
-                        <li key={i} className={hand.rude ? "font-semibold text-red-700 dark:text-red-400" : undefined}>
-                          Hand {i + 1}: {hand.label}{" "}
-                          <span className="tnum text-slate-600 dark:text-slate-400">
-                            ({hand.trainingClass}, {Math.round(hand.confidence * 100)}%)
-                          </span>
-                          {hand.rude && <span className="block">Rude gesture: a monitored session would raise an alert.</span>}
+                        <li key={i} className={hand.rude ? "text-alert dark:text-red-300" : undefined}>
+                          <p className="text-sm">
+                            <span className="font-semibold">Hand {i + 1}: {hand.label}</span>{" "}
+                            <span className="tnum text-slate-600 dark:text-slate-400">
+                              ({hand.trainingClass}, {Math.round(hand.confidence * 100)}%)
+                            </span>
+                          </p>
+                          <div aria-hidden="true" className="mt-1 h-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                            <div
+                              className={`h-full rounded-full ${hand.rude ? "bg-alert" : "bg-brand-500"}`}
+                              style={{ width: `${Math.round(hand.confidence * 100)}%` }}
+                            />
+                          </div>
+                          {hand.rude && <p className="mt-1 text-sm font-semibold">Rude gesture: a monitored session would raise an alert.</p>}
                         </li>
                       ))}
                     </ul>
                   )}
                 </div>
-              </>
+              </div>
             ) : (
-              <p className="text-sm text-slate-600 dark:text-slate-400">Start the camera to see the signals.</p>
+              <div className="mt-4 space-y-3 text-sm text-slate-700 dark:text-slate-300">
+                <p className="text-slate-600 dark:text-slate-400">Start the camera to see the signals.</p>
+                <p className="font-semibold text-ink dark:text-slate-50">Then try:</p>
+                <ul className="space-y-2.5">
+                  {TRY_THESE.map(({ icon: Icon, text }) => (
+                    <li key={text} className="flex gap-2.5">
+                      <Icon size={18} aria-hidden="true" className="mt-px shrink-0 text-brand-600 dark:text-brand-300" />
+                      {text}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </aside>
-        </div>
+        </section>
 
-        <section className="card space-y-2 p-4 text-sm text-slate-700 dark:text-slate-300">
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-50">What runs here, and what needs the server</h2>
-          <p>
-            In this page: pose landmarks (MediaPipe Pose lite), hand landmarks, the posture and hand cues ported from the Python
-            pipeline, and the 31-class gesture classifier (94.4% accuracy on held-out HaGRIDv2 subjects). Automated tests
-            check that the browser port gives the same numbers as the Python code.
-          </p>
-          <p>
-            The full system adds object detection (phones, books, earbuds), face and gaze, activity recognition, sound
-            monitoring, anomaly rules with alerts, recordings and the review dashboard. It runs as a Python service; see
-            the <a className="underline" href={REPO_URL} target="_blank" rel="noreferrer">source and setup guide</a>, or open
-            the <Link className="underline" to="/login">dashboard demo</Link> with sample data.
-          </p>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            Gesture model trained on HaGRIDv2 landmarks (CC BY-SA 4.0). Pose and hand models by Google MediaPipe (Apache 2.0).
-          </p>
+        <section aria-labelledby="results" className="mt-16 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-12">
+          <div>
+            <h2 id="results" className="display text-2xl sm:text-3xl">Measured, not claimed</h2>
+            <p className="mt-3 max-w-xl text-slate-700 dark:text-slate-300">
+              The full system is a Python service that runs pose, face, hand and object models side by side on a laptop
+              CPU, classifies what each person is doing every second, and explains every alert it raises.
+            </p>
+            <dl className="mt-6 divide-y divide-slate-200 border-y border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+              {RESULTS.map(([label, value, detail]) => (
+                <div key={label} className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-4 py-3 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
+                  <dt className="col-start-2 row-start-1 text-sm">
+                    <span className="font-semibold">{label}</span>
+                    <span className="block text-slate-600 dark:text-slate-400">{detail}</span>
+                  </dt>
+                  <dd className="display tnum col-start-1 row-start-1 text-2xl sm:text-3xl">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          <div className="grid content-start gap-6 sm:grid-cols-2 lg:pt-14">
+            <div>
+              <h3 className="text-lg font-semibold">In this tab</h3>
+              <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">
+                MediaPipe pose and hand tracking, the posture and hand cues ported from the Python pipeline, and the
+                31-class gesture model trained for this project. Tests check the browser port gives the same numbers as
+                the Python code.
+              </p>
+            </div>
+            <div>
+              <h3 className="text-lg font-semibold">On the server</h3>
+              <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">
+                Object detection for phones, books and earbuds, face and gaze, activity recognition, sound monitoring,
+                rules with alerts, recordings and the review dashboard.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 sm:col-span-2">
+              <Link to="/login" className="btn">Open the dashboard demo</Link>
+              <a href={REPO_URL} className="btn-secondary" target="_blank" rel="noreferrer">
+                <Github size={16} aria-hidden="true" /> Read the source
+              </a>
+            </div>
+          </div>
         </section>
       </main>
+
+      <footer className="border-t border-slate-200 dark:border-slate-800">
+        <p className="mx-auto max-w-7xl px-4 py-6 text-xs text-slate-600 sm:px-6 dark:text-slate-400">
+          Gesture model trained on HaGRIDv2 landmarks (CC BY-SA 4.0). Pose and hand models by Google MediaPipe (Apache 2.0).
+          The dashboard demo uses sample data.
+        </p>
+      </footer>
     </div>
   );
 }
