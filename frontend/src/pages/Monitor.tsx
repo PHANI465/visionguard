@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { errorMessage } from "../api/client";
 import { GRID_PREVIEW_FPS, previewUrl, sessionsApi, uploadsApi, useActiveSessions, useProfiles, useStopSession } from "../api/endpoints";
 import { OverlayCanvas, type OverlayLayers, DEFAULT_LAYERS } from "../components/OverlayCanvas";
+import { isDemoMode } from "../demo/mode";
 
 const NO_LAYERS: OverlayLayers = { skeleton: false, face: false, objects: false, labels: false };
 import { CameraGuidance, FramingBanner } from "../components/CameraGuidance";
@@ -169,6 +170,11 @@ export function LiveTile({
           </>
         )}
         <FramingBanner framing={status?.framing} message={status?.message ?? null} />
+        {isDemoMode() && (
+          <p className="absolute bottom-2 left-2 rounded bg-finder/85 px-2 py-1 text-xs font-semibold text-slate-100">
+            Simulated sample feed: no camera or server behind this demo
+          </p>
+        )}
         <div className="absolute left-2 top-2 flex gap-2">
           <ActivityBadge label={activity?.label ?? null} />
           {session.audio && <SoundChip audio={overlay?.audio ?? null} blocked={isBrowser && camera.micState === "blocked"} />}

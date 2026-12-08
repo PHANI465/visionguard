@@ -3,18 +3,32 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import webModel from "../../public/models/hand_gestures.web.json";
 import { GestureModel, type WebGestureModel } from "./gesture";
 import { summarize } from "./summary";
-import { analyzeFrame, createAnalyzer, DEMO_LIMITS, GESTURE_WEIGHTS_URL, HAND_MODEL_URL, POSE_MODEL_URL } from "./vision";
+import {
+  analyzeFrame,
+  createAnalyzer,
+  DEMO_LIMITS,
+  distinctPeople,
+  GESTURE_WEIGHTS_URL,
+  HAND_MODEL_URL,
+  PHONE_INTERVAL_MS,
+  PHONE_MODEL_URL,
+  phoneBoxes,
+  POSE_MODEL_URL,
+} from "./vision";
+import { poseBox } from "./poseFeatures";
 
 const mp = vi.hoisted(() => ({
   forVisionTasks: vi.fn(),
   poseCreate: vi.fn(),
   handCreate: vi.fn(),
+  objectCreate: vi.fn(),
 }));
 
 vi.mock("@mediapipe/tasks-vision", () => ({
   FilesetResolver: { forVisionTasks: mp.forVisionTasks },
   PoseLandmarker: { createFromOptions: mp.poseCreate },
   HandLandmarker: { createFromOptions: mp.handCreate },
+  ObjectDetector: { createFromOptions: mp.objectCreate },
 }));
 
 const gestures = new GestureModel(webModel as WebGestureModel);
@@ -71,6 +85,51 @@ describe("analyzeFrame", () => {
     expect(summary.people).toBe(0);
     expect(summary.hands[0]?.trainingClass).not.toContain("_");
   });
+
+  it("drops a duplicate skeleton of the same person and keeps a second real one", () => {
+    const main = person(0.5, 0.15);
+    const ghost = person(0.51, 0.14); // same head, a few pixels off
+    const neighbour = person(0.85, 0.08);
+    const frame = analyzeFrame([main, ghost, neighbour], [], 1, gestures);
+    expect(frame.people).toHaveLength(2);
+  });
+
+  it("drops a partial skeleton lying inside the main one", () => {
+    const toView = (landmarks: NormalizedLandmark[]) => {
+      const keypoints = landmarks.map((p) => [p.x, p.y, p.z, p.visibility ?? 0] as const);
+      return { keypoints, box: poseBox(keypoints) };
+    };
+    const main = toView(person(0.5, 0.2));
+    const inner = person(0.5, 0.05);
+    inner[0] = lm(0.5, 0.3, 0); // head not seen, so only the box rule applies
+    const ghost = toView(inner);
+    expect(distinctPeople([main, ghost], 1)).toEqual([main]);
+  });
+
+  it("keeps only confident phones and classifies their use", () => {
+    const frame = analyzeFrame([person(0.5, 0.15)], [], 1, gestures, [
+      { x1: 0.8, y1: 0.85, x2: 0.9, y2: 0.95, score: 0.9 },
+      { x1: 0.1, y1: 0.1, x2: 0.2, y2: 0.2, score: 0.1 },
+    ]);
+    expect(frame.phones).toHaveLength(1);
+    expect(frame.phone.use).toBe("in_view");
+    expect(summarize(frame).phone.label).toBe("Phone in view");
+  });
+});
+
+describe("phoneBoxes", () => {
+  it("normalizes pixel boxes, clips them and skips detections without one", () => {
+    const boxes = phoneBoxes(
+      [
+        { categories: [{ score: 0.7, index: 77, categoryName: "cell phone", displayName: "" }], keypoints: [], boundingBox: { originX: 480, originY: 270, width: 96, height: 540, angle: 0 } },
+        { categories: [], keypoints: [] },
+      ],
+      960,
+      540,
+    );
+    expect(boxes).toEqual([{ x1: 0.5, y1: 0.5, x2: 0.6, y2: 1, score: 0.7 }]);
+    expect(phoneBoxes([{ categories: [], keypoints: [], boundingBox: { originX: 0, originY: 0, width: 1, height: 1, angle: 0 } }], 0, 0)).toEqual([]);
+  });
 });
 
 describe("summarize", () => {
@@ -83,6 +142,8 @@ describe("summarize", () => {
         { landmarks: [], prediction: { name: "two_up", confidence: 0.8, gesture: "peace" } },
         { landmarks: [], prediction: { name: "call", confidence: 0.7, gesture: "other" } },
       ],
+      phones: [],
+      phone: { use: "none", phone: null },
     });
     expect(summary.hands.map((h) => [h.label, h.trainingClass, h.rude])).toEqual([
       ["rude gesture", "middle finger", true],
@@ -96,6 +157,14 @@ describe("createAnalyzer", () => {
   function task() {
     return { detectForVideo: vi.fn(() => ({ landmarks: [] })), close: vi.fn() };
   }
+  function detector() {
+    const detection = {
+      categories: [{ score: 0.8, index: 77, categoryName: "cell phone", displayName: "" }],
+      keypoints: [],
+      boundingBox: { originX: 96, originY: 54, width: 96, height: 108, angle: 0 },
+    };
+    return { detectForVideo: vi.fn(() => ({ detections: [detection] })), close: vi.fn() };
+  }
 
   it("loads the models, falls back to the CPU when the GPU fails, and closes both tasks", async () => {
     const pose = task();
@@ -103,6 +172,8 @@ describe("createAnalyzer", () => {
     mp.forVisionTasks.mockResolvedValue({});
     mp.poseCreate.mockRejectedValueOnce(new Error("no WebGL2")).mockResolvedValueOnce(pose);
     mp.handCreate.mockResolvedValue(hand);
+    const objects = detector();
+    mp.objectCreate.mockResolvedValue(objects);
     const fetchJson = vi.fn().mockResolvedValue(webModel);
 
     const analyzer = await createAnalyzer(fetchJson);
@@ -117,26 +188,44 @@ describe("createAnalyzer", () => {
       numPoses: DEMO_LIMITS.maxPeople,
     });
     expect(mp.handCreate.mock.calls[0]?.[1]).toMatchObject({ baseOptions: { modelAssetPath: HAND_MODEL_URL } });
+    expect(mp.objectCreate.mock.calls[0]?.[1]).toMatchObject({
+      baseOptions: { modelAssetPath: PHONE_MODEL_URL },
+      runningMode: "VIDEO",
+      categoryAllowlist: ["cell phone"],
+      maxResults: DEMO_LIMITS.maxPhones,
+    });
 
     // One warm-up frame each while the page still shows "Loading the models".
     expect(pose.detectForVideo).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), 0);
     expect(hand.detectForVideo).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), 0);
+    expect(objects.detectForVideo).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), 0);
 
     const video = { videoWidth: 960, videoHeight: 540 } as HTMLVideoElement;
     const frame = analyzer.analyze(video, 1234);
     expect(pose.detectForVideo).toHaveBeenCalledWith(video, 1234);
     expect(hand.detectForVideo).toHaveBeenCalledWith(video, 1234);
-    expect(frame).toEqual({ people: [], primary: null, hands: [] });
+    expect(frame).toMatchObject({ people: [], primary: null, hands: [], phone: { use: "in_view" } });
+    expect(frame.phones[0]).toMatchObject({ x1: 0.1, y1: 0.1, score: 0.8 });
+
+    // The phone detector runs every PHONE_INTERVAL_MS; frames in between reuse its boxes.
+    const phoneCalls = () => objects.detectForVideo.mock.calls.length;
+    const before = phoneCalls();
+    expect(analyzer.analyze(video, 1234 + PHONE_INTERVAL_MS / 2).phones).toHaveLength(1);
+    expect(phoneCalls()).toBe(before);
+    analyzer.analyze(video, 1234 + PHONE_INTERVAL_MS);
+    expect(phoneCalls()).toBe(before + 1);
 
     analyzer.close();
     expect(pose.close).toHaveBeenCalled();
     expect(hand.close).toHaveBeenCalled();
+    expect(objects.close).toHaveBeenCalled();
   });
 
   it("fetches the gesture weights and reports a failed download", async () => {
     mp.forVisionTasks.mockResolvedValue({});
     mp.poseCreate.mockResolvedValue(task());
     mp.handCreate.mockResolvedValue(task());
+    mp.objectCreate.mockResolvedValue(detector());
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(webModel) }));
     await expect(createAnalyzer()).resolves.toHaveProperty("analyze");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: false, status: 404 }));

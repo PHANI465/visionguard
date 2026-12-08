@@ -27,10 +27,12 @@ const FRAME: FrameAnalysis = {
       prediction: { name: "middle_finger", confidence: 0.95, gesture: "middle_finger" },
     },
   ],
+  phones: [{ x1: 0.62, y1: 0.2, x2: 0.7, y2: 0.35, score: 0.73 }],
+  phone: { use: "at_ear", phone: { x1: 0.62, y1: 0.2, x2: 0.7, y2: 0.35, score: 0.73 } },
 };
 
 function fakeContext(): CanvasRenderingContext2D {
-  const calls: Record<string, unknown> = {};
+  const calls: Record<string, unknown> = { measureText: vi.fn((text: string) => ({ width: text.length * 7 })) };
   return new Proxy(calls, {
     get: (target, key: string) => (key in target ? target[key] : (target[key] = vi.fn())),
     set: (target, key: string, value) => {
@@ -93,7 +95,9 @@ describe("Try it live", () => {
 
     expect(await screen.findByText("Slouching or leaning")).toBeInTheDocument();
     expect(screen.getByText("Hand near face: yes")).toBeInTheDocument();
-    expect(screen.getByText("Phone-to-ear pose: no")).toBeInTheDocument();
+    expect(screen.getByText("Hand at the ear: no")).toBeInTheDocument();
+    expect(screen.getByText("Phone at the ear")).toBeInTheDocument();
+    expect(screen.getByText(/flags this as a phone call \(high\)/)).toBeInTheDocument();
     expect(screen.getByText("Hand 1: two fingers")).toBeInTheDocument();
     expect(screen.getByText("(two up, 91%)")).toBeInTheDocument();
     expect(screen.getByText("Live, on this device")).toBeInTheDocument();

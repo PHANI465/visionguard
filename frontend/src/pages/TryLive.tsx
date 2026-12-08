@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Armchair, Camera, CameraOff, Ear, Github, Hand, ShieldCheck, Users } from "lucide-react";
+import { Armchair, Camera, CameraOff, Ear, Github, Hand, ShieldCheck, Smartphone, Users } from "lucide-react";
 import { FrameCorners, TrackedFigure, Wordmark } from "../components/Viewfinder";
 import { REPO_URL } from "../demo/mode";
 import { POSE_THRESHOLDS } from "../demo/poseFeatures";
-import { summarize, type FrameSummary } from "../demo/summary";
+import { summarize, SummarySmoother, type FrameSummary } from "../demo/summary";
 import { createAnalyzer, type Analyzer, type FrameAnalysis } from "../demo/vision";
 import { HAND_CONNECTIONS, POSE_CONNECTIONS } from "../utils/pose";
 
@@ -14,6 +14,7 @@ const BODY = "#3dd6d0";
 const OTHER_PERSON = "#f2a541";
 const HAND = "#a5b0ff";
 const RUDE = "#ff4d6a";
+const PHONE = "#f2a541";
 
 type Status = "idle" | "loading" | "running" | "error";
 
@@ -69,14 +70,32 @@ function drawFrame(canvas: HTMLCanvasElement, video: HTMLVideoElement, frame: Fr
       ctx.fill();
     }
   }
+  ctx.strokeStyle = PHONE;
+  ctx.lineWidth = line * 1.5;
+  for (const phone of frame.phones) {
+    ctx.strokeRect(phone.x1 * w, phone.y1 * h, (phone.x2 - phone.x1) * w, (phone.y2 - phone.y1) * h);
+  }
   ctx.restore();
+  // Labels are drawn unmirrored, at the mirrored box corner.
+  ctx.font = `600 ${Math.max(12, Math.round(w / 60))}px "Archivo Variable", sans-serif`;
+  for (const phone of frame.phones) {
+    const text = `phone ${Math.round(phone.score * 100)}%`;
+    const x = (1 - phone.x2) * w;
+    const y = Math.max(0, phone.y1 * h - line * 10);
+    const pad = line * 2;
+    const metrics = ctx.measureText(text);
+    ctx.fillStyle = PHONE;
+    ctx.fillRect(x, y, metrics.width + pad * 2, line * 10);
+    ctx.fillStyle = "#0f1a2e";
+    ctx.fillText(text, x + pad, y + line * 7.5);
+  }
 }
 
 function Chip({ children, tone = "plain" }: { children: ReactNode; tone?: "plain" | "live" }) {
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold backdrop-blur ${
-        tone === "live" ? "bg-track/20 text-track" : "bg-white/10 text-slate-200"
+        tone === "live" ? "bg-finder/80 text-track" : "bg-finder/70 text-slate-100"
       }`}
     >
       {tone === "live" && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-track" />}
@@ -87,7 +106,8 @@ function Chip({ children, tone = "plain" }: { children: ReactNode; tone?: "plain
 
 const TRY_THESE = [
   { icon: Armchair, text: "Sit up straight, then slouch or turn away" },
-  { icon: Ear, text: "Raise a hand to your ear as if taking a call" },
+  { icon: Smartphone, text: "Hold your phone up, then put it to your ear" },
+  { icon: Ear, text: "Raise an empty hand to your ear" },
   { icon: Hand, text: "Show a peace sign, a thumbs up, a fist or an open palm" },
   { icon: Users, text: "Ask someone to step into view" },
 ] as const;
@@ -131,15 +151,17 @@ export default function TryLive() {
     let lastVideoTime = -1;
     let lastSummary = performance.now();
     let frames = 0;
+    const smoother = new SummarySmoother();
     const tick = () => {
       if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
         lastVideoTime = video.currentTime;
         const now = performance.now();
         const frame = analyzer.analyze(video, now);
         drawFrame(canvas, video, frame);
+        const smoothed = smoother.push(summarize(frame));
         frames += 1;
         if (now - lastSummary >= SUMMARY_INTERVAL_MS) {
-          setSummary(summarize(frame));
+          setSummary(smoothed);
           setFps(Math.round((frames * 1000) / (now - lastSummary)));
           frames = 0;
           lastSummary = now;
@@ -209,8 +231,8 @@ export default function TryLive() {
           <div className="max-w-3xl lg:col-span-2">
             <h1 className="display text-4xl sm:text-5xl lg:text-6xl">See what VisionGuard sees.</h1>
             <p className="mt-4 max-w-2xl text-lg text-slate-700 dark:text-slate-300">
-              Turn on your camera and VisionGuard tracks your posture and hands and reads your gestures, the same way it
-              does in a monitored session.
+              Turn on your camera and VisionGuard tracks your posture and hands, spots a phone, and reads your
+              gestures. This page runs a lighter version of the models; the full system runs on a server.
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
               {running ? (
@@ -278,6 +300,21 @@ export default function TryLive() {
                     <p className="text-sm text-slate-600 dark:text-slate-400">Posture</p>
                     <p className="text-lg font-semibold leading-tight">{summary.posture}</p>
                   </div>
+                </div>
+                <div
+                  className={`rounded-md border p-3 ${
+                    summary.phone.level === "alert"
+                      ? "border-alert/40 bg-alert/10"
+                      : summary.phone.level === "cue"
+                        ? "border-cue/50 bg-cue/10"
+                        : "border-slate-200 dark:border-slate-700"
+                  }`}
+                >
+                  <p className="text-sm text-slate-600 dark:text-slate-400">Phone</p>
+                  <p className={`text-lg font-semibold leading-tight ${summary.phone.level === "alert" ? "text-alert dark:text-red-300" : ""}`}>
+                    {summary.phone.label}
+                  </p>
+                  <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{summary.phone.note}</p>
                 </div>
                 <ul className="space-y-2.5 text-sm">
                   {summary.cues.map((cue) => (
@@ -359,16 +396,17 @@ export default function TryLive() {
             <div>
               <h3 className="text-lg font-semibold">In this tab</h3>
               <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">
-                MediaPipe pose and hand tracking, the posture and hand cues ported from the Python pipeline, and the
-                31-class gesture model trained for this project. Tests check the browser port gives the same numbers as
-                the Python code.
+                MediaPipe pose and hand tracking, a phone detector (EfficientDet-Lite2), the posture, hand and phone
+                rules ported from the Python pipeline, and the 31-class gesture model trained for this project. Tests
+                check the browser port gives the same numbers as the Python code.
               </p>
             </div>
             <div>
               <h3 className="text-lg font-semibold">On the server</h3>
               <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">
-                Object detection for phones, books and earbuds, face and gaze, activity recognition, sound monitoring,
-                rules with alerts, recordings and the review dashboard.
+                A stronger phone detector (YOLOv8s with CLIP for half-hidden phones), books and earbuds, face, gaze and
+                head pose, activity recognition, sound monitoring, rules with alerts, recordings and the review
+                dashboard.
               </p>
             </div>
             <div className="flex flex-wrap gap-2 sm:col-span-2">

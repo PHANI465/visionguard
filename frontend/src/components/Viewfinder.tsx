@@ -72,7 +72,7 @@ function Tag({ x, y, children, tone }: { x: number; y: number; children: ReactNo
 /** The idle viewfinder: a drawn subject with landmarks and the labels VisionGuard would give it. */
 export function TrackedFigure({ className = "" }: { className?: string }) {
   return (
-    <svg viewBox="0 0 160 90" className={className} role="img" aria-label="Illustration: a seated person tracked with body landmarks, labelled upright with a phone-to-ear pose">
+    <svg viewBox="0 0 160 90" className={className} role="img" aria-label="Illustration: a seated person tracked with body landmarks, labelled upright with a hand at the ear">
       <circle cx="80" cy="27" r="8" fill="none" stroke="#2A3A58" strokeWidth="1" />
       <line x1="26" y1="70" x2="134" y2="70" stroke="#2A3A58" strokeWidth="1.2" />
       <g stroke="var(--color-track)" strokeWidth="0.9" strokeLinecap="round" className="vf-bones">
@@ -88,7 +88,7 @@ export function TrackedFigure({ className = "" }: { className?: string }) {
         ))}
       </g>
       <circle cx="88.5" cy="29" r="4.2" fill="none" stroke="var(--color-cue)" strokeWidth="0.7" className="vf-tag" />
-      <Tag x={96} y={19} tone="cue">phone-to-ear pose</Tag>
+      <Tag x={96} y={19} tone="cue">hand at the ear</Tag>
       <Tag x={44} y={38} tone="track">upright</Tag>
     </svg>
   );
