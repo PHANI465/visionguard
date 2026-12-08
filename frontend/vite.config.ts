@@ -4,6 +4,9 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // The phone detector worker (src/demo/detector.worker.ts) must be a classic script: MediaPipe
+  // loads its WASM glue with importScripts.
+  worker: { format: "iife" },
   server: {
     port: 5173,
     // Dev proxy to the real backend (wave 2). WS proxying covers both the
@@ -36,6 +39,7 @@ export default defineConfig({
       include: ["src/**/*.{ts,tsx}"],
       exclude: [
         "src/main.tsx",
+        "src/demo/detector.worker.ts", // two-line entry point; serveDetector is tested
         "src/mocks/browser.ts",
         "src/types/openapi.d.ts",
         "src/vite-env.d.ts",

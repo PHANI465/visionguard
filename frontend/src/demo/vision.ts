@@ -1,40 +1,26 @@
 // In-browser perception for the "Try it live" page: MediaPipe pose and hand landmarkers (the
-// same models the server runs), a COCO phone detector, and the ported pose features, gesture
-// MLP and phone-use rules. Frames stay in the browser; only the model files are downloaded.
-import {
-  FilesetResolver,
-  HandLandmarker,
-  ObjectDetector,
-  PoseLandmarker,
-  type Detection,
-  type NormalizedLandmark,
-} from "@mediapipe/tasks-vision";
+// same models the server runs), a COCO phone detector in a worker, and the ported pose features,
+// gesture MLP and phone-use rules. Frames stay in the browser; only the model files are downloaded.
+import { FilesetResolver, HandLandmarker, PoseLandmarker, type NormalizedLandmark } from "@mediapipe/tasks-vision";
+import { createPhoneDetector, GOOGLE_MODELS, PERSON_MIN_SCORE, WASM_BASE, type PhoneDetector } from "./detector";
 import { GestureModel, type GesturePrediction, type WebGestureModel } from "./gesture";
 import { PHONE_THRESHOLDS, phoneUse, type PhoneBox, type PhoneResult, type ScoredBox } from "./phone";
 import { computePoseFeatures, POSE_THRESHOLDS, poseBox, primaryScore, type Box, type Keypoint, type PoseFeatures } from "./poseFeatures";
 
-/** Must equal the @mediapipe/tasks-vision version in package.json (checked by a test). */
-export const MEDIAPIPE_VERSION = "1.3.0";
-const WASM_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`;
-const GOOGLE_MODELS = "https://storage.googleapis.com/mediapipe-models";
+export { detectionBoxes, MEDIAPIPE_VERSION, PERSON_MIN_SCORE, PHONE_MODEL_URL } from "./detector";
 // The server uses the full pose model; the lite one keeps the demo smooth on laptops and phones.
 export const POSE_MODEL_URL = `${GOOGLE_MODELS}/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`;
 export const HAND_MODEL_URL = `${GOOGLE_MODELS}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`;
-// The server finds phones with YOLOv8s + CLIP; in the browser EfficientDet-Lite2 (COCO) stands in.
-// Lite0 scored a phone held to the camera at 0.25, Lite2 at 0.73.
-export const PHONE_MODEL_URL = `${GOOGLE_MODELS}/object_detector/efficientdet_lite2/int8/1/efficientdet_lite2.tflite`;
 export const GESTURE_WEIGHTS_URL = "/models/hand_gestures.web.json";
-export const DEMO_LIMITS = { maxPeople: 2, maxHands: 2, maxDetections: 6 } as const;
-// The object detector is the slowest model, so it runs 4 times a second and its last boxes are
-// reused in between (phones move slowly next to hands).
+export const DEMO_LIMITS = { maxPeople: 2, maxHands: 2 } as const;
+// The object detector is the slowest model: it runs in a worker at most 4 times a second, and
+// its last boxes are reused in between (phones move slowly next to hands).
 export const PHONE_INTERVAL_MS = 250;
+// Without the worker a detection stalls the page for 200-400 ms, so it runs once a second.
+export const BLOCKING_PHONE_INTERVAL_MS = 1000;
 // A phone in the hand is missed on some frames (fingers cover it), so a detected phone is kept
 // for this long after it was last seen, like the server's dwell smoothing.
 export const PHONE_HOLD_MS = 1000;
-// The pose model misses people who are half out of frame (a head in a corner); the detector's
-// "person" class finds them. At 0.5 its count matched data/sample_videos/people.csv on every
-// sampled frame.
-export const PERSON_MIN_SCORE = 0.5;
 // The lite pose model sometimes returns a second, partial skeleton of the same person. A pose
 // whose box lies this much inside a bigger one is treated as that duplicate.
 const DUPLICATE_INSIDE = 0.8;
@@ -99,27 +85,6 @@ export function distinctPeople(ranked: readonly PersonView[], aspect: number): P
     kept.push(person);
   }
   return kept;
-}
-
-/** MediaPipe pixel-space detections of one class -> normalized boxes. */
-export function detectionBoxes(
-  detections: readonly Detection[],
-  category: string,
-  width: number,
-  height: number,
-): ScoredBox[] {
-  return detections.flatMap((d) => {
-    const b = d.boundingBox;
-    const top = d.categories[0];
-    if (!b || !top || top.categoryName !== category || width <= 0 || height <= 0) return [];
-    return [{
-      x1: clip01(b.originX / width),
-      y1: clip01(b.originY / height),
-      x2: clip01((b.originX + b.width) / width),
-      y2: clip01((b.originY + b.height) / height),
-      score: top.score,
-    }];
-  });
 }
 
 /** Where a skeleton sits for matching it to a detector box: the nose, else its box centre. */
@@ -190,7 +155,10 @@ async function withFallback<T>(create: (delegate: Delegate) => Promise<T>): Prom
   }
 }
 
-export async function createAnalyzer(fetchJson: (url: string) => Promise<unknown> = defaultFetchJson): Promise<Analyzer> {
+export async function createAnalyzer(
+  fetchJson: (url: string) => Promise<unknown> = defaultFetchJson,
+  createDetector: () => Promise<PhoneDetector> = createPhoneDetector,
+): Promise<Analyzer> {
   const [fileset, weights] = await Promise.all([
     FilesetResolver.forVisionTasks(WASM_BASE),
     fetchJson(GESTURE_WEIGHTS_URL),
@@ -210,15 +178,8 @@ export async function createAnalyzer(fetchJson: (url: string) => Promise<unknown
       numHands: DEMO_LIMITS.maxHands,
     }),
   );
-  const objects = await withFallback((delegate) =>
-    ObjectDetector.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: PHONE_MODEL_URL, delegate },
-      runningMode: "VIDEO",
-      categoryAllowlist: ["cell phone", "person"],
-      scoreThreshold: Math.min(PHONE_THRESHOLDS.minScore, PERSON_MIN_SCORE),
-      maxResults: DEMO_LIMITS.maxDetections,
-    }),
-  );
+  const objects = await createDetector();
+  const detectEvery = objects.blocking ? BLOCKING_PHONE_INTERVAL_MS : PHONE_INTERVAL_MS;
   // The first frame compiles the GPU shaders (seconds on a cold cache); do it while the page
   // still says "Loading the models" rather than freezing the live view.
   const blank = document.createElement("canvas");
@@ -226,11 +187,11 @@ export async function createAnalyzer(fetchJson: (url: string) => Promise<unknown
   blank.height = WARM_UP_SIZE;
   pose.detectForVideo(blank, 0);
   hand.detectForVideo(blank, 0);
-  objects.detectForVideo(blank, 0);
   let phones: PhoneBox[] = [];
   let persons: ScoredBox[] = [];
   let lastDetectMs = -Infinity;
   let phoneSeenMs = -Infinity;
+  let detecting = false;
   return {
     analyze(video, timestampMs) {
       const width = video.videoWidth;
@@ -238,18 +199,25 @@ export async function createAnalyzer(fetchJson: (url: string) => Promise<unknown
       const aspect = width / Math.max(1, height);
       const poses = pose.detectForVideo(video, timestampMs).landmarks;
       const hands = hand.detectForVideo(video, timestampMs).landmarks;
-      if (timestampMs - lastDetectMs >= PHONE_INTERVAL_MS) {
-        const { detections } = objects.detectForVideo(video, timestampMs);
-        persons = detectionBoxes(detections, "person", width, height);
-        const found = detectionBoxes(detections, "cell phone", width, height);
-        if (found.length > 0) {
-          phones = found;
-          phoneSeenMs = timestampMs;
-        } else if (timestampMs - phoneSeenMs > PHONE_HOLD_MS) {
-          phones = [];
-        }
+      if (!detecting && timestampMs - lastDetectMs >= detectEvery) {
+        detecting = true;
         lastDetectMs = timestampMs;
+        objects
+          .detect(video)
+          .then((found) => {
+            persons = found.persons;
+            if (found.phones.length > 0) {
+              phones = found.phones;
+              phoneSeenMs = timestampMs;
+            }
+          })
+          // A failed frame keeps the last boxes; the next interval asks again.
+          .catch(() => undefined)
+          .finally(() => {
+            detecting = false;
+          });
       }
+      if (phones.length > 0 && timestampMs - phoneSeenMs > PHONE_HOLD_MS) phones = [];
       return analyzeFrame(poses, hands, aspect, gestures, phones, persons);
     },
     close() {

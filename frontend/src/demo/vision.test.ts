@@ -5,6 +5,7 @@ import { GestureModel, type WebGestureModel } from "./gesture";
 import { summarize } from "./summary";
 import {
   analyzeFrame,
+  BLOCKING_PHONE_INTERVAL_MS,
   createAnalyzer,
   DEMO_LIMITS,
   distinctPeople,
@@ -13,23 +14,21 @@ import {
   detectionBoxes,
   PHONE_HOLD_MS,
   PHONE_INTERVAL_MS,
-  PHONE_MODEL_URL,
   POSE_MODEL_URL,
 } from "./vision";
+import type { Detections } from "./detector";
 import { poseBox } from "./poseFeatures";
 
 const mp = vi.hoisted(() => ({
   forVisionTasks: vi.fn(),
   poseCreate: vi.fn(),
   handCreate: vi.fn(),
-  objectCreate: vi.fn(),
 }));
 
 vi.mock("@mediapipe/tasks-vision", () => ({
   FilesetResolver: { forVisionTasks: mp.forVisionTasks },
   PoseLandmarker: { createFromOptions: mp.poseCreate },
   HandLandmarker: { createFromOptions: mp.handCreate },
-  ObjectDetector: { createFromOptions: mp.objectCreate },
 }));
 
 const gestures = new GestureModel(webModel as WebGestureModel);
@@ -195,23 +194,36 @@ describe("createAnalyzer", () => {
   function task() {
     return { detectForVideo: vi.fn(() => ({ landmarks: [] })), close: vi.fn() };
   }
-  function detector() {
-    const phone = detection("cell phone", 0.8, 96, 54, 96, 108);
-    const someone = detection("person", 0.9, 700, 0, 260, 540);
-    return { detectForVideo: vi.fn(() => ({ detections: [phone, someone] })), close: vi.fn() };
+  const FOUND: Detections = {
+    phones: [{ x1: 0.1, y1: 0.1, x2: 0.2, y2: 0.3, score: 0.8 }],
+    persons: [{ x1: 0.73, y1: 0, x2: 1, y2: 1, score: 0.9 }],
+  };
+  /** A detector whose answers the test releases by hand, like a worker replying later. */
+  function laterDetector() {
+    const replies: ((d: Detections) => void)[] = [];
+    const detector = {
+      detect: vi.fn(() => new Promise<Detections>((resolve) => replies.push(resolve))),
+      close: vi.fn(),
+      blocking: false,
+    };
+    const answer = async (d: Detections) => {
+      replies.shift()?.(d);
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+    return { detector, answer };
   }
 
-  it("loads the models, falls back to the CPU when the GPU fails, and closes both tasks", async () => {
+  it("loads the models, falls back to the CPU when the GPU fails, and closes every task", async () => {
     const pose = task();
     const hand = task();
     mp.forVisionTasks.mockResolvedValue({});
     mp.poseCreate.mockRejectedValueOnce(new Error("no WebGL2")).mockResolvedValueOnce(pose);
     mp.handCreate.mockResolvedValue(hand);
-    const objects = detector();
-    mp.objectCreate.mockResolvedValue(objects);
+    const { detector, answer } = laterDetector();
     const fetchJson = vi.fn().mockResolvedValue(webModel);
 
-    const analyzer = await createAnalyzer(fetchJson);
+    const analyzer = await createAnalyzer(fetchJson, () => Promise.resolve(detector));
 
     expect(fetchJson).toHaveBeenCalledWith(GESTURE_WEIGHTS_URL);
     expect(mp.forVisionTasks.mock.calls[0]?.[0]).toMatch(/tasks-vision@[\d.]+\/wasm$/);
@@ -223,56 +235,87 @@ describe("createAnalyzer", () => {
       numPoses: DEMO_LIMITS.maxPeople,
     });
     expect(mp.handCreate.mock.calls[0]?.[1]).toMatchObject({ baseOptions: { modelAssetPath: HAND_MODEL_URL } });
-    expect(mp.objectCreate.mock.calls[0]?.[1]).toMatchObject({
-      baseOptions: { modelAssetPath: PHONE_MODEL_URL },
-      runningMode: "VIDEO",
-      categoryAllowlist: ["cell phone", "person"],
-      maxResults: DEMO_LIMITS.maxDetections,
-    });
 
     // One warm-up frame each while the page still shows "Loading the models".
     expect(pose.detectForVideo).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), 0);
     expect(hand.detectForVideo).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), 0);
-    expect(objects.detectForVideo).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), 0);
 
     const video = { videoWidth: 960, videoHeight: 540 } as HTMLVideoElement;
-    const frame = analyzer.analyze(video, 1234);
-    expect(pose.detectForVideo).toHaveBeenCalledWith(video, 1234);
-    expect(hand.detectForVideo).toHaveBeenCalledWith(video, 1234);
-    expect(frame).toMatchObject({ people: [], primary: null, hands: [], phone: { use: "in_view" }, peopleCount: 1 });
-    expect(frame.phones[0]).toMatchObject({ x1: 0.1, y1: 0.1, score: 0.8 });
-    expect(frame.others).toHaveLength(1);
+    const first = analyzer.analyze(video, 1000);
+    expect(pose.detectForVideo).toHaveBeenCalledWith(video, 1000);
+    expect(hand.detectForVideo).toHaveBeenCalledWith(video, 1000);
+    expect(detector.detect).toHaveBeenCalledWith(video);
+    // The detector answers later; the frame does not wait for it.
+    expect(first).toMatchObject({ people: [], primary: null, hands: [], phones: [], peopleCount: 0 });
 
-    // The phone detector runs every PHONE_INTERVAL_MS; frames in between reuse its boxes.
-    const phoneCalls = () => objects.detectForVideo.mock.calls.length;
-    const before = phoneCalls();
-    expect(analyzer.analyze(video, 1234 + PHONE_INTERVAL_MS / 2).phones).toHaveLength(1);
-    expect(phoneCalls()).toBe(before);
-    analyzer.analyze(video, 1234 + PHONE_INTERVAL_MS);
-    expect(phoneCalls()).toBe(before + 1);
+    // While a detection is running no second one is asked for, even past the interval.
+    analyzer.analyze(video, 1000 + PHONE_INTERVAL_MS);
+    expect(detector.detect).toHaveBeenCalledTimes(1);
+    await answer(FOUND);
+    const seen = analyzer.analyze(video, 1000 + PHONE_INTERVAL_MS + 10);
+    expect(seen).toMatchObject({ phone: { use: "in_view" }, peopleCount: 1 });
+    expect(seen.phones).toEqual(FOUND.phones);
+    expect(seen.others).toEqual(FOUND.persons);
+    expect(detector.detect).toHaveBeenCalledTimes(2);
 
-    // A phone missed on a few frames is held for PHONE_HOLD_MS, then dropped.
-    objects.detectForVideo.mockReturnValue({ detections: [] });
-    const lastSeen = 1234 + PHONE_INTERVAL_MS;
-    expect(analyzer.analyze(video, lastSeen + PHONE_HOLD_MS).phones).toHaveLength(1);
-    const gone = analyzer.analyze(video, lastSeen + PHONE_HOLD_MS + PHONE_INTERVAL_MS);
+    // A phone missed on later frames is held for PHONE_HOLD_MS after the frame it was seen in.
+    await answer({ phones: [], persons: [] });
+    expect(analyzer.analyze(video, 1000 + PHONE_HOLD_MS).phones).toHaveLength(1);
+    const gone = analyzer.analyze(video, 1000 + PHONE_HOLD_MS + 1);
     expect(gone.phones).toEqual([]);
     expect(gone.peopleCount).toBe(0);
 
     analyzer.close();
     expect(pose.close).toHaveBeenCalled();
     expect(hand.close).toHaveBeenCalled();
-    expect(objects.close).toHaveBeenCalled();
+    expect(detector.close).toHaveBeenCalled();
+  });
+
+  it("keeps the last boxes when a detection fails and asks again", async () => {
+    mp.forVisionTasks.mockResolvedValue({});
+    mp.poseCreate.mockResolvedValue(task());
+    mp.handCreate.mockResolvedValue(task());
+    const detector = {
+      detect: vi.fn().mockResolvedValue({ phones: [], persons: [] }).mockResolvedValueOnce(FOUND).mockRejectedValueOnce(new Error("lost")),
+      close: vi.fn(),
+      blocking: false,
+    };
+    const analyzer = await createAnalyzer(() => Promise.resolve(webModel), () => Promise.resolve(detector));
+    const video = { videoWidth: 960, videoHeight: 540 } as HTMLVideoElement;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    analyzer.analyze(video, 0);
+    await settle();
+    analyzer.analyze(video, PHONE_INTERVAL_MS);
+    await settle();
+    expect(analyzer.analyze(video, PHONE_INTERVAL_MS * 2).phones).toEqual(FOUND.phones);
+    expect(detector.detect).toHaveBeenCalledTimes(3);
+  });
+
+  it("runs a detector that blocks the page once a second instead of four times", async () => {
+    mp.forVisionTasks.mockResolvedValue({});
+    mp.poseCreate.mockResolvedValue(task());
+    mp.handCreate.mockResolvedValue(task());
+    const detector = { detect: vi.fn().mockResolvedValue({ phones: [], persons: [] }), close: vi.fn(), blocking: true };
+    const analyzer = await createAnalyzer(() => Promise.resolve(webModel), () => Promise.resolve(detector));
+    const video = { videoWidth: 960, videoHeight: 540 } as HTMLVideoElement;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    analyzer.analyze(video, 0);
+    await settle();
+    analyzer.analyze(video, PHONE_INTERVAL_MS);
+    await settle();
+    expect(detector.detect).toHaveBeenCalledTimes(1);
+    analyzer.analyze(video, BLOCKING_PHONE_INTERVAL_MS);
+    expect(detector.detect).toHaveBeenCalledTimes(2);
   });
 
   it("fetches the gesture weights and reports a failed download", async () => {
     mp.forVisionTasks.mockResolvedValue({});
     mp.poseCreate.mockResolvedValue(task());
     mp.handCreate.mockResolvedValue(task());
-    mp.objectCreate.mockResolvedValue(detector());
+    const detector = () => Promise.resolve({ detect: vi.fn(), close: vi.fn(), blocking: false });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(webModel) }));
-    await expect(createAnalyzer()).resolves.toHaveProperty("analyze");
+    await expect(createAnalyzer(undefined, detector)).resolves.toHaveProperty("analyze");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: false, status: 404 }));
-    await expect(createAnalyzer()).rejects.toThrow(/Could not load \/models\/hand_gestures\.web\.json \(404\)/);
+    await expect(createAnalyzer(undefined, detector)).rejects.toThrow(/Could not load \/models\/hand_gestures\.web\.json \(404\)/);
   });
 });
