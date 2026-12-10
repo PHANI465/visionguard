@@ -55,7 +55,7 @@
     "eslint-plugin-react-hooks": "^5.0.0",
     "globals": "^15.0.0",
     "jsdom": "^25.0.0",
-    "lighthouse": "^12.8.2",
+    "lighthouse": "^13.7.0",
     "msw": "^2.6.0",
     "openapi-typescript": "^7.0.0",
     "prettier": "^3.0.0",
