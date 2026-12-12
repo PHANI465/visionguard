@@ -38,6 +38,10 @@ from backend.model_release.spec import EvalSpec, canonical_digest, file_digest
 FEATURES = int(hand_features(np.zeros((1, 21, 2))).shape[1])
 REF = re.compile(r"^(?P<model_id>[a-z0-9][a-z0-9-]{0,63})@(?P<version>[A-Za-z0-9][A-Za-z0-9._-]{0,63})$")
 _EPOCH = (1980, 1, 1, 0, 0, 0)
+# The zip "made by" OS byte. zipfile takes it from the running platform (0 on Windows, 3
+# elsewhere), so without pinning, Linux and Windows write different bytes for one model.
+# 0 keeps the fixture digests VG-02 pinned on Windows.
+_MADE_BY_OS = 0
 
 
 class ArtifactError(ValueError):
@@ -54,9 +58,9 @@ def thresholds_of(manifest: Manifest) -> LearnedGestureThresholds:
 
 
 def write_gesture_npz(model: GestureModel, path: Path) -> None:
-    """The ``scripts/train_gestures.py`` ``save()`` format, with fixed zip timestamps and dtypes
-    so the same model always gives the same bytes on every OS (``np.savez`` stamps the time
-    and uses the platform's default int)."""
+    """The ``scripts/train_gestures.py`` ``save()`` format, with fixed zip timestamps, "made by"
+    OS byte and dtypes so the same model always gives the same bytes on every OS (``np.savez``
+    stamps the time and uses the platform's default int)."""
     arrays: dict[str, npt.NDArray[Any]] = {
         "layers": np.asarray(len(model.weights), dtype=np.int64),
         "mean": np.asarray(model.mean, dtype=np.float32),
@@ -73,6 +77,7 @@ def write_gesture_npz(model: GestureModel, path: Path) -> None:
             np.save(buffer, array, allow_pickle=False)
             info = zipfile.ZipInfo(f"{key}.npy", date_time=_EPOCH)
             info.external_attr = 0o644 << 16
+            info.create_system = _MADE_BY_OS
             zf.writestr(info, buffer.getvalue())
 
 
