@@ -1,0 +1,37 @@
+{
+  "schema_id": "vg-monitor-policy/1",
+  "policy_id": "vg-gesture-shadow-monitor",
+  "revision": 1,
+  "windows": {
+    "window_s": 5.0,
+    "min_window_samples": 20,
+    "min_total_samples": 60,
+    "alarm_after_windows": 2
+  },
+  "checks": {
+    "max_error_rate": 0.02,
+    "max_disagreement": 0.1,
+    "max_abstention_increase": 0.05,
+    "latency_p95_ratio_max": 1.5,
+    "latency_p95_delta_min_ms": 5.0
+  },
+  "slices": {
+    "min_support": 20
+  },
+  "memory": {
+    "latency_reservoir": 2048,
+    "window_latency_reservoir": 256,
+    "max_windows": 64,
+    "max_slice_values": 32,
+    "max_error_kinds": 8,
+    "seed": 20261212
+  },
+  "notes": [
+    "Pinned 2026-12-12 in VG-04 before any shadow replay was scored.",
+    "Windows are replay frame time (a video's frame timestamps; for a landmark cohort, case index / replay_hz). A window counts only with at least min_window_samples samples (valid pairs with a shadow release, attempted predictions without); a thinner window is reported as insufficient_support and never breaches or alarms.",
+    "Alarm: alarm_after_windows consecutive supported windows that each breach a check. A supported breach that does not persist is watch. Fewer than alarm_after_windows supported windows or fewer than min_total_samples samples is insufficient_evidence.",
+    "Checks apply to the subject (the release under watch: the shadow candidate before activation, the active release when it is compared with the previous one) against the other side, the reference. active_error_rate always applies: it is the product path's health.",
+    "Latency breaches only when the subject's p95 is both latency_p95_ratio_max times the reference's and latency_p95_delta_min_ms above it. The two predict calls are timed back to back on the same input in the same thread with a monotonic clock, but per-call timings are tens of microseconds and a scheduler preemption is milliseconds, so a ratio alone would alarm on noise. This is a monitoring sentinel; the gate's 1.10 p95 ratio stays the promotion rule (held-out, interleaved timing).",
+    "Disagreement is a drift sentinel between two releases on the same hands, not a quality metric. Quality is reported only for labeled replays and never decides the alarm: the gate decides quality."
+  ]
+}

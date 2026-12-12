@@ -1,0 +1,17 @@
+VG-04 control: is the object detector (YOLOv8s INT8, OpenVINO, CPU) bit-reproducible on the same frame?
+No shadow and no session: one process, the ultralytics model only, frames 10, 160 and 260 of the replay clip (victory, pointing_up, victory).
+A scratch diagnostic, not part of the repo: one warm-up call per frame, then N predictions per frame idle and N with two busy numpy threads,
+counting distinct (normalized boxes, confidences) results per frame; then every result frame 10 produced, with its boxes.
+All times are UTC.
+
+### 2026-12-12T09:55:41Z  40 predictions per frame and condition
+idle                   distinct results per frame over 40 runs: [2, 1, 1]; largest difference (normalized box coords, confidence): ['5.2e-02', '0.0e+00', '0.0e+00']
+2 busy numpy threads   distinct results per frame over 40 runs: [1, 1, 1]; largest difference (normalized box coords, confidence): ['0.0e+00', '0.0e+00', '0.0e+00']
+frame 10, every result seen (80 predictions, in order of frequency):
+   61x  first at prediction 20
+         person conf 0.5181 box [0.2667, 0.3922, 0.74, 0.9984]
+         person conf 0.4170 box [0.2641, 0.1143, 0.7431, 0.9982]
+   19x  first at prediction 1
+         person conf 0.5146 box [0.2666, 0.3826, 0.7406, 0.9981]
+         person conf 0.4692 box [0.2641, 0.1154, 0.743, 0.9984]
+[exit 0]

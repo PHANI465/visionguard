@@ -144,13 +144,14 @@ class _Nobody:
 class NativeStandIns:
     landmarkers: list[FixtureLandmarker] = field(default_factory=list)
     failing: bool = False
+    case: int = HAND  # the fixture hand every new stand-in landmarker answers with
 
 
 def install_native_stand_ins(monkeypatch: pytest.MonkeyPatch) -> NativeStandIns:
     stand_ins = NativeStandIns()
 
     def create(options: object) -> FixtureLandmarker:
-        landmarker = FixtureLandmarker(failing=stand_ins.failing)
+        landmarker = FixtureLandmarker(case=stand_ins.case, failing=stand_ins.failing)
         stand_ins.landmarkers.append(landmarker)
         return landmarker
 

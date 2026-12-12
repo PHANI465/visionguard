@@ -1,0 +1,145 @@
+VG-04 staging shadow replay: does a shadow release reach the product?
+Evidence mode: staging drill, fixture-backed releases, real session path (PipelineManager.start, StagedPerceptor) and real native models.
+Replay clip: make-clip of MediaPipe test images victory.jpg (sha256 84cb8853...5764) and pointing_up.jpg (ecf8ca26...e36e), a hand on a plain wall, no face, Apache-2.0, not committed: victory 20 s, blank 5 s, pointing_up 20 s, victory 15 s at 5 fps = 300 frames, clip sha256 092f267c8cc75da46fe63adba18ee69f3dc99fe72202d7b2e3d5b66983c31955.
+Rule profile exam_strict: its rude_gesture rule alerts on a middle finger held 1 s. The degraded candidate calls every victory hand a middle finger.
+Commit fcbd835 + uncommitted VG-04 tree.
+All times are UTC (structlog lines converted from the host clock).
+
+### 2026-12-12T09:50:37Z  shadow ON (degraded candidate), shadow OFF, and a second shadow-OFF control run
+$ uv run python scripts/model_release.py shadow-replay --source video --video <clips>/vg04-replay.mp4 --state-dir data/staging/vg04-shadow --candidate gesture-fixture@candidate-degraded-1 --compare-disabled --control --name staging-degraded-shadow
+2026-12-12T09:50:45Z [info     ] gesture_release_bound          artifact_sha256=8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090 generation=1 load_id=1 manifest_sha256=968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7 namespace=fixture-staging ref=gesture-fixture@baseline-1
+2026-12-12T09:50:45Z [info     ] gesture_release_session        generation=1 load_id=1 ref=gesture-fixture@baseline-1 session_id=fead89a9-0bbe-4034-a25b-be98f099c561
+2026-12-12T09:50:45Z [info     ] gesture_release_observed       class=peace confidence=0.9523 generation=1 gesture=peace load_id=1 ref=gesture-fixture@baseline-1
+2026-12-12T09:51:05Z [info     ] gesture_release_bound          artifact_sha256=8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090 generation=1 load_id=2 manifest_sha256=968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7 namespace=fixture-staging ref=gesture-fixture@baseline-1
+2026-12-12T09:51:05Z [info     ] gesture_release_session        generation=1 load_id=2 ref=gesture-fixture@baseline-1 session_id=6155b00e-ba30-4cba-82d8-52f92cb3a843
+2026-12-12T09:51:05Z [info     ] gesture_release_observed       class=peace confidence=0.9523 generation=1 gesture=peace load_id=2 ref=gesture-fixture@baseline-1
+2026-12-12T09:51:23Z [info     ] gesture_release_bound          artifact_sha256=8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090 generation=1 load_id=3 manifest_sha256=968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7 namespace=fixture-staging ref=gesture-fixture@baseline-1
+2026-12-12T09:51:23Z [info     ] gesture_release_session        generation=1 load_id=3 ref=gesture-fixture@baseline-1 session_id=fe104364-7ad6-4365-8eea-464eb97da5a8
+2026-12-12T09:51:24Z [info     ] gesture_release_observed       class=peace confidence=0.9523 generation=1 gesture=peace load_id=3 ref=gesture-fixture@baseline-1
+--- shadow on
+session     fead89a9-0bbe-4034-a25b-be98f099c561  frames 300  error -
+load #1  session fead89a9  gen 1  gesture-fixture@baseline-1  loaded  observed peace 0.9523 (peace)
+product     events: activity 60, anomaly 1, overlay 300, person 5, session 2
+            overlay gestures: peace 175, point 100; alerts: 1 (absent); hands branch failures 0
+            product stream sha256 f026849612c0bc90799d171e725bc437940f078c021d51fd824522d72172bd76
+            detector geometry sha256 3a0e5ece52963a6a1128bdff3f138369012bd2eb65834d9fc8e4d338c1c969d3 (not compared)
+--- shadow disabled (same video, same active release, plain VG-03 session path)
+session     6155b00e-ba30-4cba-82d8-52f92cb3a843  frames 300  error -
+load #2  session 6155b00e  gen 1  gesture-fixture@baseline-1  loaded  observed peace 0.9523 (peace)
+product     events: activity 60, anomaly 1, overlay 300, person 5, session 2
+            overlay gestures: peace 175, point 100; alerts: 1 (absent); hands branch failures 0
+            product stream sha256 f026849612c0bc90799d171e725bc437940f078c021d51fd824522d72172bd76
+            detector geometry sha256 5b5627d714b9bc5a41fd921cd655fd2381829405db798891839bc043146f0edf (not compared)
+--- control: shadow disabled again (is the pipeline itself reproducible?)
+session     fe104364-7ad6-4365-8eea-464eb97da5a8  frames 300  error -
+load #3  session fe104364  gen 1  gesture-fixture@baseline-1  loaded  observed peace 0.9523 (peace)
+product     events: activity 60, anomaly 1, overlay 300, person 5, session 2
+            overlay gestures: peace 175, point 100; alerts: 1 (absent); hands branch failures 0
+            product stream sha256 f026849612c0bc90799d171e725bc437940f078c021d51fd824522d72172bd76
+            detector geometry sha256 b056444973d00a270d94978e9a40fc6c38b22f683a3966f2d52eefcefc14fb8d (not compared)
+CONTROL     shadow off twice: product stream identical, detector geometry different
+SIDE EFFECTS none: the product stream is identical with the shadow on and off
+--- report
+replay      staging, video sha256 092f267c8cc75da4, 300 frames, profile exam_strict; evidence: staging drill (fixture-staging)
+active      gesture-fixture@baseline-1  artifact 8db8e21bc0f3b467
+shadow      gesture-fixture@candidate-degraded-1  artifact 7323bd9356b9094f
+subject     shadow (the release under watch)  policy vg-gesture-shadow-monitor r1 2a8c1624fd23c055
+samples     275 attempted, 275 valid pairs, 59.8 s of replay time
+active      errors 0/275 (0.0%)  abstained 0/275 (0.0%)  p50 596us p95 1635us (n=275)  mix peace:175 point:100
+shadow      errors 0/275 (0.0%)  abstained 0/275 (0.0%)  p50 505us p95 1459us (n=275)  mix middle_finger:175 point:100
+pairs       275 valid, missing: none; disagreement 175/275 (63.6%)
+latency     shadow - active, paired: p50 -109us p95 547us; p95 ratio shadow/active 0.892
+quality     not reported: unlabeled replay: no quality is reported
+slices      not reported: the replay carries no slice metadata
+windows     5.0 s of replay time each; a check counts with >= 20 samples (0 older windows evicted)
+  w00    0.0-   5.0s n  25 pairs  25 dis 100.0% errA   0.0% errS   0.0% p95A  1609us p95S  1400us  breach disagreement
+  w01    5.0-  10.0s n  25 pairs  25 dis 100.0% errA   0.0% errS   0.0% p95A  1468us p95S  1057us  breach disagreement
+  w02   10.0-  15.0s n  25 pairs  25 dis 100.0% errA   0.0% errS   0.0% p95A  1247us p95S  1402us  breach disagreement
+  w03   15.0-  20.0s n  25 pairs  25 dis 100.0% errA   0.0% errS   0.0% p95A  1194us p95S  1062us  breach disagreement
+  w04   20.0-  25.0s n   0 pairs   0 dis    n/a errA    n/a errS    n/a p95A     n/a p95S     n/a  insufficient_support
+  w05   25.0-  30.0s n  25 pairs  25 dis   0.0% errA   0.0% errS   0.0% p95A  1589us p95S  1816us  ok
+  w06   30.0-  35.0s n  25 pairs  25 dis   0.0% errA   0.0% errS   0.0% p95A  1675us p95S   923us  ok
+  w07   35.0-  40.0s n  25 pairs  25 dis   0.0% errA   0.0% errS   0.0% p95A  1736us p95S  1467us  ok
+  w08   40.0-  45.0s n  25 pairs  25 dis   0.0% errA   0.0% errS   0.0% p95A  1973us p95S  1514us  ok
+  w09   45.0-  50.0s n  25 pairs  25 dis 100.0% errA   0.0% errS   0.0% p95A  2095us p95S  1577us  breach disagreement
+  w10   50.0-  55.0s n  25 pairs  25 dis 100.0% errA   0.0% errS   0.0% p95A  1359us p95S  1096us  breach disagreement
+  w11   55.0-  60.0s n  25 pairs  25 dis 100.0% errA   0.0% errS   0.0% p95A  1607us p95S  1284us  breach disagreement
+check       active_error_rate    ok                   value 0.0 limit 0.02 n=275
+check       shadow_error_rate    ok                   value 0.0 limit 0.02 n=275
+check       disagreement         breach               value 0.6364 limit 0.1 n=275
+check       abstention_increase  ok                   value 0.0 limit 0.05 n=275
+check       latency_p95          ok                   value 0.8922 limit 1.5 n=275  subject/reference p95; also needs > 5.0 ms above (delta -0.18 ms)
+HEALTH      ALARM  (disagreement)  windows w00-w01, raised at 10.0 s replay time
+saved       monitoring/reports/staging-degraded-shadow.json  sha256 b6296d0050bab2f626748fd55bf91bfa3d6cb16ec14a2d92b72f1216ca28362f
+SIGNAL      signal   #1 2026-12-12T09:51:42Z  alarm (disagreement)  active gesture-fixture@baseline-1 gen 1  report b6296d0050bab2f6
+next        decide: ack --signal N --decision rollback|keep|investigate; a rollback cites it
+[exit 6]
+
+### 2026-12-12T09:51:44Z  control: the degraded release bootstrapped as ACTIVE in a separate environment (test-only, fixture-staging)
+$ uv run python scripts/model_release.py bootstrap --state-dir data/staging/vg04-control --namespace fixture-staging --release gesture-fixture@candidate-degraded-1 --operation-id control-boot
+applied     bootstrap
+event       #1 bootstrap  generation 0 -> 1  operation control-boot  2026-12-12T09:51:46.160Z
+            (empty) -> gesture-fixture@candidate-degraded-1  manifest 79ce57446cd04114
+bootstrap   explicitly selected baseline, no gate evidence
+next        sessions already running keep the release they loaded;
+            start a NEW session, then check its observed version with `status`
+[exit 0]
+
+### 2026-12-12T09:51:46Z  control: the same clip with the degraded release driving the session
+$ uv run python scripts/model_release.py shadow-replay --source video --video <clips>/vg04-replay.mp4 --state-dir data/staging/vg04-control --name staging-degraded-active
+2026-12-12T09:51:54Z [info     ] gesture_release_bound          artifact_sha256=7323bd9356b9094f2490543b35b0982c47f125daab180a50bbe65bc7da354bad generation=1 load_id=1 manifest_sha256=79ce57446cd04114dbfe5b9e02c9265b158cfa4f43a4c295b532f6df421b3c5f namespace=fixture-staging ref=gesture-fixture@candidate-degraded-1
+2026-12-12T09:51:54Z [info     ] gesture_release_session        generation=1 load_id=1 ref=gesture-fixture@candidate-degraded-1 session_id=01843ae7-6034-4997-9e43-977a698e4385
+2026-12-12T09:51:54Z [info     ] gesture_release_observed       class=middle_finger confidence=0.9523 generation=1 gesture=middle_finger load_id=1 ref=gesture-fixture@candidate-degraded-1
+--- session (no shadow release)
+session     01843ae7-6034-4997-9e43-977a698e4385  frames 300  error -
+load #1  session 01843ae7  gen 1  gesture-fixture@candidate-degraded-1  loaded  observed middle_finger 0.9523 (middle_finger)
+product     events: activity 60, anomaly 5, overlay 300, person 5, session 2
+            overlay gestures: middle_finger 175, point 100; alerts: 5 (absent, rude_gesture); hands branch failures 0
+            product stream sha256 936239a886b256cda1c897edca920353a4dc805dd4a1cf9c7e02142e38128e3f
+            detector geometry sha256 5cbf3604c185e82690d2942f8e5f543f9d9168d25cc8f4a2bc124aec470453e3 (not compared)
+--- report
+replay      staging, video sha256 092f267c8cc75da4, 300 frames, profile exam_strict; evidence: staging drill (fixture-staging)
+active      gesture-fixture@candidate-degraded-1  artifact 7323bd9356b9094f
+shadow      -
+subject     active (the release under watch)  policy vg-gesture-shadow-monitor r1 2a8c1624fd23c055
+samples     275 attempted, 275 attempted active predictions, 59.8 s of replay time
+active      errors 0/275 (0.0%)  abstained 0/275 (0.0%)  p50 587us p95 1559us (n=275)  mix middle_finger:175 point:100
+quality     not reported: unlabeled replay: no quality is reported
+slices      not reported: the replay carries no slice metadata
+windows     5.0 s of replay time each; a check counts with >= 20 samples (0 older windows evicted)
+  w00    0.0-   5.0s n  25 errA   0.0% p95A  1598us  ok
+  w01    5.0-  10.0s n  25 errA   0.0% p95A   979us  ok
+  w02   10.0-  15.0s n  25 errA   0.0% p95A  1444us  ok
+  w03   15.0-  20.0s n  25 errA   0.0% p95A  1273us  ok
+  w04   20.0-  25.0s n   0 errA    n/a p95A     n/a  insufficient_support
+  w05   25.0-  30.0s n  25 errA   0.0% p95A  1647us  ok
+  w06   30.0-  35.0s n  25 errA   0.0% p95A  1765us  ok
+  w07   35.0-  40.0s n  25 errA   0.0% p95A  1580us  ok
+  w08   40.0-  45.0s n  25 errA   0.0% p95A  1610us  ok
+  w09   45.0-  50.0s n  25 errA   0.0% p95A  1483us  ok
+  w10   50.0-  55.0s n  25 errA   0.0% p95A   942us  ok
+  w11   55.0-  60.0s n  25 errA   0.0% p95A  1353us  ok
+check       active_error_rate    ok                   value 0.0 limit 0.02 n=275
+check       latency_p95          n/a                  value None limit 1.5 n=275  no reference release to compare with
+HEALTH      HEALTHY
+saved       monitoring/reports/staging-degraded-active.json  sha256 a48873376add60cd22836eb6ec3c4ca5eb102d145e16b8e910bae9849a26c5d0
+[exit 0]
+
+### 2026-12-12T09:52:14Z  operator log and loads of the shadow environment
+$ uv run python scripts/model_release.py status --state-dir data/staging/vg04-shadow
+namespace   fixture-staging  (vg-staging-state/1)
+generation  1
+active      gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+previous    -  manifest -
+last event  #1 bootstrap  generation 0 -> 1  operation vg04-boot  2026-12-12T09:50:37.322Z
+            (empty) -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+bootstrap   explicitly selected baseline, no gate evidence
+history     1 applied, 0 refused
+sessions    3 loads (selected = active above; observed = what a session ran)
+  load #1  session fead89a9  gen 1  gesture-fixture@baseline-1  loaded  observed peace 0.9523 (peace)
+  load #2  session 6155b00e  gen 1  gesture-fixture@baseline-1  loaded  observed peace 0.9523 (peace)
+  load #3  session fe104364  gen 1  gesture-fixture@baseline-1  loaded  observed peace 0.9523 (peace)
+monitoring  1 operator signals, 0 decisions
+  signal   #1 2026-12-12T09:51:42Z  alarm (disagreement)  active gesture-fixture@baseline-1 gen 1  report b6296d0050bab2f6
+[exit 0]
+

@@ -46,7 +46,7 @@ Each mutation is one `BEGIN IMMEDIATE` SQLite transaction (`ReleaseState.transit
 | `activate` | something is active; the evidence file is a stored `evaluate` result whose decision **recomputes identically** from its report under the pinned policy; decision `pass`; `authorizes` = this namespace; candidate = `--release`; release not already active; evidence `baseline_manifest_sha256` = active manifest; candidate manifest digest = the evidence's; candidate artifact verifies | active = candidate, previous = old active |
 | `rollback` | a previous release exists; its manifest digest is unchanged and its artifact verifies | active = previous, previous = none |
 
-Rollback is one step. Going forward again is a new `activate` with evidence measured against the then-active release.
+Rollback is one step. Going forward again is a new `activate` with evidence measured against the then-active release. `rollback --signal N` (VG-04) cites an operator signal from the monitoring log: the event's evidence records the signal id, its report digest and reasons, and a retry with the same operation id must cite the same signal. Health reports, signals and the incident drill: [shadow-monitoring.md](shadow-monitoring.md).
 
 ### Runtime binding (`backend/model_release/runtime.py`)
 

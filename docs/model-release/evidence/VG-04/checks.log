@@ -1,0 +1,56 @@
+VG-04 local checks. Windows 11, Python 3.11.14, uv 0.9.26 (ee4f00362 2026-01-15).
+Postgres 16 (localhost:55432) and Redis 7 (localhost:6379) from docker compose, as CI's service containers.
+Tree: fcbd835 + the VG-04 changes (committed right after these checks).
+
+### 2026-12-12T09:57:57Z  lint
+$ uv run ruff check .
+All checks passed!
+[exit 0]
+
+### 2026-12-12T09:57:58Z  format
+$ uv run ruff format --check .
+289 files already formatted
+[exit 0]
+
+### 2026-12-12T09:57:58Z  types
+$ uv run mypy backend scripts
+Success: no issues found in 134 source files
+[exit 0]
+
+### 2026-12-12T09:58:02Z  backend tests as CI runs them
+$ uv run pytest -m "not models and not camera" --cov=backend --cov-report=term --cov-fail-under=85 -q -p no:cacheprovider
+backend\model_release\__init__.py             0      0   100%
+backend\model_release\arms.py                63      0   100%
+backend\model_release\baseline.py            43      0   100%
+backend\model_release\cohort.py             131      0   100%
+backend\model_release\evaluate.py            48      0   100%
+backend\model_release\fixture_models.py      50      0   100%
+backend\model_release\gate.py               119      2    98%
+backend\model_release\metrics.py             37      0   100%
+backend\model_release\replay.py             219      0   100%
+backend\model_release\runtime.py             80      0   100%
+backend\model_release\schemas.py            115      0   100%
+backend\model_release\shadow.py             386      1    99%
+backend\model_release\spec.py                48      0   100%
+backend\model_release\staging.py            146      0   100%
+backend\model_release\state.py              233      2    99%
+backend\model_release\store.py              153      2    99%
+TOTAL                                      9622    270    97%
+Required test coverage of 85% reached. Total coverage: 97.19%
+493 passed, 29 deselected, 5 warnings in 137.98s (0:02:17)
+[exit 0]
+
+### 2026-12-12T10:00:41Z  model-release tests, package coverage
+$ uv run pytest tests/test_model_release -q -p no:cacheprovider --cov=backend.model_release --cov-report=term
+TOTAL                                      1871      7    99%
+109 passed in 67.06s (0:01:07)
+[exit 0]
+
+### 2026-12-12T10:01:55Z  docs site
+$ uv run --group docs mkdocs build --strict -d <scratch>/vg04-site
+
+INFO    -  Cleaning site directory
+INFO    -  Building documentation to directory: <scratch>\vg04-site
+INFO    -  Documentation built in 3.50 seconds
+[exit 0]
+

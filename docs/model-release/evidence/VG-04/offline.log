@@ -1,0 +1,237 @@
+VG-04 offline shadow replays (labeled cohorts; quality reported).
+Fixture: the authored gesture-fixture-v1 cohort and the VG-02 fixture releases (evidence mode fixture: control path only).
+Held-out: HaGRIDv2 test-split landmarks (subjects unseen in training) with the real gesture-mlp releases registered in VG-02;
+replay clock 1000 cases/s, so a 5 s window holds 5000 hands.
+Commit fcbd835 + uncommitted VG-04 tree.
+All times are UTC (structlog lines converted from the host clock).
+
+### 2026-12-12T09:36:30Z  fixture: healthy candidate (candidate-pass-1 shadows baseline-1)
+$ uv run python scripts/model_release.py shadow-replay --source fixture --state-dir data/staging/vg04-shadow --candidate gesture-fixture@candidate-pass-1 --name offline-fixture-pass
+replay      offline, cohort gesture-fixture-v1 (120 cases x 1); evidence: fixture
+active      gesture-fixture@baseline-1  artifact 8db8e21bc0f3b467
+shadow      gesture-fixture@candidate-pass-1  artifact e3192dc373fabf69
+subject     shadow (the release under watch)  policy vg-gesture-shadow-monitor r1 2a8c1624fd23c055
+samples     120 attempted, 120 valid pairs, 11.9 s of replay time
+active      errors 0/120 (0.0%)  abstained 0/120 (0.0%)  p50 353us p95 463us (n=120)  mix fist:12 middle_finger:12 open_palm:24 other:24 peace:12 pinch:12 point:12 thumb:12
+shadow      errors 0/120 (0.0%)  abstained 0/120 (0.0%)  p50 345us p95 448us (n=120)  mix fist:12 middle_finger:12 open_palm:24 other:24 peace:12 pinch:12 point:12 thumb:12
+pairs       120 valid, missing: none; disagreement 0/120 (0.0%)
+latency     shadow - active, paired: p50 -10us p95 29us; p95 ratio shadow/active 0.967
+quality     active  acc 1.000 macroF1 1.000 middle_finger P 1.000/12 R 1.000/12  (120 labeled)
+quality     shadow  acc 1.000 macroF1 1.000 middle_finger P 1.000/12 R 1.000/12  (120 labeled)
+slice       aspect: 16x9 n=60 dis 0.0% acc 1.000/1.000; 4x3 n=60 dis 0.0% acc 1.000/1.000
+slice       label: fist n=12 dis 0.0% acc 1.000/1.000 (thin); middle_finger n=12 dis 0.0% acc 1.000/1.000 (thin); open_palm n=24 dis 0.0% acc 1.000/1.000; other n=24 dis 0.0% acc 1.000/1.000; peace n=12 dis 0.0% acc 1.000/1.000 (thin); pinch n=12 dis 0.0% acc 1.000/1.000 (thin); point n=12 dis 0.0% acc 1.000/1.000 (thin); thumb n=12 dis 0.0% acc 1.000/1.000 (thin)
+slice       rotation: +0 n=40 dis 0.0% acc 1.000/1.000; +25 n=40 dis 0.0% acc 1.000/1.000; -25 n=40 dis 0.0% acc 1.000/1.000
+slice       side: left n=60 dis 0.0% acc 1.000/1.000; right n=60 dis 0.0% acc 1.000/1.000
+windows     5.0 s of replay time each; a check counts with >= 20 samples (0 older windows evicted)
+  w00    0.0-   5.0s n  50 pairs  50 dis   0.0% errA   0.0% errS   0.0% p95A   475us p95S   436us  ok
+  w01    5.0-  10.0s n  50 pairs  50 dis   0.0% errA   0.0% errS   0.0% p95A   512us p95S   581us  ok
+  w02   10.0-  15.0s n  20 pairs  20 dis   0.0% errA   0.0% errS   0.0% p95A   390us p95S   374us  ok
+check       active_error_rate    ok                   value 0.0 limit 0.02 n=120
+check       shadow_error_rate    ok                   value 0.0 limit 0.02 n=120
+check       disagreement         ok                   value 0.0 limit 0.1 n=120
+check       abstention_increase  ok                   value 0.0 limit 0.05 n=120
+check       latency_p95          ok                   value 0.967 limit 1.5 n=120  subject/reference p95; also needs > 5.0 ms above (delta -0.02 ms)
+HEALTH      HEALTHY
+saved       monitoring/reports/offline-fixture-pass.json  sha256 bb3c10c6289ed249b98012b0c96048cf72258cda2947b3ec22a44639c9c87113
+[exit 0]
+
+### 2026-12-12T09:36:31Z  fixture: degraded candidate (peace and middle_finger swapped)
+$ uv run python scripts/model_release.py shadow-replay --source fixture --state-dir data/staging/vg04-shadow --candidate gesture-fixture@candidate-degraded-1 --name offline-fixture-degraded
+replay      offline, cohort gesture-fixture-v1 (120 cases x 1); evidence: fixture
+active      gesture-fixture@baseline-1  artifact 8db8e21bc0f3b467
+shadow      gesture-fixture@candidate-degraded-1  artifact 7323bd9356b9094f
+subject     shadow (the release under watch)  policy vg-gesture-shadow-monitor r1 2a8c1624fd23c055
+samples     120 attempted, 120 valid pairs, 11.9 s of replay time
+active      errors 0/120 (0.0%)  abstained 0/120 (0.0%)  p50 351us p95 613us (n=120)  mix fist:12 middle_finger:12 open_palm:24 other:24 peace:12 pinch:12 point:12 thumb:12
+shadow      errors 0/120 (0.0%)  abstained 0/120 (0.0%)  p50 342us p95 506us (n=120)  mix fist:12 middle_finger:12 open_palm:24 other:24 peace:12 pinch:12 point:12 thumb:12
+pairs       120 valid, missing: none; disagreement 24/120 (20.0%)
+latency     shadow - active, paired: p50 -10us p95 117us; p95 ratio shadow/active 0.825
+quality     active  acc 1.000 macroF1 1.000 middle_finger P 1.000/12 R 1.000/12  (120 labeled)
+quality     shadow  acc 0.800 macroF1 0.750 middle_finger P 0.000/12 R 0.000/12  (120 labeled)
+slice       aspect: 16x9 n=60 dis 20.0% acc 1.000/0.800; 4x3 n=60 dis 20.0% acc 1.000/0.800
+slice       label: fist n=12 dis 0.0% acc 1.000/1.000 (thin); middle_finger n=12 dis 100.0% acc 1.000/0.000 (thin); open_palm n=24 dis 0.0% acc 1.000/1.000; other n=24 dis 0.0% acc 1.000/1.000; peace n=12 dis 100.0% acc 1.000/0.000 (thin); pinch n=12 dis 0.0% acc 1.000/1.000 (thin); point n=12 dis 0.0% acc 1.000/1.000 (thin); thumb n=12 dis 0.0% acc 1.000/1.000 (thin)
+slice       rotation: +0 n=40 dis 20.0% acc 1.000/0.800; +25 n=40 dis 20.0% acc 1.000/0.800; -25 n=40 dis 20.0% acc 1.000/0.800
+slice       side: left n=60 dis 20.0% acc 1.000/0.800; right n=60 dis 20.0% acc 1.000/0.800
+windows     5.0 s of replay time each; a check counts with >= 20 samples (0 older windows evicted)
+  w00    0.0-   5.0s n  50 pairs  50 dis   0.0% errA   0.0% errS   0.0% p95A   617us p95S   522us  ok
+  w01    5.0-  10.0s n  50 pairs  50 dis  48.0% errA   0.0% errS   0.0% p95A   515us p95S   546us  breach disagreement
+  w02   10.0-  15.0s n  20 pairs  20 dis   0.0% errA   0.0% errS   0.0% p95A   780us p95S   472us  ok
+check       active_error_rate    ok                   value 0.0 limit 0.02 n=120
+check       shadow_error_rate    ok                   value 0.0 limit 0.02 n=120
+check       disagreement         breach               value 0.2 limit 0.1 n=120
+check       abstention_increase  ok                   value 0.0 limit 0.05 n=120
+check       latency_p95          ok                   value 0.8254 limit 1.5 n=120  subject/reference p95; also needs > 5.0 ms above (delta -0.11 ms)
+HEALTH      WATCH  (disagreement)
+saved       monitoring/reports/offline-fixture-degraded.json  sha256 c85f31325774ce00db5b91a501380530c8b60a91389586c6a1c799f62f5c74eb
+[exit 8]
+
+### 2026-12-12T09:36:33Z  fixture: thin replay (first 45 cases): insufficient evidence
+$ uv run python scripts/model_release.py shadow-replay --source fixture --state-dir data/staging/vg04-shadow --candidate gesture-fixture@candidate-pass-1 --limit 45 --name offline-fixture-thin
+replay      offline, cohort gesture-fixture-v1 (45 cases x 1); evidence: fixture
+active      gesture-fixture@baseline-1  artifact 8db8e21bc0f3b467
+shadow      gesture-fixture@candidate-pass-1  artifact e3192dc373fabf69
+subject     shadow (the release under watch)  policy vg-gesture-shadow-monitor r1 2a8c1624fd23c055
+samples     45 attempted, 45 valid pairs, 4.4 s of replay time
+active      errors 0/45 (0.0%)  abstained 0/45 (0.0%)  p50 429us p95 748us (n=45)  mix fist:12 open_palm:24 thumb:9
+shadow      errors 0/45 (0.0%)  abstained 0/45 (0.0%)  p50 434us p95 743us (n=45)  mix fist:12 open_palm:24 thumb:9
+pairs       45 valid, missing: none; disagreement 0/45 (0.0%)
+latency     shadow - active, paired: p50 -17us p95 225us; p95 ratio shadow/active 0.993
+quality     active  acc 1.000 macroF1 1.000 middle_finger P n/a/0 R n/a/0  (45 labeled)
+quality     shadow  acc 1.000 macroF1 1.000 middle_finger P n/a/0 R n/a/0  (45 labeled)
+slice       aspect: 16x9 n=22 dis 0.0% acc 1.000/1.000; 4x3 n=23 dis 0.0% acc 1.000/1.000
+slice       label: fist n=12 dis 0.0% acc 1.000/1.000 (thin); open_palm n=24 dis 0.0% acc 1.000/1.000; thumb n=9 dis 0.0% acc 1.000/1.000 (thin)
+slice       rotation: +0 n=16 dis 0.0% acc 1.000/1.000 (thin); +25 n=13 dis 0.0% acc 1.000/1.000 (thin); -25 n=16 dis 0.0% acc 1.000/1.000 (thin)
+slice       side: left n=22 dis 0.0% acc 1.000/1.000; right n=23 dis 0.0% acc 1.000/1.000
+windows     5.0 s of replay time each; a check counts with >= 20 samples (0 older windows evicted)
+  w00    0.0-   5.0s n  45 pairs  45 dis   0.0% errA   0.0% errS   0.0% p95A   748us p95S   743us  ok
+check       active_error_rate    ok                   value 0.0 limit 0.02 n=45
+check       shadow_error_rate    ok                   value 0.0 limit 0.02 n=45
+check       disagreement         ok                   value 0.0 limit 0.1 n=45
+check       abstention_increase  ok                   value 0.0 limit 0.05 n=45
+check       latency_p95          ok                   value 0.9929 limit 1.5 n=45  subject/reference p95; also needs > 5.0 ms above (delta -0.01 ms)
+HEALTH      INSUFFICIENT_EVIDENCE  (45 samples (min 60), 1 supported windows (min 2))
+saved       monitoring/reports/offline-fixture-thin.json  sha256 83354df2b80c4880a0382fefaa38fd846cabb2580f70e817d53de2c3d6018480
+[exit 7]
+
+### 2026-12-12T09:36:35Z  held-out: lenient thresholds candidate t055 shadows p3 (real releases, offline)
+$ uv run python scripts/model_release.py shadow-replay --source heldout --store models/releases --active gesture-mlp@p3-2026-12-06 --candidate gesture-mlp@p3-2026-12-06-t055 --replay-hz 1000 --out data/staging/vg04-shadow/monitoring/reports/offline-heldout-t055.json
+replay      offline, cohort hagrid2-test-v1 (233291 cases x 1); evidence: heldout
+active      gesture-mlp@p3-2026-12-06  artifact 5903c8530f535532
+shadow      gesture-mlp@p3-2026-12-06-t055  artifact 5903c8530f535532
+subject     shadow (the release under watch)  policy vg-gesture-shadow-monitor r1 2a8c1624fd23c055
+samples     233291 attempted, 233291 valid pairs, 233.29 s of replay time
+active      errors 0/233291 (0.0%)  abstained 1209/233291 (0.5%)  p50 426us p95 1139us (n=233291)  mix fist:4801 middle_finger:4717 open_palm:24625 other:150527 peace:24549 pinch:5001 point:9263 thumb:9808
+shadow      errors 0/233291 (0.0%)  abstained 977/233291 (0.4%)  p50 419us p95 1087us (n=233291)  mix fist:4819 middle_finger:4732 open_palm:24663 other:150295 peace:24578 pinch:5007 point:9354 thumb:9843
+pairs       233291 valid, missing: none; disagreement 232/233291 (0.1%)
+latency     shadow - active, paired: p50 -11us p95 287us; p95 ratio shadow/active 0.954
+quality     active  acc 0.990 macroF1 0.983 middle_finger P 0.995/4717 R 0.968/4845  (233291 labeled)
+quality     shadow  acc 0.990 macroF1 0.983 middle_finger P 0.992/4732 R 0.969/4845  (233291 labeled)
+slice       label: fist n=4877 dis 0.3% acc 0.974/0.976; middle_finger n=4845 dis 0.2% acc 0.968/0.969; open_palm n=24556 dis 0.1% acc 0.993/0.994; other n=149927 dis 0.1% acc 0.995/0.994; peace n=24699 dis 0.1% acc 0.989/0.990; pinch n=4989 dis 0.1% acc 0.996/0.997; point n=9526 dis 0.4% acc 0.939/0.943; thumb n=9872 dis 0.2% acc 0.976/0.978
+windows     5.0 s of replay time each; a check counts with >= 20 samples (0 older windows evicted)
+  w00    0.0-   5.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A  2162us p95S  2125us  ok
+  w01    5.0-  10.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A  1836us p95S  1769us  ok
+  w02   10.0-  15.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A  1317us p95S  1444us  ok
+  w03   15.0-  20.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   976us p95S  1047us  ok
+  w04   20.0-  25.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   739us p95S   727us  ok
+  w05   25.0-  30.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   739us p95S   662us  ok
+  w06   30.0-  35.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   781us p95S   761us  ok
+  w07   35.0-  40.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   767us p95S   876us  ok
+  w08   40.0-  45.0s n 5000 pairs 5000 dis   0.3% errA   0.0% errS   0.0% p95A   702us p95S   762us  ok
+  w09   45.0-  50.0s n 5000 pairs 5000 dis   0.3% errA   0.0% errS   0.0% p95A   638us p95S   775us  ok
+  w10   50.0-  55.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   683us p95S   672us  ok
+  w11   55.0-  60.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   977us p95S  1118us  ok
+  w12   60.0-  65.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A  1442us p95S  1200us  ok
+  w13   65.0-  70.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A  1081us p95S  1133us  ok
+  w14   70.0-  75.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A  1098us p95S  1006us  ok
+  w15   75.0-  80.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   762us p95S   707us  ok
+  w16   80.0-  85.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   691us p95S   715us  ok
+  w17   85.0-  90.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   759us p95S   802us  ok
+  w18   90.0-  95.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   737us p95S   746us  ok
+  w19   95.0- 100.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   999us p95S   842us  ok
+  w20  100.0- 105.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A  1173us p95S  1136us  ok
+  w21  105.0- 110.0s n 5000 pairs 5000 dis   0.2% errA   0.0% errS   0.0% p95A  1323us p95S  1337us  ok
+  w22  110.0- 115.0s n 5000 pairs 5000 dis   0.2% errA   0.0% errS   0.0% p95A  2158us p95S  2638us  ok
+  w23  115.0- 120.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A  1119us p95S  1085us  ok
+  w24  120.0- 125.0s n 5000 pairs 5000 dis   0.3% errA   0.0% errS   0.0% p95A   859us p95S   775us  ok
+  w25  125.0- 130.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   722us p95S   637us  ok
+  w26  130.0- 135.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   698us p95S   850us  ok
+  w27  135.0- 140.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   904us p95S   789us  ok
+  w28  140.0- 145.0s n 5000 pairs 5000 dis   0.3% errA   0.0% errS   0.0% p95A   856us p95S   964us  ok
+  w29  145.0- 150.0s n 5000 pairs 5000 dis   0.3% errA   0.0% errS   0.0% p95A   760us p95S   776us  ok
+  w30  150.0- 155.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   736us p95S   672us  ok
+  w31  155.0- 160.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A  1190us p95S   916us  ok
+  w32  160.0- 165.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A  1241us p95S  1704us  ok
+  w33  165.0- 170.0s n 5000 pairs 5000 dis   0.2% errA   0.0% errS   0.0% p95A   912us p95S   870us  ok
+  w34  170.0- 175.0s n 5000 pairs 5000 dis   0.2% errA   0.0% errS   0.0% p95A   756us p95S   617us  ok
+  w35  175.0- 180.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   643us p95S   670us  ok
+  w36  180.0- 185.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   646us p95S   564us  ok
+  w37  185.0- 190.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   690us p95S   632us  ok
+  w38  190.0- 195.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   640us p95S   692us  ok
+  w39  195.0- 200.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   618us p95S   630us  ok
+  w40  200.0- 205.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   859us p95S   802us  ok
+  w41  205.0- 210.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   655us p95S   587us  ok
+  w42  210.0- 215.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   829us p95S   820us  ok
+  w43  215.0- 220.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   735us p95S   691us  ok
+  w44  220.0- 225.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   651us p95S   741us  ok
+  w45  225.0- 230.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A  1514us p95S  1592us  ok
+  w46  230.0- 235.0s n 3291 pairs 3291 dis   0.1% errA   0.0% errS   0.0% p95A   770us p95S   785us  ok
+check       active_error_rate    ok                   value 0.0 limit 0.02 n=233291
+check       shadow_error_rate    ok                   value 0.0 limit 0.02 n=233291
+check       disagreement         ok                   value 0.001 limit 0.1 n=233291
+check       abstention_increase  ok                   value -0.001 limit 0.05 n=233291
+check       latency_p95          ok                   value 0.9541 limit 1.5 n=233291  subject/reference p95; also needs > 5.0 ms above (delta -0.05 ms)
+HEALTH      HEALTHY
+written     offline-heldout-t055.json
+[exit 0]
+
+### 2026-12-12T09:40:53Z  held-out: strict thresholds candidate t065 shadows p3 (real releases, offline)
+$ uv run python scripts/model_release.py shadow-replay --source heldout --store models/releases --active gesture-mlp@p3-2026-12-06 --candidate gesture-mlp@p3-2026-12-06-t065 --replay-hz 1000 --out data/staging/vg04-shadow/monitoring/reports/offline-heldout-t065.json
+replay      offline, cohort hagrid2-test-v1 (233291 cases x 1); evidence: heldout
+active      gesture-mlp@p3-2026-12-06  artifact 5903c8530f535532
+shadow      gesture-mlp@p3-2026-12-06-t065  artifact 5903c8530f535532
+subject     shadow (the release under watch)  policy vg-gesture-shadow-monitor r1 2a8c1624fd23c055
+samples     233291 attempted, 233291 valid pairs, 233.29 s of replay time
+active      errors 0/233291 (0.0%)  abstained 1209/233291 (0.5%)  p50 373us p95 558us (n=233291)  mix fist:4801 middle_finger:4717 open_palm:24625 other:150527 peace:24549 pinch:5001 point:9263 thumb:9808
+shadow      errors 0/233291 (0.0%)  abstained 1509/233291 (0.6%)  p50 365us p95 516us (n=233291)  mix fist:4781 middle_finger:4699 open_palm:24555 other:150827 peace:24513 pinch:4997 point:9158 thumb:9761
+pairs       233291 valid, missing: none; disagreement 300/233291 (0.1%)
+latency     shadow - active, paired: p50 -9us p95 74us; p95 ratio shadow/active 0.926
+quality     active  acc 0.990 macroF1 0.983 middle_finger P 0.995/4717 R 0.968/4845  (233291 labeled)
+quality     shadow  acc 0.990 macroF1 0.983 middle_finger P 0.996/4699 R 0.966/4845  (233291 labeled)
+slice       label: fist n=4877 dis 0.3% acc 0.974/0.971; middle_finger n=4845 dis 0.4% acc 0.968/0.966; open_palm n=24556 dis 0.2% acc 0.993/0.992; other n=149927 dis 0.1% acc 0.995/0.995; peace n=24699 dis 0.1% acc 0.989/0.988; pinch n=4989 dis 0.1% acc 0.996/0.996; point n=9526 dis 0.7% acc 0.939/0.933; thumb n=9872 dis 0.3% acc 0.976/0.973
+windows     5.0 s of replay time each; a check counts with >= 20 samples (0 older windows evicted)
+  w00    0.0-   5.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A  1367us p95S  1554us  ok
+  w01    5.0-  10.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   885us p95S   973us  ok
+  w02   10.0-  15.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   700us p95S   749us  ok
+  w03   15.0-  20.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A  1080us p95S   852us  ok
+  w04   20.0-  25.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   743us p95S   688us  ok
+  w05   25.0-  30.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   548us p95S   550us  ok
+  w06   30.0-  35.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   592us p95S   580us  ok
+  w07   35.0-  40.0s n 5000 pairs 5000 dis   0.2% errA   0.0% errS   0.0% p95A   722us p95S   557us  ok
+  w08   40.0-  45.0s n 5000 pairs 5000 dis   0.3% errA   0.0% errS   0.0% p95A   587us p95S   576us  ok
+  w09   45.0-  50.0s n 5000 pairs 5000 dis   0.3% errA   0.0% errS   0.0% p95A   480us p95S   605us  ok
+  w10   50.0-  55.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   454us p95S   466us  ok
+  w11   55.0-  60.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   453us p95S   577us  ok
+  w12   60.0-  65.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   484us p95S   424us  ok
+  w13   65.0-  70.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   531us p95S   449us  ok
+  w14   70.0-  75.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   429us p95S   477us  ok
+  w15   75.0-  80.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   454us p95S   500us  ok
+  w16   80.0-  85.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   471us p95S   485us  ok
+  w17   85.0-  90.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   441us p95S   482us  ok
+  w18   90.0-  95.0s n 5000 pairs 5000 dis   0.3% errA   0.0% errS   0.0% p95A   512us p95S   494us  ok
+  w19   95.0- 100.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   442us p95S   440us  ok
+  w20  100.0- 105.0s n 5000 pairs 5000 dis   0.4% errA   0.0% errS   0.0% p95A   448us p95S   442us  ok
+  w21  105.0- 110.0s n 5000 pairs 5000 dis   0.2% errA   0.0% errS   0.0% p95A   452us p95S   431us  ok
+  w22  110.0- 115.0s n 5000 pairs 5000 dis   0.3% errA   0.0% errS   0.0% p95A   471us p95S   510us  ok
+  w23  115.0- 120.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   432us p95S   504us  ok
+  w24  120.0- 125.0s n 5000 pairs 5000 dis   0.4% errA   0.0% errS   0.0% p95A   487us p95S   458us  ok
+  w25  125.0- 130.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   576us p95S   417us  ok
+  w26  130.0- 135.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   489us p95S   443us  ok
+  w27  135.0- 140.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   545us p95S   422us  ok
+  w28  140.0- 145.0s n 5000 pairs 5000 dis   0.6% errA   0.0% errS   0.0% p95A   428us p95S   440us  ok
+  w29  145.0- 150.0s n 5000 pairs 5000 dis   0.3% errA   0.0% errS   0.0% p95A   496us p95S   415us  ok
+  w30  150.0- 155.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   551us p95S   526us  ok
+  w31  155.0- 160.0s n 5000 pairs 5000 dis   0.3% errA   0.0% errS   0.0% p95A   469us p95S   440us  ok
+  w32  160.0- 165.0s n 5000 pairs 5000 dis   0.3% errA   0.0% errS   0.0% p95A   513us p95S   440us  ok
+  w33  165.0- 170.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   576us p95S   454us  ok
+  w34  170.0- 175.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   571us p95S   398us  ok
+  w35  175.0- 180.0s n 5000 pairs 5000 dis   0.2% errA   0.0% errS   0.0% p95A   567us p95S   451us  ok
+  w36  180.0- 185.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   479us p95S   438us  ok
+  w37  185.0- 190.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   509us p95S   520us  ok
+  w38  190.0- 195.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   485us p95S   439us  ok
+  w39  195.0- 200.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   495us p95S   634us  ok
+  w40  200.0- 205.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   495us p95S   441us  ok
+  w41  205.0- 210.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   459us p95S   517us  ok
+  w42  210.0- 215.0s n 5000 pairs 5000 dis   0.0% errA   0.0% errS   0.0% p95A   453us p95S   443us  ok
+  w43  215.0- 220.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   470us p95S   434us  ok
+  w44  220.0- 225.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   478us p95S   438us  ok
+  w45  225.0- 230.0s n 5000 pairs 5000 dis   0.1% errA   0.0% errS   0.0% p95A   574us p95S   518us  ok
+  w46  230.0- 235.0s n 3291 pairs 3291 dis   0.1% errA   0.0% errS   0.0% p95A   458us p95S   416us  ok
+check       active_error_rate    ok                   value 0.0 limit 0.02 n=233291
+check       shadow_error_rate    ok                   value 0.0 limit 0.02 n=233291
+check       disagreement         ok                   value 0.0013 limit 0.1 n=233291
+check       abstention_increase  ok                   value 0.0013 limit 0.05 n=233291
+check       latency_p95          ok                   value 0.9258 limit 1.5 n=233291  subject/reference p95; also needs > 5.0 ms above (delta -0.04 ms)
+HEALTH      HEALTHY
+written     offline-heldout-t065.json
+[exit 0]
+

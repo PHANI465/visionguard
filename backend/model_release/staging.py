@@ -12,7 +12,8 @@ never imports it.
   was measured against the release that is active now. The candidate artifact must verify
   (bytes, validation, smoke inference) before the pointer moves.
 * **rollback**: makes the previous release active again after verifying its artifact, and
-  clears ``previous``. Going forward again is a new activation with evidence.
+  clears ``previous``. Going forward again is a new activation with evidence. An operator
+  signal (VG-04 shadow monitoring) may be cited; it is recorded in the event's evidence.
 
 Each runs inside ``ReleaseState.transition``: expected generation, operation id, one
 transaction for the pointer and its event; any refusal leaves both unchanged.
@@ -32,7 +33,7 @@ from pydantic import ValidationError
 from backend.hands.learned import GestureModel
 from backend.model_release.gate import decide, load_policy
 from backend.model_release.schemas import EvaluationReport, GateDecision, Manifest, Policy
-from backend.model_release.spec import EvalSpec, load_spec
+from backend.model_release.spec import EvalSpec, canonical_digest, load_spec
 from backend.model_release.state import (
     Event,
     Planned,
@@ -194,8 +195,15 @@ def activate(
 
 
 def rollback(
-    directory: Path, namespace: str, expected_generation: int, operation_id: str
+    directory: Path,
+    namespace: str,
+    expected_generation: int,
+    operation_id: str,
+    *,
+    signal: dict[str, Any] | None = None,
 ) -> tuple[Event, bool]:
+    """``signal``: the operator signal this rollback answers (an operator-log record). It is
+    part of the request, so retrying with the same operation id must cite the same signal."""
     state = open_state(directory)
     spec = load_spec()
 
@@ -209,18 +217,16 @@ def rollback(
             namespace,
             manifest_sha256=pointer.previous_manifest_sha256,
         )
-        return Planned(
-            manifest.ref,
-            manifest.digest,
-            None,
-            None,
-            {
-                "rolled_back": pointer.active_ref,
-                "rolled_back_manifest_sha256": pointer.active_manifest_sha256,
-            },
-        )
+        evidence: dict[str, Any] = {
+            "rolled_back": pointer.active_ref,
+            "rolled_back_manifest_sha256": pointer.active_manifest_sha256,
+        }
+        if signal is not None:
+            evidence["signal"] = signal
+        return Planned(manifest.ref, manifest.digest, None, None, evidence)
 
-    request = Request("rollback", operation_id, namespace, None, expected_generation, None)
+    cited = canonical_digest(signal) if signal is not None else None
+    request = Request("rollback", operation_id, namespace, None, expected_generation, cited)
     return state.transition(request, check)
 
 

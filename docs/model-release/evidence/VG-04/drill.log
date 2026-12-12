@@ -1,0 +1,196 @@
+VG-04 scripted staging incident (the adverse-case command).
+Evidence mode: staging drill, fixture-backed releases, INJECTED fault (+25 ms per predict call, every 4th call fails) on candidate-pass-1 only.
+Replay clip: make-clip of MediaPipe test images victory.jpg (sha256 84cb8853...5764) and pointing_up.jpg (ecf8ca26...e36e), a hand on a plain wall, no face, Apache-2.0, not committed: victory 20 s, blank 5 s, pointing_up 20 s, victory 15 s at 5 fps = 300 frames, clip sha256 092f267c8cc75da46fe63adba18ee69f3dc99fe72202d7b2e3d5b66983c31955.
+Commit fcbd835 + uncommitted VG-04 tree.
+All times are UTC (structlog lines converted from the host clock).
+
+### 2026-12-12T09:52:15Z  drill
+$ uv run python scripts/model_release.py drill --state-dir data/staging/vg04-drill --video <clips>/vg04-replay.mp4 --fresh
+
+=== 2026-12-12T09:52:17Z  +   0.0s  setup: fixture releases, gate evidence, bootstrap the baseline
+decision    PASS  (authorizes fixture-staging)
+baseline    gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+candidate   gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+mode        fixture  cohort c7cf885030710726  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  pass         macro_f1             drop +0.0000 vs limit 0.01
+  pass         critical_precision   drop +0.0000 vs limit 0.01
+  pass         critical_recall      drop +0.0000 vs limit 0.02
+  not_gated    latency_p95          not measured
+report      sha256 0994a4333c38c2ce9d440064f4020d450f51f716efc4ffb4c9df9c01a56f44af
+event       #1 bootstrap  generation 0 -> 1  operation drill-boot  2026-12-12T09:52:17.558Z
+            (empty) -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+bootstrap   explicitly selected baseline, no gate evidence
+
+=== 2026-12-12T09:52:17Z  +   0.2s  pre-activation shadow: the active baseline drives the session, the candidate is shadowed
+2026-12-12T09:52:23Z [info     ] gesture_release_bound          artifact_sha256=8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090 generation=1 load_id=1 manifest_sha256=968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7 namespace=fixture-staging ref=gesture-fixture@baseline-1
+2026-12-12T09:52:23Z [info     ] gesture_release_session        generation=1 load_id=1 ref=gesture-fixture@baseline-1 session_id=f57c5fde-1c45-429e-abd5-ffa12be5115c
+2026-12-12T09:52:24Z [info     ] gesture_release_observed       class=peace confidence=0.9523 generation=1 gesture=peace load_id=1 ref=gesture-fixture@baseline-1
+session     f57c5fde-1c45-429e-abd5-ffa12be5115c  frames 300  error -
+load #1  session f57c5fde  gen 1  gesture-fixture@baseline-1  loaded  observed peace 0.9523 (peace)
+product     events: activity 60, anomaly 1, overlay 300, person 5, session 2
+            overlay gestures: peace 175, point 100; alerts: 1 (absent); hands branch failures 0
+            product stream sha256 f026849612c0bc90799d171e725bc437940f078c021d51fd824522d72172bd76
+            detector geometry sha256 3a0e5ece52963a6a1128bdff3f138369012bd2eb65834d9fc8e4d338c1c969d3 (not compared)
+replay      staging, video sha256 092f267c8cc75da4, 300 frames, profile exam_strict; evidence: staging drill (fixture-staging)
+active      gesture-fixture@baseline-1  artifact 8db8e21bc0f3b467
+shadow      gesture-fixture@candidate-pass-1  artifact e3192dc373fabf69
+subject     shadow (the release under watch)  policy vg-gesture-shadow-monitor r1 2a8c1624fd23c055
+samples     275 attempted, 275 valid pairs, 59.8 s of replay time
+active      errors 0/275 (0.0%)  abstained 0/275 (0.0%)  p50 596us p95 1605us (n=275)  mix peace:175 point:100
+shadow      errors 0/275 (0.0%)  abstained 0/275 (0.0%)  p50 487us p95 1599us (n=275)  mix peace:175 point:100
+pairs       275 valid, missing: none; disagreement 0/275 (0.0%)
+latency     shadow - active, paired: p50 -110us p95 541us; p95 ratio shadow/active 0.996
+quality     not reported: unlabeled replay: no quality is reported
+slices      not reported: the replay carries no slice metadata
+windows     5.0 s of replay time each; a check counts with >= 20 samples (0 older windows evicted)
+  w00    0.0-   5.0s n  25 pairs  25 dis   0.0% errA   0.0% errS   0.0% p95A  1458us p95S  1774us  ok
+  w01    5.0-  10.0s n  25 pairs  25 dis   0.0% errA   0.0% errS   0.0% p95A  1279us p95S   685us  ok
+  w02   10.0-  15.0s n  25 pairs  25 dis   0.0% errA   0.0% errS   0.0% p95A  1181us p95S  1270us  ok
+  w03   15.0-  20.0s n  25 pairs  25 dis   0.0% errA   0.0% errS   0.0% p95A  1099us p95S  1308us  ok
+  w04   20.0-  25.0s n   0 pairs   0 dis    n/a errA    n/a errS    n/a p95A     n/a p95S     n/a  insufficient_support
+  w05   25.0-  30.0s n  25 pairs  25 dis   0.0% errA   0.0% errS   0.0% p95A  1872us p95S  1574us  ok
+  w06   30.0-  35.0s n  25 pairs  25 dis   0.0% errA   0.0% errS   0.0% p95A  1605us p95S  1629us  ok
+  w07   35.0-  40.0s n  25 pairs  25 dis   0.0% errA   0.0% errS   0.0% p95A  1311us p95S  1080us  ok
+  w08   40.0-  45.0s n  25 pairs  25 dis   0.0% errA   0.0% errS   0.0% p95A  1466us p95S  1498us  ok
+  w09   45.0-  50.0s n  25 pairs  25 dis   0.0% errA   0.0% errS   0.0% p95A  1581us p95S  1702us  ok
+  w10   50.0-  55.0s n  25 pairs  25 dis   0.0% errA   0.0% errS   0.0% p95A  1543us p95S  1244us  ok
+  w11   55.0-  60.0s n  25 pairs  25 dis   0.0% errA   0.0% errS   0.0% p95A  3104us p95S  3626us  ok
+check       active_error_rate    ok                   value 0.0 limit 0.02 n=275
+check       shadow_error_rate    ok                   value 0.0 limit 0.02 n=275
+check       disagreement         ok                   value 0.0 limit 0.1 n=275
+check       abstention_increase  ok                   value 0.0 limit 0.05 n=275
+check       latency_p95          ok                   value 0.9958 limit 1.5 n=275  subject/reference p95; also needs > 5.0 ms above (delta -0.01 ms)
+HEALTH      HEALTHY
+saved       monitoring/reports/01-pre-activation-shadow.json  sha256 cd3d2bcc2f33f1fd68535cbe547ad8902360eea7c05b991d6eea141acd9e91f8
+
+=== 2026-12-12T09:52:45Z  +  27.7s  activate the candidate (gate pass, expected generation 1): incident window opens
+event       #2 activate  generation 1 -> 2  operation drill-activate  2026-12-12T09:52:45.069Z
+            gesture-fixture@baseline-1 -> gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+evidence    pass (fixture), authorizes fixture-staging  report 0994a4333c38c2ce  policy 34b778454efaf0db  file 9be78859cbf1339f
+INJECT      {"ref": "gesture-fixture@candidate-pass-1", "latency_ms": 25.0, "error_every": 4, "expected_error_rate": 0.25}  (drill only: the candidate's predict calls)
+
+=== 2026-12-12T09:52:45Z  +  27.8s  incident: a NEW staging session on the activated candidate, watched against the previous
+2026-12-12T09:52:45Z [info     ] gesture_release_bound          artifact_sha256=e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f generation=2 load_id=2 manifest_sha256=6908bfe1f3d75024203ff17d5a1578ed118110f430609ad490cd790c68f7bd35 namespace=fixture-staging ref=gesture-fixture@candidate-pass-1
+2026-12-12T09:52:45Z [info     ] gesture_release_session        generation=2 load_id=2 ref=gesture-fixture@candidate-pass-1 session_id=bca36219-de4d-4f1e-bd05-230a22460b4f
+2026-12-12T09:52:45Z [info     ] gesture_release_observed       class=peace confidence=0.9768 generation=2 gesture=peace load_id=2 ref=gesture-fixture@candidate-pass-1
+[sanitized: 68 perception_branch_failed log lines and 68 traceback blocks (with locals) removed here]
+session     bca36219-de4d-4f1e-bd05-230a22460b4f  frames 300  error -
+load #2  session bca36219  gen 2  gesture-fixture@candidate-pass-1  loaded  observed peace 0.9768 (peace)
+product     events: activity 60, anomaly 1, overlay 300, person 5, session 2
+            overlay gestures: peace 132, point 75; alerts: 1 (absent); hands branch failures 68
+            product stream sha256 0ed5a4d60e9aa2b97f41e978cc89dc739224f1ed2a4b3042fc167f45aea5c5d7
+            detector geometry sha256 424cce6db26540a9d7aea372d9817a940985683d06a5e2cf4459c71b9bebd4dc (not compared)
+replay      staging, video sha256 092f267c8cc75da4, 300 frames, profile exam_strict; evidence: staging drill (fixture-staging)
+active      gesture-fixture@candidate-pass-1  artifact e3192dc373fabf69
+shadow      gesture-fixture@baseline-1  artifact 8db8e21bc0f3b467
+subject     active (the release under watch)  policy vg-gesture-shadow-monitor r1 2a8c1624fd23c055
+INJECTED    gesture-fixture@candidate-pass-1: +25.0 ms per call, every 4th call fails (expected error rate 25.0%)
+samples     275 attempted, 207 valid pairs, 59.8 s of replay time
+active      errors 68/275 (24.7%) [InjectedFaultErrorx68]  abstained 0/207 (0.0%)  p50 25.9ms p95 26.7ms (n=275)  mix peace:132 point:75
+shadow      errors 0/275 (0.0%)  abstained 0/275 (0.0%)  p50 416us p95 1221us (n=275)  mix peace:175 point:100
+pairs       207 valid, missing: active_failed 68; disagreement 0/207 (0.0%)
+latency     shadow - active, paired: p50 -25.6ms p95 -25.3ms; p95 ratio shadow/active 0.046
+quality     not reported: unlabeled replay: no quality is reported
+slices      not reported: the replay carries no slice metadata
+windows     5.0 s of replay time each; a check counts with >= 20 samples (0 older windows evicted)
+  w00    0.0-   5.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  27.3ms p95S  1448us  breach active_error_rate,latency_p95
+  w01    5.0-  10.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.7ms p95S  1221us  breach active_error_rate,latency_p95
+  w02   10.0-  15.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.8ms p95S   823us  breach active_error_rate,latency_p95
+  w03   15.0-  20.0s n  25 pairs  18 dis   0.0% errA  28.0% errS   0.0% p95A  27.1ms p95S  1987us  breach active_error_rate,latency_p95
+  w04   20.0-  25.0s n   0 pairs   0 dis    n/a errA    n/a errS    n/a p95A     n/a p95S     n/a  insufficient_support
+  w05   25.0-  30.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.5ms p95S   645us  breach active_error_rate,latency_p95
+  w06   30.0-  35.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.2ms p95S   774us  breach active_error_rate,latency_p95
+  w07   35.0-  40.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.7ms p95S   638us  breach active_error_rate,latency_p95
+  w08   40.0-  45.0s n  25 pairs  18 dis   0.0% errA  28.0% errS   0.0% p95A  27.0ms p95S  1261us  breach active_error_rate,latency_p95
+  w09   45.0-  50.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.3ms p95S  1008us  breach active_error_rate,latency_p95
+  w10   50.0-  55.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.2ms p95S   848us  breach active_error_rate,latency_p95
+  w11   55.0-  60.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.2ms p95S   722us  breach active_error_rate,latency_p95
+check       active_error_rate    breach               value 0.2473 limit 0.02 n=275
+check       disagreement         ok                   value 0.0 limit 0.1 n=207
+check       abstention_increase  ok                   value 0.0 limit 0.05 n=207
+check       latency_p95          breach               value 21.8463 limit 1.5 n=275  subject/reference p95; also needs > 5.0 ms above (delta 25.46 ms)
+HEALTH      ALARM  (active_error_rate; latency_p95)  windows w00-w01, raised at 10.0 s replay time
+saved       monitoring/reports/02-incident.json  sha256 94a7c92535f8bf1d617c4ac1d8fb9e6d7772e35e86798691cd65abfa7ce008cb
+SIGNAL      signal   #1 2026-12-12T09:53:25Z  alarm (active_error_rate, latency_p95)  active gesture-fixture@candidate-pass-1 gen 2  report 94a7c92535f8bf1d  [injected fault]
+
+=== 2026-12-12T09:53:25Z  +  68.5s  operator decision
+DECISION    decision #2 2026-12-12T09:53:25Z  rollback for signal #1: active_error_rate, latency_p95 breached in 2+ consecutive windows after activating gesture-fixture@candidate-pass-1; runbook: roll back, then verify a new session
+
+=== 2026-12-12T09:53:25Z  +  68.5s  explicit rollback (expected generation 2), citing the signal
+event       #3 rollback  generation 2 -> 3  operation drill-rollback  2026-12-12T09:53:25.843Z
+            gesture-fixture@candidate-pass-1 -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+rolled back gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+answers     operator signal #1 (active_error_rate, latency_p95)  report 94a7c92535f8bf1d
+
+=== 2026-12-12T09:53:25Z  +  68.5s  verification: a NEW staging session after rollback (the candidate still carries the fault)
+2026-12-12T09:53:25Z [info     ] gesture_release_bound          artifact_sha256=8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090 generation=3 load_id=3 manifest_sha256=968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7 namespace=fixture-staging ref=gesture-fixture@baseline-1
+2026-12-12T09:53:25Z [info     ] gesture_release_session        generation=3 load_id=3 ref=gesture-fixture@baseline-1 session_id=e6ef57a3-ad8f-4cd1-a737-0d2272ed157a
+2026-12-12T09:53:26Z [info     ] gesture_release_observed       class=peace confidence=0.9523 generation=3 gesture=peace load_id=3 ref=gesture-fixture@baseline-1
+session     e6ef57a3-ad8f-4cd1-a737-0d2272ed157a  frames 300  error -
+load #3  session e6ef57a3  gen 3  gesture-fixture@baseline-1  loaded  observed peace 0.9523 (peace)
+product     events: activity 60, anomaly 1, overlay 300, person 5, session 2
+            overlay gestures: peace 175, point 100; alerts: 1 (absent); hands branch failures 0
+            product stream sha256 f026849612c0bc90799d171e725bc437940f078c021d51fd824522d72172bd76
+            detector geometry sha256 bbe9ed5e1e8beb1adedfbb8da6d034ae32a46572db3529ce5bb9c763a0725f51 (not compared)
+replay      staging, video sha256 092f267c8cc75da4, 300 frames, profile exam_strict; evidence: staging drill (fixture-staging)
+active      gesture-fixture@baseline-1  artifact 8db8e21bc0f3b467
+shadow      -
+subject     active (the release under watch)  policy vg-gesture-shadow-monitor r1 2a8c1624fd23c055
+INJECTED    gesture-fixture@candidate-pass-1: +25.0 ms per call, every 4th call fails (expected error rate 25.0%)
+samples     275 attempted, 275 attempted active predictions, 59.8 s of replay time
+active      errors 0/275 (0.0%)  abstained 0/275 (0.0%)  p50 574us p95 1630us (n=275)  mix peace:175 point:100
+quality     not reported: unlabeled replay: no quality is reported
+slices      not reported: the replay carries no slice metadata
+windows     5.0 s of replay time each; a check counts with >= 20 samples (0 older windows evicted)
+  w00    0.0-   5.0s n  25 errA   0.0% p95A  1425us  ok
+  w01    5.0-  10.0s n  25 errA   0.0% p95A  1236us  ok
+  w02   10.0-  15.0s n  25 errA   0.0% p95A  1242us  ok
+  w03   15.0-  20.0s n  25 errA   0.0% p95A  1774us  ok
+  w04   20.0-  25.0s n   0 errA    n/a p95A     n/a  insufficient_support
+  w05   25.0-  30.0s n  25 errA   0.0% p95A  1705us  ok
+  w06   30.0-  35.0s n  25 errA   0.0% p95A  1771us  ok
+  w07   35.0-  40.0s n  25 errA   0.0% p95A  1558us  ok
+  w08   40.0-  45.0s n  25 errA   0.0% p95A  1701us  ok
+  w09   45.0-  50.0s n  25 errA   0.0% p95A  1817us  ok
+  w10   50.0-  55.0s n  25 errA   0.0% p95A  1620us  ok
+  w11   55.0-  60.0s n  25 errA   0.0% p95A  1051us  ok
+check       active_error_rate    ok                   value 0.0 limit 0.02 n=275
+check       latency_p95          n/a                  value None limit 1.5 n=275  no reference release to compare with
+HEALTH      HEALTHY
+saved       monitoring/reports/03-post-rollback.json  sha256 fd2de74e5ba843007eadaab10eb515ae3650854d9a8ece7433536846714e22f8
+
+=== 2026-12-12T09:53:44Z  +  87.1s  drill end: recovered
+
+summary     monitoring/reports/04-drill-summary.json  sha256 863ff1b42e3cf09f301510c9301c53215cb55ff4216e163712af1f31f75e7be2
+duration    2026-12-12T09:52:45Z -> 2026-12-12T09:53:44Z  (59.4 s monotonic; a drill, not an SLO)
+injected    +25.0 ms/call -> observed p95 delta 25.46 ms; error rate 25.0% -> observed 24.7%
+versions    pre-activation gesture-fixture@baseline-1 -> incident gesture-fixture@candidate-pass-1 -> after rollback gesture-fixture@baseline-1
+            the new session observed peace 0.9523 (peace)
+health      pre activation shadow healthy, incident alarm, post rollback healthy
+RESULT      RECOVERED
+[exit 0]
+
+### 2026-12-12T09:53:46Z  status after the drill
+$ uv run python scripts/model_release.py status --state-dir data/staging/vg04-drill
+namespace   fixture-staging  (vg-staging-state/1)
+generation  3
+active      gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+previous    -  manifest -
+last event  #3 rollback  generation 2 -> 3  operation drill-rollback  2026-12-12T09:53:25.843Z
+            gesture-fixture@candidate-pass-1 -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+rolled back gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+answers     operator signal #1 (active_error_rate, latency_p95)  report 94a7c92535f8bf1d
+history     3 applied, 0 refused
+sessions    3 loads (selected = active above; observed = what a session ran)
+  load #1  session f57c5fde  gen 1  gesture-fixture@baseline-1  loaded  observed peace 0.9523 (peace)
+  load #2  session bca36219  gen 2  gesture-fixture@candidate-pass-1  loaded  observed peace 0.9768 (peace)
+  load #3  session e6ef57a3  gen 3  gesture-fixture@baseline-1  loaded  observed peace 0.9523 (peace)
+monitoring  1 operator signals, 1 decisions
+  signal   #1 2026-12-12T09:53:25Z  alarm (active_error_rate, latency_p95)  active gesture-fixture@candidate-pass-1 gen 2  report 94a7c92535f8bf1d  [injected fault]
+  decision #2 2026-12-12T09:53:25Z  rollback for signal #1: active_error_rate, latency_p95 breached in 2+ consecutive windows after activating gesture-fixture@candidate-pass-1; runbook: roll back, then verify a new session
+[exit 0]
+
