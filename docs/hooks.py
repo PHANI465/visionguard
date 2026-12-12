@@ -478,6 +478,12 @@ SETTING_DOCS: dict[str, str] = {
         "Soft limit on the event bus queue. Past it, overlay messages are dropped; activity, anomaly, status "
         "and session events never are."
     ),
+    "release_staging_dir": (
+        "Opt-in staging release control: a staging state directory made by `scripts/model_release.py "
+        "bootstrap`. Set, every new session loads that environment's active gesture release when it starts, "
+        "records what it loaded, and fails with `503 release_not_ready` if the release cannot load; "
+        "`/readyz` reports it. Unset, gestures are selected as `HAND_GESTURE_MODEL` describes."
+    ),
     "save_flagged_frames": (
         "Store a JPEG snapshot with each anomaly event. Off by default: no raw frames are kept."
     ),

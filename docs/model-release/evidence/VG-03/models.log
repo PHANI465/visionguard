@@ -1,0 +1,23 @@
+VG-03 real-model tests (pytest -m models), Windows 11 laptop, 16 GB RAM, about 2 GB free during the runs.
+CI runs this job nightly or on demand, not on push. Excerpts; full logs were not kept.
+
+### Run A: first VG-03 version (hand_factory added to backend/perception/perceptor.py)
+$ uv run pytest -m models -ra
+(13 x) ValueError: <repo>\data\training\clips\absent.npz: stale perception cache; rebuild with scripts/collect_training_data.py
+RuntimeError: [enforce fail at alloc_cpu.cpp:121] data. DefaultCPUAllocator: not enough memory: you tried to allocate 524288 bytes.   (test_one_epoch_coco8_zip_and_export)
+14 failed, 14 passed, 467 deselected in 275.25s
+-> perception_fingerprint hashes backend/perception/*.py; the edit was reverted (runtime.py swaps the hands branch instead).
+   Fingerprint of the final tree = the cached recordings' fingerprint = 75881592a28b7c4cd4be06ca8f03777988135303edb84ba243140b6511bc8784.
+
+### Run B: final tree
+$ uv run pytest -m models -ra
+......................FFatal Python error: Aborted
+  File "<repo>\tests\test_perception\test_models.py", line 98 in test_recorded_multiple_people
+[exit 3]  13 clip-quality + 3 audio + 6 perception passed, 1 failed (report lost to the abort), then a native abort with ~2 GB free
+
+### Run C: final tree, the remaining real-model tests on their own
+$ uv run python -m pytest -m models tests/test_perception/test_models.py tests/test_scripts/test_finetune_detector.py -ra
+RuntimeError: [enforce fail at alloc_cpu.cpp:121] data. DefaultCPUAllocator: not enough memory: you tried to allocate 147456 bytes.
+FAILED tests/test_scripts/test_finetune_detector.py::test_one_epoch_coco8_zip_and_export
+1 failed, 11 passed, 33 deselected in 403.74s (0:06:43)
+[exit 1]  all 11 perception tests pass; the YOLO fine-tune test fails on memory, as in run A

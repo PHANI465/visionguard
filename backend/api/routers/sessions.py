@@ -49,6 +49,7 @@ from backend.core.types import SeverityLevel, SourceType
 from backend.db import queries
 from backend.db.models import AnomalyEventRow, PhoneEpisodeRow, Session, SessionSummary, Upload
 from backend.events.subscribers import last_key
+from backend.model_release.state import ReleaseNotReadyError
 from backend.pipeline.manager import CapacityError
 from backend.pipeline.recording import RecordingInfo, load_recording, recording_paths, remove_recording
 
@@ -306,6 +307,10 @@ async def create_session(body: SessionCreateIn, user: MonitorDep, state: StateDe
         session.status, session.ended_at, session.error_message = "error", datetime.now(UTC), str(exc)
         await db.commit()
         raise APIError(422, "source_error", str(exc)) from None
+    except ReleaseNotReadyError as exc:  # only with RELEASE_STAGING_DIR set (VG-03)
+        session.status, session.ended_at, session.error_message = "error", datetime.now(UTC), str(exc)
+        await db.commit()
+        raise APIError(503, "release_not_ready", str(exc)) from None
     log.info("session_started", session_id=str(session.id), source=body.source_type.value, user=user.username)
     return (await render_sessions(state, db, [session]))[0]
 

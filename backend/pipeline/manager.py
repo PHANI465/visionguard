@@ -43,6 +43,13 @@ def build_source(
 
 
 def build_perceptor(settings: Settings) -> Perceptor:
+    if settings.release_staging_dir is not None:
+        # Opt-in staging release control (VG-03): bind the active gesture release now, at
+        # perceptor construction, or raise ReleaseNotReadyError. Unset, nothing below changes.
+        from backend.model_release.runtime import build_staged_perceptor
+
+        staged: Perceptor = build_staged_perceptor(settings)
+        return staged
     from backend.perception.perceptor import build_perceptor as factory
 
     perceptor: Perceptor = factory(settings)

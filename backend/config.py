@@ -90,6 +90,14 @@ class Settings(BaseSettings):
     source_reconnect_max_attempts: int = 10
     event_queue_max_depth: int = 1000
 
+    # --- model release
+    # VG-03 (backend/model_release, docs/model-release/staging-and-rollback.md).
+    # Opt-in staging release control: a staging state directory made by
+    # `scripts/model_release.py bootstrap`. Set, every new session binds that environment's
+    # active gesture release at perceptor construction, and fails to start if it cannot.
+    # None (default): the gesture selection above is unchanged.
+    release_staging_dir: Path | None = None
+
     # --- privacy / retention
     save_flagged_frames: bool = False
     blur_faces_in_snapshots: bool = True

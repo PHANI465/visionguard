@@ -8,6 +8,7 @@ Internal phase records for the server-side gesture model release and rollback pr
 | [eval-spec-v1.md](eval-spec-v1.md) | Frozen evaluation spec r1: label map, evidence modes, split rules, metrics, proposed gate policy, timing protocol |
 | [baseline/README.md](baseline/README.md) | Measured baseline: identities, held-out and fixture results, timing runs, reproduce commands |
 | [evaluation-and-gate.md](evaluation-and-gate.md) | VG-02: manifest/report/decision schemas, release store, gate checks and precedence, CLI, measured pass/fail/rejected runs |
+| [staging-and-rollback.md](staging-and-rollback.md) | VG-03: opt-in staging state (pointer, events, refusals, loads), activation and rollback rules, binding at perceptor construction, operator sequence, readiness, recovery, drill results |
 | [handoff/](handoff/) | One handoff per phase (`VG-NN.md`) |
 | [evidence/](evidence/) | Sanitized logs and screenshots per phase |
 
@@ -19,6 +20,8 @@ The release workflow lives in its own paths. Existing runtime code changes only 
 * `scripts/model_release.py` (CLI)
 * `tests/test_model_release/`
 * `docs/model-release/`
+
+VG-03 added the opt-in staging hook outside these paths, listed in [handoff/VG-03.md](handoff/VG-03.md#outcome): one setting, an optional gesture model argument in the hand backend, the factory switch in the pipeline manager, a 503 in session start and a readiness block. With `RELEASE_STAGING_DIR` unset, none of it changes behavior.
 
 ## Evidence modes
 

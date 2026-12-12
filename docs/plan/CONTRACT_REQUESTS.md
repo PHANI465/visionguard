@@ -75,3 +75,10 @@ Template:
 - **Why** — It currently scores the largest YOLO box and combines class-level scores across frames. The enrolled subject can be smaller than a bystander, and a held score can outlive its original detection.
 - **Proposed change** — Let the perceptor supply the previous primary subject's ROI to the regional stage. Return that ROI and per-class evidence ownership with each result, and scope hold state to that owner.
 - **Workaround in place** — B3 gates regional phone/book scores when the largest box changes owners or belongs to a bystander. Raw YOLO boxes are assigned individually, with hand landmarks to resolve overlaps.
+
+## 2026-12-12 · VG-03 (model release) · Opt-in staging release control in the API
+
+- **What** — `POST /api/v1/sessions` can answer `503 {"code": "release_not_ready"}`, and `GET /readyz` gains an optional `release` object (`status`, `namespace`, `generation`, `active`, `hand_landmarker`, `detail`). `Settings.release_staging_dir` (`RELEASE_STAGING_DIR`) is new.
+- **Why** — With staging release control on, a new session binds the staging environment's active gesture release when its perceptor is built. If no verified release can be bound, the session must fail explicitly instead of silently running another model (runtime audit F3).
+- **Proposed change** — Document both in 02-CONTRACTS as opt-in staging behavior. With the setting unset (the default) neither the code nor the `/readyz` body appears, so no existing client sees a difference.
+- **Workaround in place** — None needed; shipped opt-in in VG-03 (`docs/model-release/staging-and-rollback.md`). 02-CONTRACTS is not edited inside the phase boundary.

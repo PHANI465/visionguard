@@ -40,6 +40,7 @@ branches on these:
 | `payload_too_large` | 413 | Upload exceeded `MAX_UPLOAD_MB`. Enforced while streaming, so a huge file is rejected early. |
 | `rate_limited` | 429 | Too many requests. Honour the `Retry-After` header. |
 | `conflict` | 409 | E.g. creating a profile that exists, or deleting a built-in. |
+| `release_not_ready` | 503 | Only with `RELEASE_STAGING_DIR` set: the staging environment's active gesture release cannot load. The session row is created with status `error` and the reason. |
 
 ## Authentication
 
@@ -181,5 +182,11 @@ unreachable, or if any expected model file is missing. The model check looks for
 OpenVINO IR directory, ONNX file or PyTorch weights for `OBJECT_MODEL`. Use
 `/healthz` for liveness probes and `/readyz` for readiness and load-balancer
 checks — a pod with no weights mounted is alive but useless.
+
+Only when `RELEASE_STAGING_DIR` is set (opt-in staging release control), the body
+also carries a `release` object (`status`, `namespace`, `generation`, `active`,
+`hand_landmarker`, `detail`). An active gesture release that cannot load, or a
+missing `hand_landmarker.task`, makes `/readyz` answer 503 `"degraded"`; a session
+whose release cannot load is refused with 503 `release_not_ready`.
 
 ![The sessions list](assets/sessions.png){ loading=lazy }

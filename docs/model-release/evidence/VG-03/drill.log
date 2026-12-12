@@ -1,0 +1,246 @@
+VG-03 staging drill. Evidence mode: staging drill, fixture-backed models (test-only,
+namespace fixture-staging) on the real server session path and real native models.
+Probe clip: MediaPipe test asset victory.jpg (Apache-2.0 repository, not committed),
+  image sha256 84cb8853e3df614e0cb5c93a25e3e2f38ea5e4f92fd428ee7d867ed3479d5764,
+  repeated into 10 frames at 5 fps (clip sha256 fbfdaf899d9d35074321d803b6f2de5faed1db3e9966461d9ef29bc01e15a258).
+Commit 95ee0ef+uncommitted VG-03 tree.
+Native-library chatter (absl W0000 lines, TFLite delegate notices) is filtered out.
+Section headers are UTC; structlog lines carry the host's local clock (UTC-0700).
+
+### 2026-12-12T06:53:20Z  register the VG-02 fixture models in this environment's store
+$ uv run python scripts/model_release.py fixture-models --store data/staging/vg03-fixture/releases
+registered gesture-fixture@baseline-1           artifact 8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090  manifest 968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7
+registered gesture-fixture@candidate-pass-1     artifact e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f  manifest 6908bfe1f3d75024203ff17d5a1578ed118110f430609ad490cd790c68f7bd35
+registered gesture-fixture@candidate-degraded-1 artifact 7323bd9356b9094f2490543b35b0982c47f125daab180a50bbe65bc7da354bad  manifest 79ce57446cd04114dbfe5b9e02c9265b158cfa4f43a4c295b532f6df421b3c5f
+[exit 0]
+
+### 2026-12-12T06:53:22Z  gate evidence: passing candidate
+$ uv run python scripts/model_release.py evaluate --mode fixture --store data/staging/vg03-fixture/releases --baseline gesture-fixture@baseline-1 --candidate gesture-fixture@candidate-pass-1 --out data/staging/vg03-fixture/evidence/pass.json
+baseline    gesture-fixture@baseline-1           acc 1.000 macroF1 1.000 critP 1.000/12 critR 1.000/12 failed 0
+candidate   gesture-fixture@candidate-pass-1     acc 1.000 macroF1 1.000 critP 1.000/12 critR 1.000/12 failed 0
+decision    PASS  (authorizes fixture-staging)
+baseline    gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+candidate   gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+mode        fixture  cohort c7cf885030710726  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  pass         macro_f1             drop +0.0000 vs limit 0.01
+  pass         critical_precision   drop +0.0000 vs limit 0.01
+  pass         critical_recall      drop +0.0000 vs limit 0.02
+  not_gated    latency_p95          not measured
+report      sha256 9b031121045ef5eb8ad73f10fca85a3b2885b31c6c4d3f4772f8fa5aa2a68a4c
+[exit 0]
+
+### 2026-12-12T06:53:24Z  gate evidence: degraded candidate
+$ uv run python scripts/model_release.py evaluate --mode fixture --store data/staging/vg03-fixture/releases --baseline gesture-fixture@baseline-1 --candidate gesture-fixture@candidate-degraded-1 --out data/staging/vg03-fixture/evidence/degraded.json
+baseline    gesture-fixture@baseline-1           acc 1.000 macroF1 1.000 critP 1.000/12 critR 1.000/12 failed 0
+candidate   gesture-fixture@candidate-degraded-1 acc 0.800 macroF1 0.750 critP 0.000/12 critR 0.000/12 failed 0
+decision    FAIL
+baseline    gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+candidate   gesture-fixture@candidate-degraded-1  manifest 79ce57446cd04114
+mode        fixture  cohort c7cf885030710726  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  fail         macro_f1             drop +0.2500 vs limit 0.01
+  fail         critical_precision   drop +1.0000 vs limit 0.01
+  fail         critical_recall      drop +1.0000 vs limit 0.02
+  not_gated    latency_p95          not measured
+report      sha256 38d182ba77c334f6f274576379ce992257dde6048ade2705485672a8d398c22c
+[exit 2]
+
+### 2026-12-12T06:53:25Z  status before bootstrap (no state yet)
+$ uv run python scripts/model_release.py status --state-dir data/staging/vg03-fixture
+no state    no staging state in vg03-fixture (run bootstrap first)
+[exit 4]
+
+### 2026-12-12T06:53:27Z  bootstrap the verified fixture baseline
+$ uv run python scripts/model_release.py bootstrap --state-dir data/staging/vg03-fixture --namespace fixture-staging --release gesture-fixture@baseline-1 --operation-id drill-boot-1
+applied     bootstrap
+event       #1 bootstrap  generation 0 -> 1  operation drill-boot-1  2026-12-12T06:53:28.328Z
+            (empty) -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+bootstrap   explicitly selected baseline, no gate evidence
+next        sessions already running keep the release they loaded;
+            start a NEW session, then check its observed version with `status`
+[exit 0]
+
+### 2026-12-12T06:53:28Z  status BEFORE (generation 1)
+$ uv run python scripts/model_release.py status --state-dir data/staging/vg03-fixture
+namespace   fixture-staging  (vg-staging-state/1)
+generation  1
+active      gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+previous    -  manifest -
+last event  #1 bootstrap  generation 0 -> 1  operation drill-boot-1  2026-12-12T06:53:28.328Z
+            (empty) -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+bootstrap   explicitly selected baseline, no gate evidence
+history     1 applied, 0 refused
+sessions    0 loads (selected = active above; observed = what a session ran)
+[exit 0]
+
+### 2026-12-12T06:53:29Z  attempt the failing candidate
+$ uv run python scripts/model_release.py activate --state-dir data/staging/vg03-fixture --namespace fixture-staging --release gesture-fixture@candidate-degraded-1 --evidence data/staging/vg03-fixture/evidence/degraded.json --expected-generation 1 --operation-id drill-act-degraded
+refused     gate decision is fail (macro_f1, critical_precision, critical_recall)
+unchanged   generation 1, active gesture-fixture@baseline-1
+[exit 4]
+
+### 2026-12-12T06:53:30Z  pointer after the refusal (unchanged)
+$ uv run python scripts/model_release.py status --state-dir data/staging/vg03-fixture
+namespace   fixture-staging  (vg-staging-state/1)
+generation  1
+active      gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+previous    -  manifest -
+last event  #1 bootstrap  generation 0 -> 1  operation drill-boot-1  2026-12-12T06:53:28.328Z
+            (empty) -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+bootstrap   explicitly selected baseline, no gate evidence
+history     1 applied, 1 refused
+            last refusal #1 activate gesture-fixture@candidate-degraded-1: gate decision is fail (macro_f1, critical_precision, critical_recall)
+sessions    0 loads (selected = active above; observed = what a session ran)
+[exit 0]
+
+### 2026-12-12T06:53:32Z  session A on the baseline
+$ uv run python scripts/model_release.py probe-session --state-dir data/staging/vg03-fixture --video data/staging/vg03-fixture/probe/clip.mp4
+2026-12-11 23:53:46 [info     ] gesture_release_bound          artifact_sha256=8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090 generation=1 load_id=1 manifest_sha256=968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7 namespace=fixture-staging ref=gesture-fixture@baseline-1
+2026-12-11 23:53:46 [info     ] gesture_release_session        generation=1 load_id=1 ref=gesture-fixture@baseline-1 session_id=9cc9dbb3-913d-4c91-8d36-d5a2e9e2c1d3
+2026-12-11 23:53:47 [info     ] gesture_release_observed       class=peace confidence=0.9688 generation=1 gesture=peace load_id=1 ref=gesture-fixture@baseline-1
+Loading <repo>\models\yolov8s_480_int8_openvino_model for OpenVINO inference...
+Using OpenVINO LATENCY mode for batch=1 inference on (CPU)...
+session     9cc9dbb3-913d-4c91-8d36-d5a2e9e2c1d3  frames 10  error -
+bound       gesture-fixture@baseline-1  generation 1  manifest 968c3edd8ee96566
+artifact    8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090
+  load #1  session 9cc9dbb3  gen 1  gesture-fixture@baseline-1  loaded  observed peace 0.9688 (peace)
+[exit 0]
+
+### 2026-12-12T06:53:50Z  activate the passing candidate
+$ uv run python scripts/model_release.py activate --state-dir data/staging/vg03-fixture --namespace fixture-staging --release gesture-fixture@candidate-pass-1 --evidence data/staging/vg03-fixture/evidence/pass.json --expected-generation 1 --operation-id drill-act-pass
+applied     activate
+event       #2 activate  generation 1 -> 2  operation drill-act-pass  2026-12-12T06:53:52.001Z
+            gesture-fixture@baseline-1 -> gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+evidence    pass (fixture), authorizes fixture-staging  report 9b031121045ef5eb  policy 34b778454efaf0db  file 7d1aec9498e36aaf
+next        sessions already running keep the release they loaded;
+            start a NEW session, then check its observed version with `status`
+[exit 0]
+
+### 2026-12-12T06:53:52Z  repeat the same operation (no-op)
+$ uv run python scripts/model_release.py activate --state-dir data/staging/vg03-fixture --namespace fixture-staging --release gesture-fixture@candidate-pass-1 --evidence data/staging/vg03-fixture/evidence/pass.json --expected-generation 1 --operation-id drill-act-pass
+unchanged   operation drill-act-pass was already applied; nothing changed
+event       #2 activate  generation 1 -> 2  operation drill-act-pass  2026-12-12T06:53:52.001Z
+            gesture-fixture@baseline-1 -> gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+evidence    pass (fixture), authorizes fixture-staging  report 9b031121045ef5eb  policy 34b778454efaf0db  file 7d1aec9498e36aaf
+[exit 0]
+
+### 2026-12-12T06:53:53Z  stale generation from another operator
+$ uv run python scripts/model_release.py activate --state-dir data/staging/vg03-fixture --namespace fixture-staging --release gesture-fixture@candidate-pass-1 --evidence data/staging/vg03-fixture/evidence/pass.json --expected-generation 1 --operation-id drill-act-pass-2
+refused     stale generation: expected 1, current is 2
+unchanged   generation 2, active gesture-fixture@candidate-pass-1
+[exit 4]
+
+### 2026-12-12T06:53:54Z  session B started after activation
+$ uv run python scripts/model_release.py probe-session --state-dir data/staging/vg03-fixture --video data/staging/vg03-fixture/probe/clip.mp4
+2026-12-11 23:54:05 [info     ] gesture_release_bound          artifact_sha256=e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f generation=2 load_id=2 manifest_sha256=6908bfe1f3d75024203ff17d5a1578ed118110f430609ad490cd790c68f7bd35 namespace=fixture-staging ref=gesture-fixture@candidate-pass-1
+2026-12-11 23:54:05 [info     ] gesture_release_session        generation=2 load_id=2 ref=gesture-fixture@candidate-pass-1 session_id=8001e18b-8ce6-41c7-8490-704ef74ca6a3
+2026-12-11 23:54:05 [info     ] gesture_release_observed       class=peace confidence=0.9866 generation=2 gesture=peace load_id=2 ref=gesture-fixture@candidate-pass-1
+Loading <repo>\models\yolov8s_480_int8_openvino_model for OpenVINO inference...
+Using OpenVINO LATENCY mode for batch=1 inference on (CPU)...
+session     8001e18b-8ce6-41c7-8490-704ef74ca6a3  frames 10  error -
+bound       gesture-fixture@candidate-pass-1  generation 2  manifest 6908bfe1f3d75024
+artifact    e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f
+  load #2  session 8001e18b  gen 2  gesture-fixture@candidate-pass-1  loaded  observed peace 0.9866 (peace)
+[exit 0]
+
+### 2026-12-12T06:54:09Z  roll back
+$ uv run python scripts/model_release.py rollback --state-dir data/staging/vg03-fixture --namespace fixture-staging --expected-generation 2 --operation-id drill-rollback-1
+applied     rollback
+event       #3 rollback  generation 2 -> 3  operation drill-rollback-1  2026-12-12T06:54:10.531Z
+            gesture-fixture@candidate-pass-1 -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+rolled back gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+next        sessions already running keep the release they loaded;
+            start a NEW session, then check its observed version with `status`
+[exit 0]
+
+### 2026-12-12T06:54:10Z  session C started after rollback
+$ uv run python scripts/model_release.py probe-session --state-dir data/staging/vg03-fixture --video data/staging/vg03-fixture/probe/clip.mp4
+2026-12-11 23:54:21 [info     ] gesture_release_bound          artifact_sha256=8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090 generation=3 load_id=3 manifest_sha256=968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7 namespace=fixture-staging ref=gesture-fixture@baseline-1
+2026-12-11 23:54:21 [info     ] gesture_release_session        generation=3 load_id=3 ref=gesture-fixture@baseline-1 session_id=5be90ac5-ed9c-415d-8872-ab5ca3b504d4
+2026-12-11 23:54:21 [info     ] gesture_release_observed       class=peace confidence=0.9688 generation=3 gesture=peace load_id=3 ref=gesture-fixture@baseline-1
+Loading <repo>\models\yolov8s_480_int8_openvino_model for OpenVINO inference...
+Using OpenVINO LATENCY mode for batch=1 inference on (CPU)...
+session     5be90ac5-ed9c-415d-8872-ab5ca3b504d4  frames 10  error -
+bound       gesture-fixture@baseline-1  generation 3  manifest 968c3edd8ee96566
+artifact    8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090
+  load #3  session 5be90ac5  gen 3  gesture-fixture@baseline-1  loaded  observed peace 0.9688 (peace)
+[exit 0]
+
+### 2026-12-12T06:54:25Z  status AFTER (generation 3)
+$ uv run python scripts/model_release.py status --state-dir data/staging/vg03-fixture
+namespace   fixture-staging  (vg-staging-state/1)
+generation  3
+active      gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+previous    -  manifest -
+last event  #3 rollback  generation 2 -> 3  operation drill-rollback-1  2026-12-12T06:54:10.531Z
+            gesture-fixture@candidate-pass-1 -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+rolled back gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+history     3 applied, 2 refused
+            last refusal #2 activate gesture-fixture@candidate-pass-1: stale generation: expected 1, current is 2
+sessions    3 loads (selected = active above; observed = what a session ran)
+  load #1  session 9cc9dbb3  gen 1  gesture-fixture@baseline-1  loaded  observed peace 0.9688 (peace)
+  load #2  session 8001e18b  gen 2  gesture-fixture@candidate-pass-1  loaded  observed peace 0.9866 (peace)
+  load #3  session 5be90ac5  gen 3  gesture-fixture@baseline-1  loaded  observed peace 0.9688 (peace)
+[exit 0]
+
+### 2026-12-12T06:54:26Z  readiness failure: active artifact corrupted in a disposable copy
+$ uv run python scripts/model_release.py probe-session --state-dir data/staging/vg03-broken --video data/staging/vg03-broken/probe/clip.mp4
+2026-12-11 23:54:37 [error    ] gesture_release_load_failed    generation=3 load_id=4 reason='gesture-fixture@baseline-1: artifact bytes do not match their digest' ref=gesture-fixture@baseline-1
+not ready   staging release not ready: gesture-fixture@baseline-1: artifact bytes do not match their digest
+  load #4  session -  gen 3  gesture-fixture@baseline-1  failed  gesture-fixture@baseline-1: artifact bytes do not match their digest
+[exit 5]
+
+### 2026-12-12T06:54:38Z  the copy records the failed load; its pointer is unchanged
+$ uv run python scripts/model_release.py status --state-dir data/staging/vg03-broken
+namespace   fixture-staging  (vg-staging-state/1)
+generation  3
+active      gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+previous    -  manifest -
+last event  #3 rollback  generation 2 -> 3  operation drill-rollback-1  2026-12-12T06:54:10.531Z
+            gesture-fixture@candidate-pass-1 -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+rolled back gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+history     3 applied, 2 refused
+            last refusal #2 activate gesture-fixture@candidate-pass-1: stale generation: expected 1, current is 2
+sessions    4 loads (selected = active above; observed = what a session ran)
+  load #1  session 9cc9dbb3  gen 1  gesture-fixture@baseline-1  loaded  observed peace 0.9688 (peace)
+  load #2  session 8001e18b  gen 2  gesture-fixture@candidate-pass-1  loaded  observed peace 0.9866 (peace)
+  load #3  session 5be90ac5  gen 3  gesture-fixture@baseline-1  loaded  observed peace 0.9688 (peace)
+  load #4  session -  gen 3  gesture-fixture@baseline-1  failed  gesture-fixture@baseline-1: artifact bytes do not match their digest
+[exit 0]
+
+### 2026-12-12T06:54:39Z  recovery, wrong way: re-registering cannot overwrite the corrupt copy
+$ uv run python scripts/model_release.py fixture-models --store data/staging/vg03-broken/releases
+refused: stored artifact 8db8e21bc0f3 is corrupt; refusing to overwrite it
+[exit 3]
+
+### 2026-12-12T06:54:40Z  recovery: delete the corrupt copy (read-only file)
+$ rm -f data/staging/vg03-broken/releases/artifacts/sha256/8db8e21b….npz
+[exit 0]
+
+### 2026-12-12T06:54:41Z  recovery: re-register; the store re-copies the identical bytes
+$ uv run python scripts/model_release.py fixture-models --store data/staging/vg03-broken/releases
+registered gesture-fixture@baseline-1           artifact 8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090  manifest 968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7
+registered gesture-fixture@candidate-pass-1     artifact e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f  manifest 6908bfe1f3d75024203ff17d5a1578ed118110f430609ad490cd790c68f7bd35
+registered gesture-fixture@candidate-degraded-1 artifact 7323bd9356b9094f2490543b35b0982c47f125daab180a50bbe65bc7da354bad  manifest 79ce57446cd04114dbfe5b9e02c9265b158cfa4f43a4c295b532f6df421b3c5f
+[exit 0]
+
+### 2026-12-12T06:54:42Z  recovery: a new session loads the active release again
+$ uv run python scripts/model_release.py probe-session --state-dir data/staging/vg03-broken --video data/staging/vg03-broken/probe/clip.mp4
+2026-12-11 23:54:53 [info     ] gesture_release_bound          artifact_sha256=8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090 generation=3 load_id=5 manifest_sha256=968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7 namespace=fixture-staging ref=gesture-fixture@baseline-1
+2026-12-11 23:54:53 [info     ] gesture_release_session        generation=3 load_id=5 ref=gesture-fixture@baseline-1 session_id=e3c41970-0ae7-42e9-a9ab-36fa5acf3ece
+2026-12-11 23:54:54 [info     ] gesture_release_observed       class=peace confidence=0.9688 generation=3 gesture=peace load_id=5 ref=gesture-fixture@baseline-1
+Loading <repo>\models\yolov8s_480_int8_openvino_model for OpenVINO inference...
+Using OpenVINO LATENCY mode for batch=1 inference on (CPU)...
+session     e3c41970-0ae7-42e9-a9ab-36fa5acf3ece  frames 10  error -
+bound       gesture-fixture@baseline-1  generation 3  manifest 968c3edd8ee96566
+artifact    8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090
+  load #5  session e3c41970  gen 3  gesture-fixture@baseline-1  loaded  observed peace 0.9688 (peace)
+[exit 0]
+

@@ -1,5 +1,5 @@
 """Gesture model release tooling: the frozen-spec baseline (VG-01), the release store,
-paired evaluation and gate (VG-02).
+paired evaluation and gate (VG-02), staging activation and rollback (VG-03).
 
     uv run python scripts/model_release.py make-fixture
     uv run python scripts/model_release.py baseline --mode fixture \\
@@ -14,10 +14,24 @@ paired evaluation and gate (VG-02).
         --baseline gesture-fixture@baseline-1 --candidate gesture-fixture@candidate-pass-1 --out r.json
     uv run python scripts/model_release.py gate --result r.json
 
+    S=data/staging/fixture   # one directory per staging environment; it git-ignores itself
+    uv run python scripts/model_release.py fixture-models --store $S/releases
+    uv run python scripts/model_release.py bootstrap --state-dir $S --namespace fixture-staging \\
+        --release gesture-fixture@baseline-1 --operation-id boot-1
+    uv run python scripts/model_release.py activate --state-dir $S --namespace fixture-staging \\
+        --release gesture-fixture@candidate-pass-1 --evidence r.json --expected-generation 1 \\
+        --operation-id act-1
+    uv run python scripts/model_release.py rollback --state-dir $S --namespace fixture-staging \\
+        --expected-generation 2 --operation-id rb-1
+    uv run python scripts/model_release.py status --state-dir $S
+    uv run python scripts/model_release.py probe-session --state-dir $S --video clip.mp4
+
 ``--mode fixture`` scores the authored cohort in ``backend/model_release/fixtures`` (no data,
 no camera). ``--mode heldout`` scores HaGRIDv2 test-subject hands from the landmark cache that
 ``scripts/train_gestures.py`` writes (``data/training/hagrid/landmarks.npz``). The rules arm
-needs 3D world landmarks, so it runs on the fixture only. See docs/model-release/.
+needs 3D world landmarks, so it runs on the fixture only. Staging mutations exit 0 when
+applied (or already applied by the same operation), 4 when refused (nothing changed);
+``probe-session`` exits 5 when the release cannot be bound. See docs/model-release/.
 """
 
 from __future__ import annotations
@@ -28,13 +42,18 @@ import os
 import platform
 import subprocess
 import sys
+from collections.abc import Callable
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import numpy as np
 
-from backend.config import ROOT_DIR
+from backend.config import ROOT_DIR, get_settings
+from backend.core.events import VGEvent
+from backend.model_release import staging
 from backend.model_release.arms import Arm, LearnedArm, RulesArm
 from backend.model_release.baseline import run_baseline
 from backend.model_release.cohort import FIXTURE_V1, load_fixture, load_heldout, write_fixture
@@ -43,6 +62,15 @@ from backend.model_release.fixture_models import install_fixture_models
 from backend.model_release.gate import decide, load_policy, reject_unscorable
 from backend.model_release.schemas import EvaluationReport, GateDecision, Thresholds
 from backend.model_release.spec import load_spec
+from backend.model_release.state import (
+    NAMESPACES,
+    Event,
+    Load,
+    RefusedError,
+    ReleaseNotReadyError,
+    ReleaseState,
+    StateError,
+)
 from backend.model_release.store import ArtifactError, ReleaseStore, register_artifact
 
 DEFAULT_CACHE = ROOT_DIR / "data" / "training" / "hagrid" / "landmarks.npz"
@@ -231,7 +259,11 @@ def cmd_register(args: argparse.Namespace) -> int:
 
 def cmd_fixture_models(args: argparse.Namespace) -> int:
     spec = load_spec(args.spec)
-    manifests = install_fixture_models(ReleaseStore(args.store), spec, args.store / "work")
+    try:
+        manifests = install_fixture_models(ReleaseStore(args.store), spec, args.store / "work")
+    except ArtifactError as exc:
+        print(f"refused: {exc}")
+        return 3
     for manifest in manifests.values():
         print(
             f"registered {manifest.ref:<36} artifact {manifest.artifact.sha256}  manifest {manifest.digest}"
@@ -295,6 +327,198 @@ def cmd_gate(args: argparse.Namespace) -> int:
     return EXIT[recomputed.decision] if same else 1
 
 
+EXIT_REFUSED, EXIT_NOT_READY = 4, 5
+
+
+def short(value: str | None, n: int = 16) -> str:
+    return "-" if value is None else value[:n]
+
+
+def event_lines(event: Event) -> list[str]:
+    lines = [
+        f"event       #{event.event_id} {event.action}  generation {event.generation_before} ->"
+        f" {event.generation_after}  operation {event.operation_id}  {event.created_utc}",
+        f"            {event.from_ref or '(empty)'} -> {event.to_ref}"
+        f"  manifest {short(event.to_manifest_sha256)}",
+    ]
+    ev = event.evidence
+    if event.action == "activate":
+        lines.append(
+            f"evidence    {ev['decision']} ({ev['mode']}), authorizes {ev['authorizes']}"
+            f"  report {short(ev['report_sha256'])}  policy {short(ev['policy_sha256'])}"
+            f"  file {short(ev['evidence_file_sha256'])}"
+        )
+    elif event.action == "rollback":
+        lines.append(f"rolled back {ev['rolled_back']}  manifest {short(ev['rolled_back_manifest_sha256'])}")
+    else:
+        lines.append(f"bootstrap   {ev['bootstrap']}")
+    return lines
+
+
+def load_line(load: Load) -> str:
+    seen = load.observed
+    observed = (
+        f"observed {seen['class']} {seen['confidence']:.4f} ({seen['gesture']})"
+        if seen is not None
+        else "observed - (no hand prediction yet)"
+    )
+    detail = f"  {load.detail}" if load.status == "failed" else f"  {observed}"
+    return (
+        f"  load #{load.load_id}  session {short(load.session_id, 8)}  gen {load.generation}"
+        f"  {load.ref or '(none)'}  {load.status}{detail}"
+    )
+
+
+def status_lines(state: ReleaseState, loads: int = 5) -> list[str]:
+    meta, pointer = state.meta(), state.pointer()
+    events, refusals = state.events(), state.refusals()
+    lines = [
+        f"namespace   {meta['namespace']}  ({meta['schema_id']})",
+        f"generation  {pointer.generation}",
+        f"active      {pointer.active_ref or '-'}  manifest {short(pointer.active_manifest_sha256)}",
+        f"previous    {pointer.previous_ref or '-'}  manifest {short(pointer.previous_manifest_sha256)}",
+    ]
+    if events:
+        first, *rest = event_lines(events[-1])
+        lines += ["last event  " + first.removeprefix("event").lstrip(), *rest]
+    lines.append(f"history     {len(events)} applied, {len(refusals)} refused")
+    if refusals:
+        r = refusals[-1]
+        target = f" {r.target_ref}" if r.target_ref else ""
+        lines.append(f"            last refusal #{r.refusal_id} {r.action}{target}: {r.reason}")
+    recorded = state.loads()
+    lines.append(
+        f"sessions    {len(recorded)} loads (selected = active above; observed = what a session ran)"
+    )
+    lines += [load_line(load) for load in recorded[-loads:]]
+    return lines
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    try:
+        state = ReleaseState.open(args.state_dir)
+    except StateError as exc:
+        print(f"no state    {exc}")
+        return EXIT_REFUSED
+    if args.json:
+        dump = {
+            "meta": state.meta(),
+            "pointer": asdict(state.pointer()),
+            "events": [asdict(e) for e in state.events()],
+            "refusals": [asdict(r) for r in state.refusals()],
+            "loads": [asdict(load) for load in state.loads()],
+        }
+        print(json.dumps(dump, indent=1))
+    else:
+        print("\n".join(status_lines(state)))
+    return 0
+
+
+def report_transition(args: argparse.Namespace, run: Callable[[], tuple[Event, bool]]) -> int:
+    try:
+        event, repeated = run()
+    except RefusedError as exc:
+        print(f"refused     {exc}")
+        try:
+            pointer = ReleaseState.open(args.state_dir).pointer()
+            print(f"unchanged   generation {pointer.generation}, active {pointer.active_ref or '-'}")
+        except StateError:
+            print("unchanged   no staging state exists")
+        return EXIT_REFUSED
+    if repeated:
+        print(f"unchanged   operation {event.operation_id} was already applied; nothing changed")
+    else:
+        print(f"applied     {event.action}")
+    print("\n".join(event_lines(event)))
+    if not repeated:
+        print("next        sessions already running keep the release they loaded;")
+        print("            start a NEW session, then check its observed version with `status`")
+    return 0
+
+
+def cmd_bootstrap(args: argparse.Namespace) -> int:
+    return report_transition(
+        args, lambda: staging.bootstrap(args.state_dir, args.namespace, args.release, args.operation_id)
+    )
+
+
+def cmd_activate(args: argparse.Namespace) -> int:
+    policy = load_policy(args.policy)
+    return report_transition(
+        args,
+        lambda: staging.activate(
+            args.state_dir,
+            args.namespace,
+            args.release,
+            args.evidence,
+            args.expected_generation,
+            args.operation_id,
+            policy=policy,
+        ),
+    )
+
+
+def cmd_rollback(args: argparse.Namespace) -> int:
+    return report_transition(
+        args,
+        lambda: staging.rollback(args.state_dir, args.namespace, args.expected_generation, args.operation_id),
+    )
+
+
+class Collected:
+    """In-memory event sink: the probe writes no session data."""
+
+    def __init__(self) -> None:
+        self.events: list[VGEvent] = []
+
+    def emit(self, event: VGEvent) -> None:
+        self.events.append(event)
+
+
+def cmd_probe_session(args: argparse.Namespace) -> int:
+    """Start one session the way the API does (PipelineManager.start with the default perceptor
+    factory) on a video file, with staging release control on, and report what it loaded."""
+    from backend.core.rules import RuleProfile
+    from backend.core.types import SourceType
+    from backend.pipeline.manager import PipelineManager
+
+    settings = get_settings().model_copy(update={"release_staging_dir": args.state_dir})
+    session_id = uuid4()
+    manager = PipelineManager(settings, Collected())
+    try:
+        runner = manager.start(
+            session_id,
+            SourceType.FILE,
+            str(args.video),
+            args.fps,
+            RuleProfile(name="release_probe", rules=[]),
+        )
+    except ReleaseNotReadyError as exc:
+        print(f"not ready   {exc}")
+        loads = (
+            ReleaseState.open(args.state_dir).loads() if (args.state_dir / "state.sqlite3").is_file() else []
+        )
+        if loads and loads[-1].status == "failed":
+            print(load_line(loads[-1]))
+        return EXIT_NOT_READY
+    try:
+        runner.join(args.timeout)
+    finally:
+        manager.shutdown()
+    load = next(
+        (x for x in reversed(ReleaseState.open(args.state_dir).loads()) if x.session_id == str(session_id)),
+        None,
+    )
+    print(f"session     {session_id}  frames {runner.stats.frames}  error {runner.error or '-'}")
+    if load is None:
+        print("load        none recorded for this session")
+        return 1
+    print(f"bound       {load.ref}  generation {load.generation}  manifest {short(load.manifest_sha256)}")
+    print(f"artifact    {load.artifact_sha256}")
+    print(load_line(load))
+    return 0 if load.status == "loaded" else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -348,6 +572,39 @@ def main(argv: list[str] | None = None) -> int:
     gt.add_argument("--policy", type=Path, default=None)
     common(gt)
 
+    def state_dir(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--state-dir", type=Path, required=True, help="the staging environment's directory")
+
+    def mutation(p: argparse.ArgumentParser, *, generation: bool = True) -> None:
+        state_dir(p)
+        p.add_argument("--namespace", choices=NAMESPACES, required=True)
+        p.add_argument("--operation-id", required=True, help="repeat it to retry the same operation safely")
+        if generation:
+            p.add_argument("--expected-generation", type=int, required=True)
+
+    st = sub.add_parser("status", help="active/previous release, generation, history and session loads")
+    state_dir(st)
+    st.add_argument("--json", action="store_true")
+
+    bs = sub.add_parser("bootstrap", help="create an empty staging state and activate a verified baseline")
+    mutation(bs, generation=False)
+    bs.add_argument("--release", required=True, help="MODEL_ID@VERSION registered in <state-dir>/releases")
+
+    ac = sub.add_parser("activate", help="activate a candidate with passing gate evidence for this namespace")
+    mutation(ac)
+    ac.add_argument("--release", required=True, help="MODEL_ID@VERSION, the evidence's candidate")
+    ac.add_argument("--evidence", type=Path, required=True, help="the evaluate --out file")
+    ac.add_argument("--policy", type=Path, default=None)
+
+    rb = sub.add_parser("rollback", help="make the previous release active again")
+    mutation(rb)
+
+    pr = sub.add_parser("probe-session", help="start one staging session on a video and report its load")
+    state_dir(pr)
+    pr.add_argument("--video", type=Path, required=True)
+    pr.add_argument("--fps", type=float, default=5.0)
+    pr.add_argument("--timeout", type=float, default=300.0, help="seconds to wait for the video to finish")
+
     args = parser.parse_args(argv)
     if args.command == "make-fixture":
         print(f"wrote {write_fixture(args.out).name}")
@@ -358,6 +615,11 @@ def main(argv: list[str] | None = None) -> int:
         "fixture-models": cmd_fixture_models,
         "evaluate": cmd_evaluate,
         "gate": cmd_gate,
+        "status": cmd_status,
+        "bootstrap": cmd_bootstrap,
+        "activate": cmd_activate,
+        "rollback": cmd_rollback,
+        "probe-session": cmd_probe_session,
     }
     return commands[args.command](args)
 

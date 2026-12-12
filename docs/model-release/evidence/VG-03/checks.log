@@ -1,0 +1,54 @@
+VG-03 local checks. Windows 11, Python 3.11.14, uv 0.9.26 (ee4f00362 2026-01-15).
+Postgres 16 (localhost:55432) and Redis 7 (localhost:6379) from docker compose, as CI's service containers.
+Tree: 95ee0ef + the VG-03 changes (committed right after these checks).
+
+### 2026-12-12T06:54:58Z  lint
+$ uv run ruff check .
+All checks passed!
+[exit 0]
+
+### 2026-12-12T06:54:59Z  format
+$ uv run ruff format --check .
+282 files already formatted
+[exit 0]
+
+### 2026-12-12T06:54:59Z  types
+$ uv run mypy backend scripts
+Success: no issues found in 132 source files
+[exit 0]
+
+### 2026-12-12T06:55:02Z  backend tests as CI runs them
+$ uv run pytest -m "not models and not camera" --cov=backend --cov-report=term --cov-fail-under=85 -q -p no:cacheprovider
+backend\model_release\__init__.py             0      0   100%
+backend\model_release\arms.py                63      0   100%
+backend\model_release\baseline.py            43      0   100%
+backend\model_release\cohort.py             131      0   100%
+backend\model_release\evaluate.py            48      0   100%
+backend\model_release\fixture_models.py      50      0   100%
+backend\model_release\gate.py               119      2    98%
+backend\model_release\metrics.py             37      0   100%
+backend\model_release\runtime.py             63      0   100%
+backend\model_release\schemas.py            115      0   100%
+backend\model_release\spec.py                48      0   100%
+backend\model_release\staging.py            142      0   100%
+backend\model_release\state.py              233      2    99%
+backend\model_release\store.py              153      2    99%
+TOTAL                                      8996    270    97%
+Required test coverage of 85% reached. Total coverage: 97.00%
+466 passed, 29 deselected, 5 warnings in 176.64s (0:02:56)
+[exit 0]
+
+### 2026-12-12T06:58:26Z  model-release tests, package coverage
+$ uv run pytest tests/test_model_release -q -p no:cacheprovider --cov=backend.model_release --cov-report=term
+TOTAL                                      1245      6    99%
+82 passed in 40.82s
+[exit 0]
+
+### 2026-12-12T06:59:13Z  docs site
+$ uv run --group docs mkdocs build --strict -d /tmp/vg03-site
+
+INFO    -  Cleaning site directory
+INFO    -  Building documentation to directory: <tmp>\vg03-site
+INFO    -  Documentation built in 1.30 seconds
+[exit 0]
+
