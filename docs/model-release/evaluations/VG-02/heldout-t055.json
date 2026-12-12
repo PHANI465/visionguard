@@ -1,0 +1,867 @@
+{
+ "report": {
+  "schema_id": "vg-gesture-eval-report/1",
+  "spec": {
+   "spec_id": "vg-gesture-eval",
+   "revision": 1,
+   "digest": "e237a6dffb5d17f226fc5be1a6cbed946f93b3ccefcfc6c1b13aa894faf85887"
+  },
+  "policy_sha256": "34b778454efaf0db8f98087a5bbb210d6e4b0bbe1eb59fe9760eb13cd9591ae5",
+  "mode": "heldout",
+  "evidence_label": "held-out: real HaGRIDv2 test-subject landmarks; gesture-only inference, not end-to-end",
+  "cohort": {
+   "cohort_id": "hagrid2-test-v1",
+   "mode": "heldout",
+   "cases": 233291,
+   "digest": "273f098c79d38f0c6f659debb81103d5d711ba0b01a6a96672873d3e424e7392",
+   "label_support": {
+    "open_palm": 24556,
+    "fist": 4877,
+    "point": 9526,
+    "peace": 24699,
+    "thumb": 9872,
+    "middle_finger": 4845,
+    "pinch": 4989,
+    "other": 149927
+   },
+   "distinct_groups": 4105,
+   "provenance": {
+    "source": "HaGRIDv2 annotations_with_landmarks, CC BY-SA 4.0",
+    "split": "test",
+    "cache_sha256": "c6a1162d22b06aed23380f794337908f890fbedbcc7f7b39c7fadc67d02b91b1",
+    "excluded_overlap_hands": 24,
+    "case_id_scheme": "row index in the landmark cache identified by cache_sha256"
+   }
+  },
+  "baseline": {
+   "role": "baseline",
+   "manifest": {
+    "schema_id": "vg-gesture-manifest/1",
+    "model_id": "gesture-mlp",
+    "version": "p3-2026-12-06",
+    "artifact": {
+     "format": "npz-gesture-mlp/1",
+     "sha256": "5903c8530f535532178ca01bf84186e4bb2a7bfe0c8c1bdc86a6d27c4612655a",
+     "bytes": 216872
+    },
+    "feature_schema": "vg-hand-features-62/1",
+    "label_schema": {
+     "classes": [
+      "call",
+      "dislike",
+      "fist",
+      "four",
+      "grabbing",
+      "grip",
+      "hand_heart",
+      "hand_heart2",
+      "holy",
+      "like",
+      "little_finger",
+      "middle_finger",
+      "mute",
+      "no_gesture",
+      "ok",
+      "one",
+      "palm",
+      "peace",
+      "point",
+      "rock",
+      "stop",
+      "take_picture",
+      "three",
+      "three2",
+      "three3",
+      "three_gun",
+      "thumb_index",
+      "thumb_index2",
+      "timeout",
+      "two_up",
+      "xsign"
+     ],
+     "classes_sha256": "16d05d8f8f257d832e1c53b8d6bc9c8e1d6822fbe0aa86535eb8c8b1f84c4237",
+     "label_map_sha256": "0565cc0bc9aef0eb69a73635aaba9204d6f73736b5cd521175f571fc3123d933"
+    },
+    "thresholds": {
+     "min_confidence": 0.6,
+     "middle_finger_confidence": 0.8
+    },
+    "test_only": false,
+    "provenance": {
+     "origin_commit": "7549b48de81b24daf34acd4b8d2d8a47a744b753+dirty",
+     "trained_by": "scripts/train_gestures.py",
+     "data": "HaGRIDv2-train-val",
+     "report": "docs/plan/reports/P3-gesture-model.md"
+    }
+   },
+   "manifest_sha256": "7af928550e9033988bd9a878cce505aa1c12b30251532b974637a8b83fb292ab",
+   "identity": {
+    "kind": "learned",
+    "artifact_name": "5903c8530f535532178ca01bf84186e4bb2a7bfe0c8c1bdc86a6d27c4612655a.npz",
+    "artifact_sha256": "5903c8530f535532178ca01bf84186e4bb2a7bfe0c8c1bdc86a6d27c4612655a",
+    "artifact_bytes": 216872,
+    "loader": "backend.hands.learned.GestureModel.load",
+    "loader_source_sha256": "da96a06b24bdf47d13e75df7ff76597045c0a48e75b187a8adc56af2df4be396",
+    "classes": 31,
+    "classes_sha256": "16d05d8f8f257d832e1c53b8d6bc9c8e1d6822fbe0aa86535eb8c8b1f84c4237",
+    "layers": [
+     [
+      62,
+      256
+     ],
+     [
+      256,
+      128
+     ],
+     [
+      128,
+      31
+     ]
+    ],
+    "temperature": 1.0868232250213623,
+    "thresholds": {
+     "min_confidence": 0.6,
+     "middle_finger_confidence": 0.8
+    },
+    "thresholds_sha256": "5c321ce763841e521f66955acafd7b0ae70e120ba39f6cbf593f9d41f6491f81"
+   },
+   "metrics": {
+    "cases": 233291,
+    "accuracy": 0.9899353168360545,
+    "macro_f1": 0.9832686333003997,
+    "macro_f1_labels": [
+     "open_palm",
+     "fist",
+     "point",
+     "peace",
+     "thumb",
+     "middle_finger",
+     "pinch",
+     "other"
+    ],
+    "critical": {
+     "label": "middle_finger",
+     "precision": 0.9947000211999152,
+     "precision_denominator": 4717,
+     "recall": 0.968421052631579,
+     "recall_denominator": 4845
+    },
+    "abstention_rate": 0.005182368801196788,
+    "fallback_rate": 0.0,
+    "per_label": {
+     "open_palm": {
+      "support": 24556,
+      "predicted": 24625,
+      "tp": 24396,
+      "precision": 0.9907005076142132,
+      "recall": 0.9934842808274963,
+      "f1": 0.9920904414306337
+     },
+     "fist": {
+      "support": 4877,
+      "predicted": 4801,
+      "tp": 4748,
+      "precision": 0.9889606332014164,
+      "recall": 0.973549313102317,
+      "f1": 0.9811944616656333
+     },
+     "point": {
+      "support": 9526,
+      "predicted": 9263,
+      "tp": 8947,
+      "precision": 0.9658857821440138,
+      "recall": 0.939218979634684,
+      "f1": 0.9523657459151631
+     },
+     "peace": {
+      "support": 24699,
+      "predicted": 24549,
+      "tp": 24435,
+      "precision": 0.9953562263228645,
+      "recall": 0.9893113081501276,
+      "f1": 0.9923245614035088
+     },
+     "thumb": {
+      "support": 9872,
+      "predicted": 9808,
+      "tp": 9637,
+      "precision": 0.9825652528548124,
+      "recall": 0.9761952998379254,
+      "f1": 0.979369918699187
+     },
+     "middle_finger": {
+      "support": 4845,
+      "predicted": 4717,
+      "tp": 4692,
+      "precision": 0.9947000211999152,
+      "recall": 0.968421052631579,
+      "f1": 0.9813846475632713
+     },
+     "pinch": {
+      "support": 4989,
+      "predicted": 5001,
+      "tp": 4969,
+      "precision": 0.9936012797440512,
+      "recall": 0.9959911805973141,
+      "f1": 0.9947947947947948
+     },
+     "other": {
+      "support": 149927,
+      "predicted": 150527,
+      "tp": 149119,
+      "precision": 0.9906461963634431,
+      "recall": 0.994610710545799,
+      "f1": 0.9926244949310045
+     }
+    },
+    "too_small_labels": []
+   },
+   "fine_slices": {
+    "call": {
+     "support": 9591,
+     "label_recall": 0.9956208945886769,
+     "too_small": false
+    },
+    "dislike": {
+     "support": 4932,
+     "label_recall": 0.9734387672343877,
+     "too_small": false
+    },
+    "fist": {
+     "support": 4877,
+     "label_recall": 0.973549313102317,
+     "too_small": false
+    },
+    "four": {
+     "support": 9645,
+     "label_recall": 0.9963711767755313,
+     "too_small": false
+    },
+    "grabbing": {
+     "support": 4837,
+     "label_recall": 0.9964854248501137,
+     "too_small": false
+    },
+    "grip": {
+     "support": 9520,
+     "label_recall": 0.9993697478991597,
+     "too_small": false
+    },
+    "hand_heart": {
+     "support": 17954,
+     "label_recall": 0.9983290631614125,
+     "too_small": false
+    },
+    "hand_heart2": {
+     "support": 5339,
+     "label_recall": 0.9958793781607043,
+     "too_small": false
+    },
+    "holy": {
+     "support": 5933,
+     "label_recall": 0.9974717680768582,
+     "too_small": false
+    },
+    "like": {
+     "support": 4940,
+     "label_recall": 0.9789473684210527,
+     "too_small": false
+    },
+    "little_finger": {
+     "support": 4918,
+     "label_recall": 0.9959333062220415,
+     "too_small": false
+    },
+    "middle_finger": {
+     "support": 4845,
+     "label_recall": 0.968421052631579,
+     "too_small": false
+    },
+    "mute": {
+     "support": 4922,
+     "label_recall": 0.9930922389272654,
+     "too_small": false
+    },
+    "no_gesture": {
+     "support": 30018,
+     "label_recall": 0.9899060563661803,
+     "too_small": false
+    },
+    "ok": {
+     "support": 4989,
+     "label_recall": 0.9959911805973141,
+     "too_small": false
+    },
+    "one": {
+     "support": 4943,
+     "label_recall": 0.9397127250657495,
+     "too_small": false
+    },
+    "palm": {
+     "support": 4991,
+     "label_recall": 0.9973953115608094,
+     "too_small": false
+    },
+    "peace": {
+     "support": 14845,
+     "label_recall": 0.9906365779723812,
+     "too_small": false
+    },
+    "point": {
+     "support": 4583,
+     "label_recall": 0.9386864499236308,
+     "too_small": false
+    },
+    "rock": {
+     "support": 4945,
+     "label_recall": 0.9979777553083923,
+     "too_small": false
+    },
+    "stop": {
+     "support": 9920,
+     "label_recall": 0.9887096774193549,
+     "too_small": false
+    },
+    "take_picture": {
+     "support": 7133,
+     "label_recall": 0.9890649095752138,
+     "too_small": false
+    },
+    "three": {
+     "support": 4965,
+     "label_recall": 0.9925478348439074,
+     "too_small": false
+    },
+    "three2": {
+     "support": 4972,
+     "label_recall": 0.9977876106194691,
+     "too_small": false
+    },
+    "three3": {
+     "support": 4973,
+     "label_recall": 0.9979891413633621,
+     "too_small": false
+    },
+    "three_gun": {
+     "support": 4968,
+     "label_recall": 0.9967793880837359,
+     "too_small": false
+    },
+    "thumb_index": {
+     "support": 4956,
+     "label_recall": 0.9965698143664246,
+     "too_small": false
+    },
+    "thumb_index2": {
+     "support": 9124,
+     "label_recall": 0.9934239368697939,
+     "too_small": false
+    },
+    "timeout": {
+     "support": 4905,
+     "label_recall": 0.9959225280326198,
+     "too_small": false
+    },
+    "two_up": {
+     "support": 9854,
+     "label_recall": 0.9873147960219201,
+     "too_small": false
+    },
+    "xsign": {
+     "support": 5954,
+     "label_recall": 0.9899227410144441,
+     "too_small": false
+    }
+   },
+   "predictions_sha256": "a71b48d3558be9c0775850df1134fccf1c180a7c7de459f7d70fae941c1768b6",
+   "failed_cases": 0,
+   "failed_case_ids": []
+  },
+  "candidate": {
+   "role": "candidate",
+   "manifest": {
+    "schema_id": "vg-gesture-manifest/1",
+    "model_id": "gesture-mlp",
+    "version": "p3-2026-12-06-t055",
+    "artifact": {
+     "format": "npz-gesture-mlp/1",
+     "sha256": "5903c8530f535532178ca01bf84186e4bb2a7bfe0c8c1bdc86a6d27c4612655a",
+     "bytes": 216872
+    },
+    "feature_schema": "vg-hand-features-62/1",
+    "label_schema": {
+     "classes": [
+      "call",
+      "dislike",
+      "fist",
+      "four",
+      "grabbing",
+      "grip",
+      "hand_heart",
+      "hand_heart2",
+      "holy",
+      "like",
+      "little_finger",
+      "middle_finger",
+      "mute",
+      "no_gesture",
+      "ok",
+      "one",
+      "palm",
+      "peace",
+      "point",
+      "rock",
+      "stop",
+      "take_picture",
+      "three",
+      "three2",
+      "three3",
+      "three_gun",
+      "thumb_index",
+      "thumb_index2",
+      "timeout",
+      "two_up",
+      "xsign"
+     ],
+     "classes_sha256": "16d05d8f8f257d832e1c53b8d6bc9c8e1d6822fbe0aa86535eb8c8b1f84c4237",
+     "label_map_sha256": "0565cc0bc9aef0eb69a73635aaba9204d6f73736b5cd521175f571fc3123d933"
+    },
+    "thresholds": {
+     "min_confidence": 0.55,
+     "middle_finger_confidence": 0.75
+    },
+    "test_only": false,
+    "provenance": {
+     "origin_commit": "7549b48de81b24daf34acd4b8d2d8a47a744b753+dirty",
+     "trained_by": "scripts/train_gestures.py",
+     "data": "HaGRIDv2-train-val",
+     "report": "docs/plan/reports/P3-gesture-model.md",
+     "change": "thresholds-only"
+    }
+   },
+   "manifest_sha256": "37dc07cd85bc72205406860730e61c0b9be0b59d02015a12b19617452cb71c29",
+   "identity": {
+    "kind": "learned",
+    "artifact_name": "5903c8530f535532178ca01bf84186e4bb2a7bfe0c8c1bdc86a6d27c4612655a.npz",
+    "artifact_sha256": "5903c8530f535532178ca01bf84186e4bb2a7bfe0c8c1bdc86a6d27c4612655a",
+    "artifact_bytes": 216872,
+    "loader": "backend.hands.learned.GestureModel.load",
+    "loader_source_sha256": "da96a06b24bdf47d13e75df7ff76597045c0a48e75b187a8adc56af2df4be396",
+    "classes": 31,
+    "classes_sha256": "16d05d8f8f257d832e1c53b8d6bc9c8e1d6822fbe0aa86535eb8c8b1f84c4237",
+    "layers": [
+     [
+      62,
+      256
+     ],
+     [
+      256,
+      128
+     ],
+     [
+      128,
+      31
+     ]
+    ],
+    "temperature": 1.0868232250213623,
+    "thresholds": {
+     "min_confidence": 0.55,
+     "middle_finger_confidence": 0.75
+    },
+    "thresholds_sha256": "33926b24ceb1d3956bbb6c8fdabbb03bf6d9d42fd560fb58c50cb91a2dfa34ea"
+   },
+   "metrics": {
+    "cases": 233291,
+    "accuracy": 0.989973895263855,
+    "macro_f1": 0.9833008370095339,
+    "macro_f1_labels": [
+     "open_palm",
+     "fist",
+     "point",
+     "peace",
+     "thumb",
+     "middle_finger",
+     "pinch",
+     "other"
+    ],
+    "critical": {
+     "label": "middle_finger",
+     "precision": 0.9923922231614539,
+     "precision_denominator": 4732,
+     "recall": 0.9692466460268317,
+     "recall_denominator": 4845
+    },
+    "abstention_rate": 0.004187902662340167,
+    "fallback_rate": 0.0,
+    "per_label": {
+     "open_palm": {
+      "support": 24556,
+      "predicted": 24663,
+      "tp": 24409,
+      "precision": 0.9897011717958075,
+      "recall": 0.9940136830102623,
+      "f1": 0.9918527397956073
+     },
+     "fist": {
+      "support": 4877,
+      "predicted": 4819,
+      "tp": 4761,
+      "precision": 0.987964307947707,
+      "recall": 0.9762148862005331,
+      "f1": 0.9820544554455445
+     },
+     "point": {
+      "support": 9526,
+      "predicted": 9354,
+      "tp": 8987,
+      "precision": 0.9607654479367116,
+      "recall": 0.9434180138568129,
+      "f1": 0.9520127118644068
+     },
+     "peace": {
+      "support": 24699,
+      "predicted": 24578,
+      "tp": 24455,
+      "precision": 0.9949955244527626,
+      "recall": 0.9901210575326936,
+      "f1": 0.9925523063498183
+     },
+     "thumb": {
+      "support": 9872,
+      "predicted": 9843,
+      "tp": 9658,
+      "precision": 0.9812049172000407,
+      "recall": 0.978322528363047,
+      "f1": 0.9797616028404768
+     },
+     "middle_finger": {
+      "support": 4845,
+      "predicted": 4732,
+      "tp": 4696,
+      "precision": 0.9923922231614539,
+      "recall": 0.9692466460268317,
+      "f1": 0.9806828860812363
+     },
+     "pinch": {
+      "support": 4989,
+      "predicted": 5007,
+      "tp": 4972,
+      "precision": 0.9930097862991811,
+      "recall": 0.996592503507717,
+      "f1": 0.9947979191676671
+     },
+     "other": {
+      "support": 149927,
+      "predicted": 150295,
+      "tp": 149014,
+      "precision": 0.9914767623673443,
+      "recall": 0.9939103697132604,
+      "f1": 0.9926920745315133
+     }
+    },
+    "too_small_labels": []
+   },
+   "fine_slices": {
+    "call": {
+     "support": 9591,
+     "label_recall": 0.9952038369304557,
+     "too_small": false
+    },
+    "dislike": {
+     "support": 4932,
+     "label_recall": 0.9754663422546634,
+     "too_small": false
+    },
+    "fist": {
+     "support": 4877,
+     "label_recall": 0.9762148862005331,
+     "too_small": false
+    },
+    "four": {
+     "support": 9645,
+     "label_recall": 0.9964748574390876,
+     "too_small": false
+    },
+    "grabbing": {
+     "support": 4837,
+     "label_recall": 0.9962786851354145,
+     "too_small": false
+    },
+    "grip": {
+     "support": 9520,
+     "label_recall": 0.9993697478991597,
+     "too_small": false
+    },
+    "hand_heart": {
+     "support": 17954,
+     "label_recall": 0.997994875793695,
+     "too_small": false
+    },
+    "hand_heart2": {
+     "support": 5339,
+     "label_recall": 0.9955047761753137,
+     "too_small": false
+    },
+    "holy": {
+     "support": 5933,
+     "label_recall": 0.9973032192819822,
+     "too_small": false
+    },
+    "like": {
+     "support": 4940,
+     "label_recall": 0.9811740890688259,
+     "too_small": false
+    },
+    "little_finger": {
+     "support": 4918,
+     "label_recall": 0.9953233021553477,
+     "too_small": false
+    },
+    "middle_finger": {
+     "support": 4845,
+     "label_recall": 0.9692466460268317,
+     "too_small": false
+    },
+    "mute": {
+     "support": 4922,
+     "label_recall": 0.9906542056074766,
+     "too_small": false
+    },
+    "no_gesture": {
+     "support": 30018,
+     "label_recall": 0.9887734026250916,
+     "too_small": false
+    },
+    "ok": {
+     "support": 4989,
+     "label_recall": 0.996592503507717,
+     "too_small": false
+    },
+    "one": {
+     "support": 4943,
+     "label_recall": 0.943151932025086,
+     "too_small": false
+    },
+    "palm": {
+     "support": 4991,
+     "label_recall": 0.9977960328591464,
+     "too_small": false
+    },
+    "peace": {
+     "support": 14845,
+     "label_recall": 0.9913775682047827,
+     "too_small": false
+    },
+    "point": {
+     "support": 4583,
+     "label_recall": 0.9437049967270347,
+     "too_small": false
+    },
+    "rock": {
+     "support": 4945,
+     "label_recall": 0.9977755308392315,
+     "too_small": false
+    },
+    "stop": {
+     "support": 9920,
+     "label_recall": 0.9897177419354839,
+     "too_small": false
+    },
+    "take_picture": {
+     "support": 7133,
+     "label_recall": 0.9865414271694939,
+     "too_small": false
+    },
+    "three": {
+     "support": 4965,
+     "label_recall": 0.9925478348439074,
+     "too_small": false
+    },
+    "three2": {
+     "support": 4972,
+     "label_recall": 0.997586484312148,
+     "too_small": false
+    },
+    "three3": {
+     "support": 4973,
+     "label_recall": 0.9975869696360345,
+     "too_small": false
+    },
+    "three_gun": {
+     "support": 4968,
+     "label_recall": 0.9965780998389694,
+     "too_small": false
+    },
+    "thumb_index": {
+     "support": 4956,
+     "label_recall": 0.9961662631154157,
+     "too_small": false
+    },
+    "thumb_index2": {
+     "support": 9124,
+     "label_recall": 0.9928759316089435,
+     "too_small": false
+    },
+    "timeout": {
+     "support": 4905,
+     "label_recall": 0.9951070336391438,
+     "too_small": false
+    },
+    "two_up": {
+     "support": 9854,
+     "label_recall": 0.9882281307083418,
+     "too_small": false
+    },
+    "xsign": {
+     "support": 5954,
+     "label_recall": 0.9885791064830366,
+     "too_small": false
+    }
+   },
+   "predictions_sha256": "9f1e9772744a377683a3dacb3461c7b1dbc1b42659f94ad121e4672a53da99ab",
+   "failed_cases": 0,
+   "failed_case_ids": []
+  },
+  "timing": {
+   "boundary": "GestureModel.predict(landmarks, aspect), one hand per call",
+   "order": "interleaved; the arm that runs first alternates per call",
+   "cases": 1000,
+   "warmup_calls": 200,
+   "repeats": 5,
+   "samples_per_arm": 5000,
+   "baseline": {
+    "p50": 940.65,
+    "p95": 1421.005,
+    "p99": 1855.9030000000023,
+    "mean": 812.09936
+   },
+   "candidate": {
+    "p50": 939.1,
+    "p95": 1437.52,
+    "p99": 1898.7200000000005,
+    "mean": 813.25216
+   },
+   "p95_ratio": 1.0116220562207732
+  },
+  "environment": {
+   "os": "Windows-10",
+   "machine": "AMD64",
+   "cpu": "12th Gen Intel(R) Core(TM) i5-1240P",
+   "logical_cpus": 16,
+   "python": "3.11.14",
+   "numpy": "1.26.4",
+   "blas": [
+    {
+     "user_api": "blas",
+     "internal_api": "openblas",
+     "version": "0.3.23.dev",
+     "num_threads": 16,
+     "threading_layer": "pthreads"
+    }
+   ],
+   "thread_env": {
+    "OMP_NUM_THREADS": null,
+    "OPENBLAS_NUM_THREADS": null,
+    "MKL_NUM_THREADS": null
+   }
+  },
+  "origin_commit": "7549b48de81b24daf34acd4b8d2d8a47a744b753+dirty",
+  "created_utc": "2026-12-12T05:11:59Z"
+ },
+ "decision": {
+  "schema_id": "vg-gesture-gate/1",
+  "decision": "pass",
+  "reasons": [],
+  "checks": [
+   {
+    "check": "identity",
+    "status": "pass",
+    "detail": "all identities bind",
+    "values": {}
+   },
+   {
+    "check": "finite_metrics",
+    "status": "pass",
+    "detail": "required metrics finite",
+    "values": {}
+   },
+   {
+    "check": "failed_cases",
+    "status": "pass",
+    "detail": "every case scored by both arms",
+    "values": {
+     "baseline": 0,
+     "candidate": 0
+    }
+   },
+   {
+    "check": "cohort_support",
+    "status": "pass",
+    "detail": "support meets the policy",
+    "values": {
+     "min_true_per_label": 20,
+     "min_predicted_critical": 20,
+     "predicted_critical": {
+      "baseline": 4717,
+      "candidate": 4732
+     },
+     "distinct_groups": 4105
+    }
+   },
+   {
+    "check": "macro_f1",
+    "status": "pass",
+    "detail": "drop -0.0000 vs limit 0.01",
+    "values": {
+     "baseline": 0.9832686333003997,
+     "candidate": 0.9833008370095339,
+     "drop": -3.220370913414872e-05,
+     "limit": 0.01
+    }
+   },
+   {
+    "check": "critical_precision",
+    "status": "pass",
+    "detail": "drop +0.0023 vs limit 0.01",
+    "values": {
+     "baseline": 0.9947000211999152,
+     "candidate": 0.9923922231614539,
+     "drop": 0.0023077980384612617,
+     "limit": 0.01
+    }
+   },
+   {
+    "check": "critical_recall",
+    "status": "pass",
+    "detail": "drop -0.0008 vs limit 0.02",
+    "values": {
+     "baseline": 0.968421052631579,
+     "candidate": 0.9692466460268317,
+     "drop": -0.0008255933952527883,
+     "limit": 0.02
+    }
+   },
+   {
+    "check": "latency_p95",
+    "status": "pass",
+    "detail": "p95 ratio 1.012 vs limit 1.1",
+    "values": {
+     "baseline_p95_us": 1421.005,
+     "candidate_p95_us": 1437.52,
+     "ratio": 1.0116220562207732,
+     "limit": 1.1
+    }
+   }
+  ],
+  "mode": "heldout",
+  "authorizes": "staging",
+  "report_sha256": "12e3b887cc1b75a7058d190b2d2131c6dcdfe7ba20593b425acb812c20613e9d",
+  "policy_sha256": "34b778454efaf0db8f98087a5bbb210d6e4b0bbe1eb59fe9760eb13cd9591ae5",
+  "spec_digest": "e237a6dffb5d17f226fc5be1a6cbed946f93b3ccefcfc6c1b13aa894faf85887",
+  "cohort_digest": "273f098c79d38f0c6f659debb81103d5d711ba0b01a6a96672873d3e424e7392",
+  "baseline_ref": "gesture-mlp@p3-2026-12-06",
+  "baseline_manifest_sha256": "7af928550e9033988bd9a878cce505aa1c12b30251532b974637a8b83fb292ab",
+  "candidate_ref": "gesture-mlp@p3-2026-12-06-t055",
+  "candidate_manifest_sha256": "37dc07cd85bc72205406860730e61c0b9be0b59d02015a12b19617452cb71c29"
+ }
+}

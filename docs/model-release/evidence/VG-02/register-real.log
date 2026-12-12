@@ -1,0 +1,4 @@
+$ uv run python scripts/model_release.py register --artifact models/hand_gestures.npz --model-id gesture-mlp --version p3-2026-12-06 --provenance trained_by=scripts/train_gestures.py --provenance data=HaGRIDv2-train-val --provenance report=docs/plan/reports/P3-gesture-model.md
+# started 2026-12-12T05:11:33Z
+registered gesture-mlp@p3-2026-12-06  artifact 5903c8530f535532178ca01bf84186e4bb2a7bfe0c8c1bdc86a6d27c4612655a  manifest 7af928550e9033988bd9a878cce505aa1c12b30251532b974637a8b83fb292ab
+# exit=0 finished 2026-12-12T05:11:35Z

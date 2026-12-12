@@ -1,0 +1,43 @@
+# VG-02 local checks, phase working tree on 7549b48 (VG-01)
+# started 2026-12-12T05:13:05Z
+$ uv run ruff check .
+All checks passed!
+# exit=0
+$ uv run ruff format --check .
+270 files already formatted
+# exit=0
+$ uv run mypy backend scripts
+Success: no issues found in 129 source files
+# exit=0
+$ uv run pytest -m "not models and not camera" --cov=backend --cov-fail-under=85 -q -rs
+backend\api\errors.py                        34     10    71%
+TOTAL                                      8528   1412    83%
+FAIL Required test coverage of 85% not reached. Total coverage: 83.44%
+388 passed, 51 skipped, 29 deselected, 1 warning in 64.53s (0:01:04)
+# exit=1
+# skip reasons:
+     50 Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+$ uv run pytest tests/test_model_release --cov=backend.model_release --cov-report=term-missing
+
+Name                                      Stmts   Miss  Cover   Missing
+-----------------------------------------------------------------------
+backend\model_release\__init__.py             0      0   100%
+backend\model_release\arms.py                63      0   100%
+backend\model_release\baseline.py            43      0   100%
+backend\model_release\cohort.py             131      0   100%
+backend\model_release\evaluate.py            48      0   100%
+backend\model_release\fixture_models.py      50      0   100%
+backend\model_release\gate.py               119      2    98%   70, 78
+backend\model_release\metrics.py             37      0   100%
+backend\model_release\schemas.py            115      0   100%
+backend\model_release\spec.py                48      0   100%
+backend\model_release\store.py              151      2    99%   141, 183
+-----------------------------------------------------------------------
+TOTAL                                       805      4    99%
+57 passed in 8.27s
+# exit=0
+$ uv run --group docs mkdocs build --strict --site-dir <tmp>
+INFO    -  Building documentation to directory: <home>\AppData\Local\Temp\vg02-site
+INFO    -  Documentation built in 1.16 seconds
+# exit=0
+# finished 2026-12-12T05:15:39Z

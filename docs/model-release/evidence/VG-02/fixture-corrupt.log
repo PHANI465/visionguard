@@ -1,0 +1,12 @@
+# setup (annotation added after the run): a disposable store was built with
+#   uv run python scripts/model_release.py fixture-models --store data/training/model-release-runs/corrupt-store
+# then the last byte of artifacts/sha256/e3192dc3...e48f.npz (candidate-pass-1) was XOR-ed with 1.
+$ uv run python scripts/model_release.py evaluate --mode fixture --store data/training/model-release-runs/corrupt-store --baseline gesture-fixture@baseline-1 --candidate gesture-fixture@candidate-pass-1 --out docs/model-release/evaluations/VG-02/fixture-corrupt.json
+# started 2026-12-12T05:11:54Z
+decision    REJECTED
+baseline    gesture-fixture@baseline-1  manifest None
+candidate   gesture-fixture@candidate-pass-1  manifest None
+mode        None  cohort None  policy 34b778454efaf0db
+  rejected     artifact             gesture-fixture@candidate-pass-1: artifact bytes do not match their digest
+report      sha256 None
+# exit=3 finished 2026-12-12T05:11:55Z

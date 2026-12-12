@@ -27,6 +27,13 @@ class Predictions:
     gestures: tuple[HandGesture, ...]
     abstained: npt.NDArray[np.bool_]  # top class maps to a gesture, but below its threshold
     fallback: npt.NDArray[np.bool_]  # scored by the rules because the learned model was absent
+    # The arm produced no valid output for the case (non-finite probabilities). The case keeps
+    # its place, scored as "other", and is counted: it is never dropped from one arm only.
+    failed: npt.NDArray[np.bool_] | None = None
+
+    @property
+    def failures(self) -> int:
+        return 0 if self.failed is None else int(self.failed.sum())
 
 
 class Arm(Protocol):
@@ -77,9 +84,13 @@ class LearnedArm:
             if len(points)
             else np.zeros((0, len(m.classes)), dtype=np.float32)
         )
-        best = probs.argmax(axis=1)
+        failed = ~np.isfinite(probs).all(axis=1)
+        best = np.where(failed, 0, np.nan_to_num(probs, nan=-1.0).argmax(axis=1))
         gestures, abstained = [], np.zeros(len(points), dtype=bool)
         for i, (b, row) in enumerate(zip(best, probs, strict=True)):
+            if failed[i]:
+                gestures.append(HandGesture.OTHER)
+                continue
             g = gesture_for(m.classes[int(b)])
             need = t.middle_finger_confidence if g == HandGesture.MIDDLE_FINGER else t.min_confidence
             if float(row[b]) >= need:
@@ -87,7 +98,7 @@ class LearnedArm:
             else:
                 gestures.append(HandGesture.OTHER)
                 abstained[i] = g != HandGesture.OTHER
-        return Predictions(tuple(gestures), abstained, np.zeros(len(points), dtype=bool))
+        return Predictions(tuple(gestures), abstained, np.zeros(len(points), dtype=bool), failed)
 
 
 class RulesArm:

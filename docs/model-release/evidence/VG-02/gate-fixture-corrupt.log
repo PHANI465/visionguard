@@ -1,0 +1,4 @@
+$ uv run python scripts/model_release.py gate --result docs/model-release/evaluations/VG-02/fixture-corrupt.json
+# started 2026-12-12T05:12:39Z
+no report: the stored decision is rejected (gesture-fixture@candidate-pass-1: artifact bytes do not match their digest)
+# exit=3 finished 2026-12-12T05:12:40Z

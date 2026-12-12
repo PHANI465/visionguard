@@ -1,0 +1,17 @@
+$ uv run python scripts/model_release.py gate --result docs/model-release/evaluations/VG-02/fixture-pass.json
+# started 2026-12-12T05:12:37Z
+decision    PASS  (authorizes fixture-staging)
+baseline    gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+candidate   gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+mode        fixture  cohort c7cf885030710726  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  pass         macro_f1             drop +0.0000 vs limit 0.01
+  pass         critical_precision   drop +0.0000 vs limit 0.01
+  pass         critical_recall      drop +0.0000 vs limit 0.02
+  not_gated    latency_p95          diagnostic only in fixture mode
+report      sha256 4a4b9b5c7607da4b4f4022fad7e135c7a19c065dab492d31e9512ca3fde2b560
+reconstructed decision matches the stored decision
+# exit=0 finished 2026-12-12T05:12:38Z

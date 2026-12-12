@@ -1,0 +1,609 @@
+{
+ "report": {
+  "schema_id": "vg-gesture-eval-report/1",
+  "spec": {
+   "spec_id": "vg-gesture-eval",
+   "revision": 1,
+   "digest": "e237a6dffb5d17f226fc5be1a6cbed946f93b3ccefcfc6c1b13aa894faf85887"
+  },
+  "policy_sha256": "34b778454efaf0db8f98087a5bbb210d6e4b0bbe1eb59fe9760eb13cd9591ae5",
+  "mode": "fixture",
+  "evidence_label": "fixture: authored landmarks; proves the control path and determinism, not quality",
+  "cohort": {
+   "cohort_id": "gesture-fixture-v1",
+   "mode": "fixture",
+   "cases": 120,
+   "digest": "c7cf885030710726e67cab657af791a6eb8b18e9187a50824e74d1d6198812aa",
+   "label_support": {
+    "open_palm": 24,
+    "fist": 12,
+    "point": 12,
+    "peace": 12,
+    "thumb": 12,
+    "middle_finger": 12,
+    "pinch": 12,
+    "other": 24
+   },
+   "distinct_groups": 1,
+   "provenance": {
+    "source": "authored geometry, backend/model_release/cohort.py author_fixture()",
+    "file": "gesture_fixture_v1.json"
+   }
+  },
+  "baseline": {
+   "role": "baseline",
+   "manifest": {
+    "schema_id": "vg-gesture-manifest/1",
+    "model_id": "gesture-fixture",
+    "version": "baseline-1",
+    "artifact": {
+     "format": "npz-gesture-mlp/1",
+     "sha256": "8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090",
+     "bytes": 5128
+    },
+    "feature_schema": "vg-hand-features-62/1",
+    "label_schema": {
+     "classes": [
+      "fist",
+      "four",
+      "grip",
+      "like",
+      "middle_finger",
+      "no_gesture",
+      "ok",
+      "one",
+      "palm",
+      "peace"
+     ],
+     "classes_sha256": "1b3eaba624a7269e1264713939e938bbdafa35cce6cbc3ca8321ad21d4960784",
+     "label_map_sha256": "0565cc0bc9aef0eb69a73635aaba9204d6f73736b5cd521175f571fc3123d933"
+    },
+    "thresholds": {
+     "min_confidence": 0.6,
+     "middle_finger_confidence": 0.8
+    },
+    "test_only": true,
+    "provenance": {
+     "source": "backend/model_release/fixture_models.py (authored, fit on fixture shapes)",
+     "note": "reference fixture model"
+    }
+   },
+   "manifest_sha256": "968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7",
+   "identity": {
+    "kind": "learned",
+    "artifact_name": "8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090.npz",
+    "artifact_sha256": "8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090",
+    "artifact_bytes": 5128,
+    "loader": "backend.hands.learned.GestureModel.load",
+    "loader_source_sha256": "da96a06b24bdf47d13e75df7ff76597045c0a48e75b187a8adc56af2df4be396",
+    "classes": 10,
+    "classes_sha256": "1b3eaba624a7269e1264713939e938bbdafa35cce6cbc3ca8321ad21d4960784",
+    "layers": [
+     [
+      62,
+      10
+     ]
+    ],
+    "temperature": 1.0,
+    "thresholds": {
+     "min_confidence": 0.6,
+     "middle_finger_confidence": 0.8
+    },
+    "thresholds_sha256": "5c321ce763841e521f66955acafd7b0ae70e120ba39f6cbf593f9d41f6491f81"
+   },
+   "metrics": {
+    "cases": 120,
+    "accuracy": 1.0,
+    "macro_f1": 1.0,
+    "macro_f1_labels": [
+     "open_palm",
+     "fist",
+     "point",
+     "peace",
+     "thumb",
+     "middle_finger",
+     "pinch",
+     "other"
+    ],
+    "critical": {
+     "label": "middle_finger",
+     "precision": 1.0,
+     "precision_denominator": 12,
+     "recall": 1.0,
+     "recall_denominator": 12
+    },
+    "abstention_rate": 0.0,
+    "fallback_rate": 0.0,
+    "per_label": {
+     "open_palm": {
+      "support": 24,
+      "predicted": 24,
+      "tp": 24,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+     },
+     "fist": {
+      "support": 12,
+      "predicted": 12,
+      "tp": 12,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+     },
+     "point": {
+      "support": 12,
+      "predicted": 12,
+      "tp": 12,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+     },
+     "peace": {
+      "support": 12,
+      "predicted": 12,
+      "tp": 12,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+     },
+     "thumb": {
+      "support": 12,
+      "predicted": 12,
+      "tp": 12,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+     },
+     "middle_finger": {
+      "support": 12,
+      "predicted": 12,
+      "tp": 12,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+     },
+     "pinch": {
+      "support": 12,
+      "predicted": 12,
+      "tp": 12,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+     },
+     "other": {
+      "support": 24,
+      "predicted": 24,
+      "tp": 24,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+     }
+    },
+    "too_small_labels": [
+     "fist",
+     "point",
+     "peace",
+     "thumb",
+     "middle_finger",
+     "pinch"
+    ]
+   },
+   "fine_slices": {
+    "fist": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    },
+    "half_bent": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    },
+    "middle_finger": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    },
+    "ok_sign": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    },
+    "palm_thumb_in": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    },
+    "palm_thumb_out": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    },
+    "peace": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    },
+    "point": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    },
+    "ring_pinky": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    },
+    "thumb_up": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    }
+   },
+   "predictions_sha256": "626db339bd725208ef65dd660c9723d2fbe3ef8519a31e9a137e66680d643d4f",
+   "failed_cases": 0,
+   "failed_case_ids": []
+  },
+  "candidate": {
+   "role": "candidate",
+   "manifest": {
+    "schema_id": "vg-gesture-manifest/1",
+    "model_id": "gesture-fixture",
+    "version": "candidate-degraded-1",
+    "artifact": {
+     "format": "npz-gesture-mlp/1",
+     "sha256": "7323bd9356b9094f2490543b35b0982c47f125daab180a50bbe65bc7da354bad",
+     "bytes": 5128
+    },
+    "feature_schema": "vg-hand-features-62/1",
+    "label_schema": {
+     "classes": [
+      "fist",
+      "four",
+      "grip",
+      "like",
+      "middle_finger",
+      "no_gesture",
+      "ok",
+      "one",
+      "palm",
+      "peace"
+     ],
+     "classes_sha256": "1b3eaba624a7269e1264713939e938bbdafa35cce6cbc3ca8321ad21d4960784",
+     "label_map_sha256": "0565cc0bc9aef0eb69a73635aaba9204d6f73736b5cd521175f571fc3123d933"
+    },
+    "thresholds": {
+     "min_confidence": 0.6,
+     "middle_finger_confidence": 0.8
+    },
+    "test_only": true,
+    "provenance": {
+     "source": "backend/model_release/fixture_models.py (authored, fit on fixture shapes)",
+     "note": "deliberately degraded: middle_finger and peace centroids swapped (test-only)"
+    }
+   },
+   "manifest_sha256": "79ce57446cd04114dbfe5b9e02c9265b158cfa4f43a4c295b532f6df421b3c5f",
+   "identity": {
+    "kind": "learned",
+    "artifact_name": "7323bd9356b9094f2490543b35b0982c47f125daab180a50bbe65bc7da354bad.npz",
+    "artifact_sha256": "7323bd9356b9094f2490543b35b0982c47f125daab180a50bbe65bc7da354bad",
+    "artifact_bytes": 5128,
+    "loader": "backend.hands.learned.GestureModel.load",
+    "loader_source_sha256": "da96a06b24bdf47d13e75df7ff76597045c0a48e75b187a8adc56af2df4be396",
+    "classes": 10,
+    "classes_sha256": "1b3eaba624a7269e1264713939e938bbdafa35cce6cbc3ca8321ad21d4960784",
+    "layers": [
+     [
+      62,
+      10
+     ]
+    ],
+    "temperature": 1.0,
+    "thresholds": {
+     "min_confidence": 0.6,
+     "middle_finger_confidence": 0.8
+    },
+    "thresholds_sha256": "5c321ce763841e521f66955acafd7b0ae70e120ba39f6cbf593f9d41f6491f81"
+   },
+   "metrics": {
+    "cases": 120,
+    "accuracy": 0.8,
+    "macro_f1": 0.75,
+    "macro_f1_labels": [
+     "open_palm",
+     "fist",
+     "point",
+     "peace",
+     "thumb",
+     "middle_finger",
+     "pinch",
+     "other"
+    ],
+    "critical": {
+     "label": "middle_finger",
+     "precision": 0.0,
+     "precision_denominator": 12,
+     "recall": 0.0,
+     "recall_denominator": 12
+    },
+    "abstention_rate": 0.0,
+    "fallback_rate": 0.0,
+    "per_label": {
+     "open_palm": {
+      "support": 24,
+      "predicted": 24,
+      "tp": 24,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+     },
+     "fist": {
+      "support": 12,
+      "predicted": 12,
+      "tp": 12,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+     },
+     "point": {
+      "support": 12,
+      "predicted": 12,
+      "tp": 12,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+     },
+     "peace": {
+      "support": 12,
+      "predicted": 12,
+      "tp": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+     },
+     "thumb": {
+      "support": 12,
+      "predicted": 12,
+      "tp": 12,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+     },
+     "middle_finger": {
+      "support": 12,
+      "predicted": 12,
+      "tp": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+     },
+     "pinch": {
+      "support": 12,
+      "predicted": 12,
+      "tp": 12,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+     },
+     "other": {
+      "support": 24,
+      "predicted": 24,
+      "tp": 24,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+     }
+    },
+    "too_small_labels": [
+     "fist",
+     "point",
+     "peace",
+     "thumb",
+     "middle_finger",
+     "pinch"
+    ]
+   },
+   "fine_slices": {
+    "fist": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    },
+    "half_bent": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    },
+    "middle_finger": {
+     "support": 12,
+     "label_recall": 0.0,
+     "too_small": true
+    },
+    "ok_sign": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    },
+    "palm_thumb_in": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    },
+    "palm_thumb_out": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    },
+    "peace": {
+     "support": 12,
+     "label_recall": 0.0,
+     "too_small": true
+    },
+    "point": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    },
+    "ring_pinky": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    },
+    "thumb_up": {
+     "support": 12,
+     "label_recall": 1.0,
+     "too_small": true
+    }
+   },
+   "predictions_sha256": "cb920b9145b29d6339d1e17118445fbf4153f15c7ed4dff4951afadaa381f29f",
+   "failed_cases": 0,
+   "failed_case_ids": []
+  },
+  "timing": {
+   "boundary": "GestureModel.predict(landmarks, aspect), one hand per call",
+   "order": "interleaved; the arm that runs first alternates per call",
+   "cases": 120,
+   "warmup_calls": 200,
+   "repeats": 5,
+   "samples_per_arm": 600,
+   "baseline": {
+    "p50": 302.79999999999995,
+    "p95": 689.4699999999995,
+    "p99": 1494.4309999999998,
+    "mean": 362.8446666666666
+   },
+   "candidate": {
+    "p50": 304.45,
+    "p95": 666.925,
+    "p99": 1382.1629999999998,
+    "mean": 359.79200000000003
+   },
+   "p95_ratio": 0.9673009703105291
+  },
+  "environment": {
+   "os": "Windows-10",
+   "machine": "AMD64",
+   "cpu": "12th Gen Intel(R) Core(TM) i5-1240P",
+   "logical_cpus": 16,
+   "python": "3.11.14",
+   "numpy": "1.26.4",
+   "blas": [
+    {
+     "user_api": "blas",
+     "internal_api": "openblas",
+     "version": "0.3.23.dev",
+     "num_threads": 16,
+     "threading_layer": "pthreads"
+    }
+   ],
+   "thread_env": {
+    "OMP_NUM_THREADS": null,
+    "OPENBLAS_NUM_THREADS": null,
+    "MKL_NUM_THREADS": null
+   }
+  },
+  "origin_commit": "7549b48de81b24daf34acd4b8d2d8a47a744b753+dirty",
+  "created_utc": "2026-12-12T05:11:52Z"
+ },
+ "decision": {
+  "schema_id": "vg-gesture-gate/1",
+  "decision": "fail",
+  "reasons": [
+   "macro_f1",
+   "critical_precision",
+   "critical_recall"
+  ],
+  "checks": [
+   {
+    "check": "identity",
+    "status": "pass",
+    "detail": "all identities bind",
+    "values": {}
+   },
+   {
+    "check": "finite_metrics",
+    "status": "pass",
+    "detail": "required metrics finite",
+    "values": {}
+   },
+   {
+    "check": "failed_cases",
+    "status": "pass",
+    "detail": "every case scored by both arms",
+    "values": {
+     "baseline": 0,
+     "candidate": 0
+    }
+   },
+   {
+    "check": "cohort_support",
+    "status": "pass",
+    "detail": "support meets the policy",
+    "values": {
+     "min_true_per_label": 12,
+     "min_predicted_critical": 12,
+     "predicted_critical": {
+      "baseline": 12,
+      "candidate": 12
+     },
+     "distinct_groups": 1
+    }
+   },
+   {
+    "check": "macro_f1",
+    "status": "fail",
+    "detail": "drop +0.2500 vs limit 0.01",
+    "values": {
+     "baseline": 1.0,
+     "candidate": 0.75,
+     "drop": 0.25,
+     "limit": 0.01
+    }
+   },
+   {
+    "check": "critical_precision",
+    "status": "fail",
+    "detail": "drop +1.0000 vs limit 0.01",
+    "values": {
+     "baseline": 1.0,
+     "candidate": 0.0,
+     "drop": 1.0,
+     "limit": 0.01
+    }
+   },
+   {
+    "check": "critical_recall",
+    "status": "fail",
+    "detail": "drop +1.0000 vs limit 0.02",
+    "values": {
+     "baseline": 1.0,
+     "candidate": 0.0,
+     "drop": 1.0,
+     "limit": 0.02
+    }
+   },
+   {
+    "check": "latency_p95",
+    "status": "not_gated",
+    "detail": "diagnostic only in fixture mode",
+    "values": {
+     "baseline_p95_us": 689.4699999999995,
+     "candidate_p95_us": 666.925,
+     "ratio": 0.9673009703105291,
+     "limit": 1.1
+    }
+   }
+  ],
+  "mode": "fixture",
+  "authorizes": null,
+  "report_sha256": "bcfb420280a5cee8c20d8f00aae9e57e2432416e424ddd48af746c50025057a1",
+  "policy_sha256": "34b778454efaf0db8f98087a5bbb210d6e4b0bbe1eb59fe9760eb13cd9591ae5",
+  "spec_digest": "e237a6dffb5d17f226fc5be1a6cbed946f93b3ccefcfc6c1b13aa894faf85887",
+  "cohort_digest": "c7cf885030710726e67cab657af791a6eb8b18e9187a50824e74d1d6198812aa",
+  "baseline_ref": "gesture-fixture@baseline-1",
+  "baseline_manifest_sha256": "968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7",
+  "candidate_ref": "gesture-fixture@candidate-degraded-1",
+  "candidate_manifest_sha256": "79ce57446cd04114dbfe5b9e02c9265b158cfa4f43a4c295b532f6df421b3c5f"
+ }
+}

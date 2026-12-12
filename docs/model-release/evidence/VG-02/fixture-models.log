@@ -1,0 +1,6 @@
+$ uv run python scripts/model_release.py fixture-models
+# started 2026-12-12T05:11:48Z
+registered gesture-fixture@baseline-1           artifact 8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090  manifest 968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7
+registered gesture-fixture@candidate-pass-1     artifact e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f  manifest 6908bfe1f3d75024203ff17d5a1578ed118110f430609ad490cd790c68f7bd35
+registered gesture-fixture@candidate-degraded-1 artifact 7323bd9356b9094f2490543b35b0982c47f125daab180a50bbe65bc7da354bad  manifest 79ce57446cd04114dbfe5b9e02c9265b158cfa4f43a4c295b532f6df421b3c5f
+# exit=0 finished 2026-12-12T05:11:49Z

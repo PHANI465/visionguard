@@ -1,0 +1,18 @@
+$ uv run python scripts/model_release.py evaluate --mode heldout --baseline gesture-mlp@p3-2026-12-06 --candidate gesture-mlp@p3-2026-12-06-t065 --timing --out docs/model-release/evaluations/VG-02/heldout-t065.json
+# started 2026-12-12T05:12:17Z
+baseline    gesture-mlp@p3-2026-12-06            acc 0.990 macroF1 0.983 critP 0.995/4717 critR 0.968/4845 failed 0
+candidate   gesture-mlp@p3-2026-12-06-t065       acc 0.990 macroF1 0.983 critP 0.996/4699 critR 0.966/4845 failed 0
+decision    PASS  (authorizes staging)
+baseline    gesture-mlp@p3-2026-12-06  manifest 7af928550e903398
+candidate   gesture-mlp@p3-2026-12-06-t065  manifest 80c5568f1bf701ad
+mode        heldout  cohort 273f098c79d38f0c  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  pass         macro_f1             drop +0.0005 vs limit 0.01
+  pass         critical_precision   drop -0.0008 vs limit 0.01
+  pass         critical_recall      drop +0.0029 vs limit 0.02
+  pass         latency_p95          p95 ratio 0.994 vs limit 1.1
+report      sha256 e80b58744aff749aa306907a4e9804dd1ea95bf282eae7b5a176d7b80c0c225f
+# exit=0 finished 2026-12-12T05:12:37Z

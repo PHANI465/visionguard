@@ -1,0 +1,18 @@
+$ uv run python scripts/model_release.py evaluate --mode fixture --baseline gesture-fixture@baseline-1 --candidate gesture-fixture@candidate-degraded-1 --timing --out docs/model-release/evaluations/VG-02/fixture-degraded.json
+# started 2026-12-12T05:11:51Z
+baseline    gesture-fixture@baseline-1           acc 1.000 macroF1 1.000 critP 1.000/12 critR 1.000/12 failed 0
+candidate   gesture-fixture@candidate-degraded-1 acc 0.800 macroF1 0.750 critP 0.000/12 critR 0.000/12 failed 0
+decision    FAIL
+baseline    gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+candidate   gesture-fixture@candidate-degraded-1  manifest 79ce57446cd04114
+mode        fixture  cohort c7cf885030710726  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  fail         macro_f1             drop +0.2500 vs limit 0.01
+  fail         critical_precision   drop +1.0000 vs limit 0.01
+  fail         critical_recall      drop +1.0000 vs limit 0.02
+  not_gated    latency_p95          diagnostic only in fixture mode
+report      sha256 bcfb420280a5cee8c20d8f00aae9e57e2432416e424ddd48af746c50025057a1
+# exit=2 finished 2026-12-12T05:11:53Z

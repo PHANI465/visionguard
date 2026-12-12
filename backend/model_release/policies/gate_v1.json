@@ -1,0 +1,33 @@
+{
+  "schema_id": "vg-gesture-policy/1",
+  "policy_id": "vg-gesture-gate",
+  "revision": 1,
+  "spec_digest": "e237a6dffb5d17f226fc5be1a6cbed946f93b3ccefcfc6c1b13aa894faf85887",
+  "cohorts": {
+    "gesture-fixture-v1": "fixture",
+    "hagrid2-test-v1": "heldout"
+  },
+  "support": {
+    "fixture": {"min_true_per_label": 12, "min_predicted_critical": 12},
+    "heldout": {"min_true_per_label": 20, "min_predicted_critical": 20}
+  },
+  "quality": {
+    "macro_f1_drop_max": 0.01,
+    "critical_precision_drop_max": 0.01,
+    "critical_recall_drop_max": 0.02
+  },
+  "latency": {
+    "p95_ratio_max": 1.1,
+    "gated_modes": ["heldout"]
+  },
+  "authorizes": {
+    "fixture": "fixture-staging",
+    "heldout": "staging"
+  },
+  "notes": [
+    "Pinned 2026-12-12 in VG-02 from the eval spec r1 proposal, before any candidate was scored on hagrid2-test-v1.",
+    "Fixture support is 12 because gesture-fixture-v1 has 12 cases for most labels; a fixture pass authorizes fixture staging only and is never a quality claim.",
+    "Latency gates only held-out runs, timed baseline/candidate interleaved in one process on one machine; fixture timing is a diagnostic (VG-01 saw p95 move 2x between runs).",
+    "Precedence: rejected (identity, schema, unsupported cohort, non-finite metric) > fail (measured regression or failed cases) > insufficient_evidence (support) > pass."
+  ]
+}

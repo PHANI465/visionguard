@@ -1,0 +1,28 @@
+{
+ "report": null,
+ "decision": {
+  "schema_id": "vg-gesture-gate/1",
+  "decision": "rejected",
+  "reasons": [
+   "artifact"
+  ],
+  "checks": [
+   {
+    "check": "artifact",
+    "status": "rejected",
+    "detail": "gesture-fixture@candidate-pass-1: artifact bytes do not match their digest",
+    "values": {}
+   }
+  ],
+  "mode": null,
+  "authorizes": null,
+  "report_sha256": null,
+  "policy_sha256": "34b778454efaf0db8f98087a5bbb210d6e4b0bbe1eb59fe9760eb13cd9591ae5",
+  "spec_digest": "e237a6dffb5d17f226fc5be1a6cbed946f93b3ccefcfc6c1b13aa894faf85887",
+  "cohort_digest": null,
+  "baseline_ref": "gesture-fixture@baseline-1",
+  "baseline_manifest_sha256": null,
+  "candidate_ref": "gesture-fixture@candidate-pass-1",
+  "candidate_manifest_sha256": null
+ }
+}

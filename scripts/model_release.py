@@ -1,10 +1,18 @@
-"""Gesture model release tooling. VG-01: the frozen-spec baseline.
+"""Gesture model release tooling: the frozen-spec baseline (VG-01), the release store,
+paired evaluation and gate (VG-02).
 
     uv run python scripts/model_release.py make-fixture
     uv run python scripts/model_release.py baseline --mode fixture \\
         --arm learned=models/hand_gestures.npz --arm rules --timing --out report.json
     uv run python scripts/model_release.py baseline --mode heldout \\
         --arm learned=models/hand_gestures.npz --timing --out report.json
+
+    uv run python scripts/model_release.py fixture-models --store models/releases
+    uv run python scripts/model_release.py register --artifact models/hand_gestures.npz \\
+        --model-id gesture-mlp --version p3-2026-12-06
+    uv run python scripts/model_release.py evaluate --mode fixture \\
+        --baseline gesture-fixture@baseline-1 --candidate gesture-fixture@candidate-pass-1 --out r.json
+    uv run python scripts/model_release.py gate --result r.json
 
 ``--mode fixture`` scores the authored cohort in ``backend/model_release/fixtures`` (no data,
 no camera). ``--mode heldout`` scores HaGRIDv2 test-subject hands from the landmark cache that
@@ -30,9 +38,15 @@ from backend.config import ROOT_DIR
 from backend.model_release.arms import Arm, LearnedArm, RulesArm
 from backend.model_release.baseline import run_baseline
 from backend.model_release.cohort import FIXTURE_V1, load_fixture, load_heldout, write_fixture
+from backend.model_release.evaluate import evaluate_pair
+from backend.model_release.fixture_models import install_fixture_models
+from backend.model_release.gate import decide, load_policy, reject_unscorable
+from backend.model_release.schemas import EvaluationReport, GateDecision, Thresholds
 from backend.model_release.spec import load_spec
+from backend.model_release.store import ArtifactError, ReleaseStore, register_artifact
 
 DEFAULT_CACHE = ROOT_DIR / "data" / "training" / "hagrid" / "landmarks.npz"
+DEFAULT_STORE = ROOT_DIR / "models" / "releases"  # git-ignored with the rest of models/
 THREAD_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
 
 
@@ -89,6 +103,13 @@ def git_commit() -> str | None:
     return out.stdout.strip() + ("+dirty" if dirty else "")
 
 
+def key_value(text: str) -> tuple[str, str]:
+    key, sep, value = text.partition("=")
+    if not sep or not key:
+        raise argparse.ArgumentTypeError(f"expected KEY=VALUE, got {text!r}")
+    return key, value
+
+
 def parse_arm(text: str) -> Arm:
     """``rules`` or ``NAME=PATH`` for a learned artifact in the GestureModel format."""
     if text == "rules":
@@ -140,26 +161,34 @@ def summary_lines(report: dict[str, Any]) -> list[str]:
     return lines
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    sub = parser.add_subparsers(dest="command", required=True)
-    fx = sub.add_parser("make-fixture", help="rewrite the authored v1 fixture cohort")
-    fx.add_argument("--out", type=Path, default=FIXTURE_V1)
-    base = sub.add_parser("baseline", help="score arms on one cohort under the frozen spec")
-    base.add_argument("--mode", choices=("fixture", "heldout"), required=True)
-    base.add_argument("--arm", action="append", type=parse_arm, required=True, dest="arms")
-    base.add_argument("--fixture", type=Path, default=FIXTURE_V1)
-    base.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
-    base.add_argument("--spec", type=Path, default=None)
-    base.add_argument("--timing", action="store_true", help="time the learned arms (environment-specific)")
-    base.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
+def utc_now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    if args.command == "make-fixture":
-        print(f"wrote {write_fixture(args.out).name}")
-        return 0
+
+def write_json(path: Path, value: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes((json.dumps(value, indent=1) + "\n").encode("utf-8"))
+
+
+def decision_lines(decision: GateDecision) -> list[str]:
+    lines = [
+        f"decision    {decision.decision.upper()}"
+        + (f"  (authorizes {decision.authorizes})" if decision.authorizes else ""),
+        f"baseline    {decision.baseline_ref}  manifest {str(decision.baseline_manifest_sha256)[:16]}",
+        f"candidate   {decision.candidate_ref}  manifest {str(decision.candidate_manifest_sha256)[:16]}",
+        f"mode        {decision.mode}  cohort {str(decision.cohort_digest)[:16]}"
+        f"  policy {decision.policy_sha256[:16]}",
+    ]
+    for check in decision.checks:
+        lines.append(f"  {check.status:<12} {check.check:<20} {check.detail}")
+    lines.append(f"report      sha256 {decision.report_sha256}")
+    return lines
+
+
+EXIT = {"pass": 0, "fail": 2, "insufficient_evidence": 2, "rejected": 3}
+
+
+def cmd_baseline(args: argparse.Namespace) -> int:
     spec = load_spec(args.spec)
     cohort = load_fixture(args.fixture) if args.mode == "fixture" else load_heldout(args.cache, spec)
     report = run_baseline(
@@ -169,12 +198,168 @@ def main(argv: list[str] | None = None) -> int:
         timing=args.timing,
         environment=environment(),
         origin_commit=git_commit(),
-        created_utc=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        created_utc=utc_now(),
     )
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_bytes((json.dumps(report, indent=1) + "\n").encode("utf-8"))
+    write_json(args.out, report)
     print("\n".join(summary_lines(report)))
     return 0
+
+
+def cmd_register(args: argparse.Namespace) -> int:
+    spec = load_spec(args.spec)
+    provenance = {"origin_commit": git_commit() or "unknown"}
+    provenance.update(dict(args.provenance))
+    try:
+        manifest = register_artifact(
+            ReleaseStore(args.store),
+            args.artifact,
+            args.model_id,
+            args.version,
+            spec,
+            Thresholds(
+                min_confidence=args.min_confidence, middle_finger_confidence=args.middle_finger_confidence
+            ),
+            test_only=args.test_only,
+            provenance=provenance,
+        )
+    except ArtifactError as exc:
+        print(f"refused: {exc}")
+        return 3
+    print(f"registered {manifest.ref}  artifact {manifest.artifact.sha256}  manifest {manifest.digest}")
+    return 0
+
+
+def cmd_fixture_models(args: argparse.Namespace) -> int:
+    spec = load_spec(args.spec)
+    manifests = install_fixture_models(ReleaseStore(args.store), spec, args.store / "work")
+    for manifest in manifests.values():
+        print(
+            f"registered {manifest.ref:<36} artifact {manifest.artifact.sha256}  manifest {manifest.digest}"
+        )
+    return 0
+
+
+def cmd_evaluate(args: argparse.Namespace) -> int:
+    spec, policy, store = load_spec(args.spec), load_policy(args.policy), ReleaseStore(args.store)
+    report: EvaluationReport | None = None
+    try:
+        cohort = load_fixture(args.fixture) if args.mode == "fixture" else load_heldout(args.cache, spec)
+        report = evaluate_pair(
+            store,
+            spec,
+            policy,
+            cohort,
+            store.manifest(args.baseline),
+            store.manifest(args.candidate),
+            timing=args.timing,
+            environment=environment(),
+            origin_commit=git_commit(),
+            created_utc=utc_now(),
+        )
+        decision = decide(report, policy, spec)
+    except ArtifactError as exc:
+        decision = reject_unscorable(str(exc), policy, spec, args.baseline, args.candidate)
+    write_json(
+        args.out,
+        {
+            "report": report.model_dump(mode="json") if report is not None else None,
+            "decision": decision.model_dump(mode="json"),
+        },
+    )
+    if report is not None:
+        for arm in (report.baseline, report.candidate):
+            m = arm.metrics
+            print(
+                f"{arm.role:<10}  {arm.manifest.ref:<36} acc {num(m['accuracy'])}"
+                f" macroF1 {num(m['macro_f1'])}"
+                f" critP {num(m['critical']['precision'])}/{m['critical']['precision_denominator']}"
+                f" critR {num(m['critical']['recall'])}/{m['critical']['recall_denominator']}"
+                f" failed {arm.failed_cases}"
+            )
+    print("\n".join(decision_lines(decision)))
+    return EXIT[decision.decision]
+
+
+def cmd_gate(args: argparse.Namespace) -> int:
+    """Recompute the decision from a stored evaluation and compare it with the stored one."""
+    stored = json.loads(args.result.read_text(encoding="utf-8"))
+    spec, policy = load_spec(args.spec), load_policy(args.policy)
+    saved = GateDecision.model_validate(stored["decision"])
+    if stored["report"] is None:
+        print(f"no report: the stored decision is {saved.decision} ({saved.checks[0].detail})")
+        return EXIT[saved.decision]
+    recomputed = decide(EvaluationReport.model_validate(stored["report"]), policy, spec)
+    print("\n".join(decision_lines(recomputed)))
+    same = recomputed == saved
+    print(f"reconstructed decision {'matches' if same else 'DIFFERS FROM'} the stored decision")
+    return EXIT[recomputed.decision] if same else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    fx = sub.add_parser("make-fixture", help="rewrite the authored v1 fixture cohort")
+    fx.add_argument("--out", type=Path, default=FIXTURE_V1)
+
+    def common(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--spec", type=Path, default=None)
+
+    def cohort_args(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--mode", choices=("fixture", "heldout"), required=True)
+        p.add_argument("--fixture", type=Path, default=FIXTURE_V1)
+        p.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
+        p.add_argument("--timing", action="store_true", help="time per-hand predict (environment-specific)")
+        p.add_argument("--out", type=Path, required=True)
+
+    base = sub.add_parser("baseline", help="score arms on one cohort under the frozen spec")
+    base.add_argument("--arm", action="append", type=parse_arm, required=True, dest="arms")
+    cohort_args(base)
+    common(base)
+
+    reg = sub.add_parser("register", help="copy an artifact into the release store and write its manifest")
+    reg.add_argument("--store", type=Path, default=DEFAULT_STORE)
+    reg.add_argument("--artifact", type=Path, required=True)
+    reg.add_argument("--model-id", required=True)
+    reg.add_argument("--version", required=True)
+    reg.add_argument("--min-confidence", type=float, default=0.6)
+    reg.add_argument("--middle-finger-confidence", type=float, default=0.8)
+    reg.add_argument("--test-only", action="store_true")
+    reg.add_argument("--provenance", action="append", default=[], type=key_value, help="KEY=VALUE")
+    common(reg)
+
+    fm = sub.add_parser("fixture-models", help="register the authored fixture baseline and candidates")
+    fm.add_argument("--store", type=Path, default=DEFAULT_STORE)
+    common(fm)
+
+    ev = sub.add_parser(
+        "evaluate", help="paired evaluation and gate decision; exit 0 pass, 2 fail, 3 rejected"
+    )
+    ev.add_argument("--store", type=Path, default=DEFAULT_STORE)
+    ev.add_argument("--baseline", required=True, help="MODEL_ID@VERSION")
+    ev.add_argument("--candidate", required=True, help="MODEL_ID@VERSION")
+    ev.add_argument("--policy", type=Path, default=None)
+    cohort_args(ev)
+    common(ev)
+
+    gt = sub.add_parser("gate", help="recompute a stored decision from its report and the pinned policy")
+    gt.add_argument("--result", type=Path, required=True)
+    gt.add_argument("--policy", type=Path, default=None)
+    common(gt)
+
+    args = parser.parse_args(argv)
+    if args.command == "make-fixture":
+        print(f"wrote {write_fixture(args.out).name}")
+        return 0
+    commands = {
+        "baseline": cmd_baseline,
+        "register": cmd_register,
+        "fixture-models": cmd_fixture_models,
+        "evaluate": cmd_evaluate,
+        "gate": cmd_gate,
+    }
+    return commands[args.command](args)
 
 
 if __name__ == "__main__":

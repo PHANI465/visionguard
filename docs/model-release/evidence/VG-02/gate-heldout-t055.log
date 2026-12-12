@@ -1,0 +1,17 @@
+$ uv run python scripts/model_release.py gate --result docs/model-release/evaluations/VG-02/heldout-t055.json
+# started 2026-12-12T05:12:40Z
+decision    PASS  (authorizes staging)
+baseline    gesture-mlp@p3-2026-12-06  manifest 7af928550e903398
+candidate   gesture-mlp@p3-2026-12-06-t055  manifest 37dc07cd85bc7220
+mode        heldout  cohort 273f098c79d38f0c  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  pass         macro_f1             drop -0.0000 vs limit 0.01
+  pass         critical_precision   drop +0.0023 vs limit 0.01
+  pass         critical_recall      drop -0.0008 vs limit 0.02
+  pass         latency_p95          p95 ratio 1.012 vs limit 1.1
+report      sha256 12e3b887cc1b75a7058d190b2d2131c6dcdfe7ba20593b425acb812c20613e9d
+reconstructed decision matches the stored decision
+# exit=0 finished 2026-12-12T05:12:41Z
