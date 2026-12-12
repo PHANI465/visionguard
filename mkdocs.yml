@@ -19,6 +19,7 @@ site_dir: site
 # places. hooks.py is machinery, not a page.
 exclude_docs: |
   plan/
+  model-release/
   hooks.py
   VisionGuard-spec.md
   VisionGuard-spec.docx

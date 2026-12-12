@@ -1,0 +1,362 @@
+{
+ "results": {
+  "report_schema": "vg-gesture-baseline/1",
+  "evidence_mode": "heldout",
+  "evidence_label": "held-out: real HaGRIDv2 test-subject landmarks; gesture-only inference, not end-to-end",
+  "spec": {
+   "spec_id": "vg-gesture-eval",
+   "revision": 1,
+   "digest": "e237a6dffb5d17f226fc5be1a6cbed946f93b3ccefcfc6c1b13aa894faf85887"
+  },
+  "cohort": {
+   "cohort_id": "hagrid2-test-v1",
+   "mode": "heldout",
+   "cases": 233291,
+   "digest": "273f098c79d38f0c6f659debb81103d5d711ba0b01a6a96672873d3e424e7392",
+   "label_support": {
+    "open_palm": 24556,
+    "fist": 4877,
+    "point": 9526,
+    "peace": 24699,
+    "thumb": 9872,
+    "middle_finger": 4845,
+    "pinch": 4989,
+    "other": 149927
+   },
+   "distinct_groups": 4105,
+   "provenance": {
+    "source": "HaGRIDv2 annotations_with_landmarks, CC BY-SA 4.0",
+    "split": "test",
+    "cache_sha256": "c6a1162d22b06aed23380f794337908f890fbedbcc7f7b39c7fadc67d02b91b1",
+    "excluded_overlap_hands": 24,
+    "case_id_scheme": "row index in the landmark cache identified by cache_sha256"
+   }
+  },
+  "arms": [
+   {
+    "name": "learned",
+    "identity": {
+     "kind": "learned",
+     "artifact_name": "hand_gestures.npz",
+     "artifact_sha256": "5903c8530f535532178ca01bf84186e4bb2a7bfe0c8c1bdc86a6d27c4612655a",
+     "artifact_bytes": 216872,
+     "loader": "backend.hands.learned.GestureModel.load",
+     "loader_source_sha256": "da96a06b24bdf47d13e75df7ff76597045c0a48e75b187a8adc56af2df4be396",
+     "classes": 31,
+     "classes_sha256": "16d05d8f8f257d832e1c53b8d6bc9c8e1d6822fbe0aa86535eb8c8b1f84c4237",
+     "layers": [
+      [
+       62,
+       256
+      ],
+      [
+       256,
+       128
+      ],
+      [
+       128,
+       31
+      ]
+     ],
+     "temperature": 1.0868232250213623,
+     "thresholds": {
+      "min_confidence": 0.6,
+      "middle_finger_confidence": 0.8
+     },
+     "thresholds_sha256": "5c321ce763841e521f66955acafd7b0ae70e120ba39f6cbf593f9d41f6491f81"
+    },
+    "metrics": {
+     "cases": 233291,
+     "accuracy": 0.9899353168360545,
+     "macro_f1": 0.9832686333003997,
+     "macro_f1_labels": [
+      "open_palm",
+      "fist",
+      "point",
+      "peace",
+      "thumb",
+      "middle_finger",
+      "pinch",
+      "other"
+     ],
+     "critical": {
+      "label": "middle_finger",
+      "precision": 0.9947000211999152,
+      "precision_denominator": 4717,
+      "recall": 0.968421052631579,
+      "recall_denominator": 4845
+     },
+     "abstention_rate": 0.005182368801196788,
+     "fallback_rate": 0.0,
+     "per_label": {
+      "open_palm": {
+       "support": 24556,
+       "predicted": 24625,
+       "tp": 24396,
+       "precision": 0.9907005076142132,
+       "recall": 0.9934842808274963,
+       "f1": 0.9920904414306337
+      },
+      "fist": {
+       "support": 4877,
+       "predicted": 4801,
+       "tp": 4748,
+       "precision": 0.9889606332014164,
+       "recall": 0.973549313102317,
+       "f1": 0.9811944616656333
+      },
+      "point": {
+       "support": 9526,
+       "predicted": 9263,
+       "tp": 8947,
+       "precision": 0.9658857821440138,
+       "recall": 0.939218979634684,
+       "f1": 0.9523657459151631
+      },
+      "peace": {
+       "support": 24699,
+       "predicted": 24549,
+       "tp": 24435,
+       "precision": 0.9953562263228645,
+       "recall": 0.9893113081501276,
+       "f1": 0.9923245614035088
+      },
+      "thumb": {
+       "support": 9872,
+       "predicted": 9808,
+       "tp": 9637,
+       "precision": 0.9825652528548124,
+       "recall": 0.9761952998379254,
+       "f1": 0.979369918699187
+      },
+      "middle_finger": {
+       "support": 4845,
+       "predicted": 4717,
+       "tp": 4692,
+       "precision": 0.9947000211999152,
+       "recall": 0.968421052631579,
+       "f1": 0.9813846475632713
+      },
+      "pinch": {
+       "support": 4989,
+       "predicted": 5001,
+       "tp": 4969,
+       "precision": 0.9936012797440512,
+       "recall": 0.9959911805973141,
+       "f1": 0.9947947947947948
+      },
+      "other": {
+       "support": 149927,
+       "predicted": 150527,
+       "tp": 149119,
+       "precision": 0.9906461963634431,
+       "recall": 0.994610710545799,
+       "f1": 0.9926244949310045
+      }
+     },
+     "too_small_labels": []
+    },
+    "fine_slices": {
+     "call": {
+      "support": 9591,
+      "label_recall": 0.9956208945886769,
+      "too_small": false
+     },
+     "dislike": {
+      "support": 4932,
+      "label_recall": 0.9734387672343877,
+      "too_small": false
+     },
+     "fist": {
+      "support": 4877,
+      "label_recall": 0.973549313102317,
+      "too_small": false
+     },
+     "four": {
+      "support": 9645,
+      "label_recall": 0.9963711767755313,
+      "too_small": false
+     },
+     "grabbing": {
+      "support": 4837,
+      "label_recall": 0.9964854248501137,
+      "too_small": false
+     },
+     "grip": {
+      "support": 9520,
+      "label_recall": 0.9993697478991597,
+      "too_small": false
+     },
+     "hand_heart": {
+      "support": 17954,
+      "label_recall": 0.9983290631614125,
+      "too_small": false
+     },
+     "hand_heart2": {
+      "support": 5339,
+      "label_recall": 0.9958793781607043,
+      "too_small": false
+     },
+     "holy": {
+      "support": 5933,
+      "label_recall": 0.9974717680768582,
+      "too_small": false
+     },
+     "like": {
+      "support": 4940,
+      "label_recall": 0.9789473684210527,
+      "too_small": false
+     },
+     "little_finger": {
+      "support": 4918,
+      "label_recall": 0.9959333062220415,
+      "too_small": false
+     },
+     "middle_finger": {
+      "support": 4845,
+      "label_recall": 0.968421052631579,
+      "too_small": false
+     },
+     "mute": {
+      "support": 4922,
+      "label_recall": 0.9930922389272654,
+      "too_small": false
+     },
+     "no_gesture": {
+      "support": 30018,
+      "label_recall": 0.9899060563661803,
+      "too_small": false
+     },
+     "ok": {
+      "support": 4989,
+      "label_recall": 0.9959911805973141,
+      "too_small": false
+     },
+     "one": {
+      "support": 4943,
+      "label_recall": 0.9397127250657495,
+      "too_small": false
+     },
+     "palm": {
+      "support": 4991,
+      "label_recall": 0.9973953115608094,
+      "too_small": false
+     },
+     "peace": {
+      "support": 14845,
+      "label_recall": 0.9906365779723812,
+      "too_small": false
+     },
+     "point": {
+      "support": 4583,
+      "label_recall": 0.9386864499236308,
+      "too_small": false
+     },
+     "rock": {
+      "support": 4945,
+      "label_recall": 0.9979777553083923,
+      "too_small": false
+     },
+     "stop": {
+      "support": 9920,
+      "label_recall": 0.9887096774193549,
+      "too_small": false
+     },
+     "take_picture": {
+      "support": 7133,
+      "label_recall": 0.9890649095752138,
+      "too_small": false
+     },
+     "three": {
+      "support": 4965,
+      "label_recall": 0.9925478348439074,
+      "too_small": false
+     },
+     "three2": {
+      "support": 4972,
+      "label_recall": 0.9977876106194691,
+      "too_small": false
+     },
+     "three3": {
+      "support": 4973,
+      "label_recall": 0.9979891413633621,
+      "too_small": false
+     },
+     "three_gun": {
+      "support": 4968,
+      "label_recall": 0.9967793880837359,
+      "too_small": false
+     },
+     "thumb_index": {
+      "support": 4956,
+      "label_recall": 0.9965698143664246,
+      "too_small": false
+     },
+     "thumb_index2": {
+      "support": 9124,
+      "label_recall": 0.9934239368697939,
+      "too_small": false
+     },
+     "timeout": {
+      "support": 4905,
+      "label_recall": 0.9959225280326198,
+      "too_small": false
+     },
+     "two_up": {
+      "support": 9854,
+      "label_recall": 0.9873147960219201,
+      "too_small": false
+     },
+     "xsign": {
+      "support": 5954,
+      "label_recall": 0.9899227410144441,
+      "too_small": false
+     }
+    },
+    "predictions_sha256": "a71b48d3558be9c0775850df1134fccf1c180a7c7de459f7d70fae941c1768b6"
+   }
+  ]
+ },
+ "results_sha256": "30645fcd1879ea2a0d7c139c19a8bb623bd5430e7f349b76afc673025ec757d2",
+ "run": {
+  "created_utc": "2026-12-12T04:53:20Z",
+  "origin_commit": "c5246305a2c075248fa2156bb787990b9585b6f3+dirty",
+  "environment": {
+   "os": "Windows-10",
+   "machine": "AMD64",
+   "cpu": "12th Gen Intel(R) Core(TM) i5-1240P",
+   "logical_cpus": 16,
+   "python": "3.11.14",
+   "numpy": "1.26.4",
+   "blas": [
+    {
+     "user_api": "blas",
+     "internal_api": "openblas",
+     "version": "0.3.23.dev",
+     "num_threads": 16,
+     "threading_layer": "pthreads"
+    }
+   ],
+   "thread_env": {
+    "OMP_NUM_THREADS": null,
+    "OPENBLAS_NUM_THREADS": null,
+    "MKL_NUM_THREADS": null
+   }
+  },
+  "timing": {
+   "learned": {
+    "boundary": "GestureModel.predict(landmarks, aspect), one hand per call",
+    "clock": "time.perf_counter_ns",
+    "unit": "microseconds",
+    "cases": 1000,
+    "warmup_calls": 200,
+    "repeats": 5,
+    "samples": 5000,
+    "p50": 414.6,
+    "p95": 816.7200000000001,
+    "p99": 1700.1700000000014,
+    "mean": 469.95235999999994
+   }
+  }
+ }
+}

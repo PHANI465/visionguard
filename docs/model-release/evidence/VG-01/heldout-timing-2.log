@@ -1,0 +1,13 @@
+$ uv run python scripts/model_release.py baseline --mode heldout --arm learned=models/hand_gestures.npz --timing --out data/training/model-release-runs/heldout-2.json
+# started 2026-12-12T04:53:26Z
+evidence    held-out: real HaGRIDv2 test-subject landmarks; gesture-only inference, not end-to-end
+spec        vg-gesture-eval r1  sha256 e237a6dffb5d17f2
+cohort      hagrid2-test-v1  233291 cases, 4105 groups  sha256 273f098c79d38f0c
+commit      c5246305a2c075248fa2156bb787990b9585b6f3+dirty
+cpu         12th Gen Intel(R) Core(TM) i5-1240P  python 3.11.14
+
+arm        identity              acc  macroF1 critP/pred   critR/true     abst
+learned    5903c8530f535532    0.990    0.983 0.995/4717   0.968/4845    0.005
+timing      learned: p50 408.4 us, p95 756.4 us (5000 samples = 1000 cases x 5, 200 warm-up)
+results     sha256 30645fcd1879ea2a0d7c139c19a8bb623bd5430e7f349b76afc673025ec757d2
+# exit=0 finished 2026-12-12T04:53:36Z

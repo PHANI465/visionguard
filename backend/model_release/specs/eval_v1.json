@@ -1,0 +1,92 @@
+{
+  "spec_id": "vg-gesture-eval",
+  "revision": 1,
+  "frozen_utc": "2026-12-11",
+  "task": "Static gesture of one hand from 21 MediaPipe image landmarks, scored on the HandGesture value the signals and rules consume.",
+  "label_map": {
+    "source": "backend.hands.learned.TO_GESTURE",
+    "labels": ["open_palm", "fist", "point", "peace", "thumb", "middle_finger", "pinch", "other"],
+    "unmapped_fine_classes": "other",
+    "fine_to_label": {
+      "palm": "open_palm",
+      "stop": "open_palm",
+      "four": "open_palm",
+      "fist": "fist",
+      "one": "point",
+      "point": "point",
+      "peace": "peace",
+      "two_up": "peace",
+      "like": "thumb",
+      "dislike": "thumb",
+      "middle_finger": "middle_finger",
+      "ok": "pinch"
+    },
+    "merged_before_mapping": {"peace_inverted": "peace", "stop_inverted": "stop", "two_up_inverted": "two_up"}
+  },
+  "critical_label": "middle_finger",
+  "critical_reason": "The only gesture that raises an alert by itself (exam_strict rule rude_gesture); it already needs 0.8 confidence instead of 0.6.",
+  "modes": {
+    "fixture": {
+      "cohort": "backend/model_release/fixtures/gesture_fixture_v1.json",
+      "source": "Authored geometry (scripts/model_release.py make-fixture). No people, no recordings.",
+      "claims": "Control path and determinism only. Never a performance claim."
+    },
+    "heldout": {
+      "source": "HaGRIDv2 annotations_with_landmarks (CC BY-SA 4.0), via the scripts/train_gestures.py landmark cache",
+      "split": "test",
+      "exclude_subjects_seen_in": ["train", "val"],
+      "source_aspect": 0.94,
+      "source_aspect_provenance": "estimate_aspect() on the train split, recorded in models/hand_gestures.json when the current weights were trained",
+      "claims": "Paired gesture-only inference on real landmarks from subjects unseen in training. Not end-to-end: MediaPipe detection and decoding are outside it."
+    },
+    "staging_drill": {
+      "source": "fixture cohort, or a named replay set",
+      "claims": "Deployment control (activate, roll back, observed version). No quality claim."
+    }
+  },
+  "split_rules": [
+    "Held-out cases come only from HaGRID's subject-disjoint test split.",
+    "A test hand whose subject id also occurs in train or val is excluded (2 subjects, 24 hands in the v1 cache).",
+    "Training, epoch choice, temperature fitting and threshold tuning may use train and val only. Test labels never feed a selection decision.",
+    "Case order is the cache row order after exclusion; the cohort digest covers ids, labels, aspects and landmark bytes."
+  ],
+  "slices": {
+    "required": ["label"],
+    "informational": ["fine_label"],
+    "conditions": "None. The landmark cache has no lighting, camera-angle or distance metadata, so no condition slice may be reported.",
+    "min_support": 20
+  },
+  "metrics": {
+    "per_label": "support (true count), predicted count, tp, precision = tp / predicted (null when nothing predicted), recall = tp / support (null when support is 0), F1 (0 when precision or recall is 0 or null with support > 0)",
+    "macro_f1": "mean F1 over the labels with support > 0 in the cohort; the label list used is stored",
+    "accuracy": "exact HandGesture match over all cases",
+    "abstention_rate": "share of cases whose top fine class maps to a gesture other than 'other' but falls below its confidence threshold, so the hand is reported as 'other'",
+    "fallback_rate": "share of cases scored by the rules because the learned artifact was unavailable; 0 by construction in an offline arm, nonzero only in a live diagnostic"
+  },
+  "policy_proposal": {
+    "status": "proposed in VG-01; VG-02 pins it as the gate policy before any candidate is scored on the held-out cohort",
+    "macro_f1_drop_max": 0.01,
+    "critical_precision_drop_max": 0.01,
+    "critical_recall_drop_max": 0.02,
+    "min_true_per_label": 20,
+    "min_predicted_critical": 20,
+    "latency_p95_ratio_max": 1.1,
+    "blocking": ["identity_and_digests", "finite_required_metrics", "cohort_support", "macro_f1", "critical_precision", "critical_recall", "latency_p95"],
+    "informational": ["accuracy", "fine_label recall", "abstention_rate"],
+    "decisions": ["pass", "fail", "insufficient_evidence"],
+    "fixture_pass_authorizes": "fixture staging only"
+  },
+  "timing": {
+    "boundary": "GestureModel.predict(landmarks, aspect) for one hand: feature extraction, mirror averaging, MLP and thresholds. The call the live hand backend makes per hand.",
+    "excluded": ["frame decode", "MediaPipe hand landmarker", "the rest of the perception pipeline"],
+    "clock": "time.perf_counter_ns around each call",
+    "case_selection": "first `cases` rows of a permutation of the cohort drawn with numpy default_rng(seed)",
+    "cases": 1000,
+    "warmup_calls": 200,
+    "repeats": 5,
+    "seed": 20261211,
+    "threads": "not pinned; BLAS library and thread count are recorded with each run",
+    "comparable_only_when": "same CPU, OS, Python, numpy, BLAS and thread count, measured in the same session",
+    "ci_use": "CI checks the timing report's shape only. Hosted-runner timings are runner diagnostics, never a gate."
+  }
+}

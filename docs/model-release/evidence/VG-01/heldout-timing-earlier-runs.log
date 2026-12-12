@@ -1,0 +1,22 @@
+# Earlier held-out timing runs in the same VG-01 session, same code, model and cohort.
+# Transcribed from the console output: their original log files were discarded because the
+# --out argument held a local temp path, written here as <tmp>. Run 1 used the summary
+# formatter before its n/a fix; the scorer and timing code were unchanged.
+# Every run: cohort hagrid2-test-v1 233291 cases sha256 273f098c79d38f0c,
+# learned 5903c8530f535532, acc 0.990 macroF1 0.983 critP 0.995/4717 critR 0.968/4845 abst 0.005
+
+run 1  2026-12-12T04:45:33Z..04:45:45Z  --out <tmp>/runs/heldout.json
+timing      learned: p50 422.2 us, p95 1612.6 us (5000 samples = 1000 cases x 5, 200 warm-up)
+results     sha256 30645fcd1879ea2a0d7c139c19a8bb623bd5430e7f349b76afc673025ec757d2
+
+run 2  2026-12-12T04:48:44Z..04:48:56Z  --out (overwritten by the committed run)
+timing      learned: p50 374.7 us, p95 1348.2 us (5000 samples = 1000 cases x 5, 200 warm-up)
+results     sha256 30645fcd1879ea2a0d7c139c19a8bb623bd5430e7f349b76afc673025ec757d2
+
+run 3  2026-12-12T04:48:56Z..04:49:08Z  --out <tmp>/vg01-heldout-2.json
+timing      learned: p50 430.8 us, p95 1383.1 us (5000 samples = 1000 cases x 5, 200 warm-up)
+results     sha256 30645fcd1879ea2a0d7c139c19a8bb623bd5430e7f349b76afc673025ec757d2
+
+run 4  2026-12-12T04:49:08Z..04:49:19Z  --out <tmp>/vg01-heldout-3.json
+timing      learned: p50 381.1 us, p95 1258.2 us (5000 samples = 1000 cases x 5, 200 warm-up)
+results     sha256 30645fcd1879ea2a0d7c139c19a8bb623bd5430e7f349b76afc673025ec757d2

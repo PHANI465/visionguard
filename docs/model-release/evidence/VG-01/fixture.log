@@ -1,0 +1,13 @@
+$ uv run python scripts/model_release.py baseline --mode fixture --arm learned=models/hand_gestures.npz --arm rules --out docs/model-release/baseline/fixture-v1.json
+# started 2026-12-12T04:53:13Z
+evidence    fixture: authored landmarks; proves the control path and determinism, not quality
+spec        vg-gesture-eval r1  sha256 e237a6dffb5d17f2
+cohort      gesture-fixture-v1  120 cases, 1 groups  sha256 c7cf885030710726
+commit      c5246305a2c075248fa2156bb787990b9585b6f3+dirty
+cpu         12th Gen Intel(R) Core(TM) i5-1240P  python 3.11.14
+
+arm        identity              acc  macroF1 critP/pred   critR/true     abst
+learned    5903c8530f535532    0.200    0.042 n/a/0      0.000/12      0.300
+rules      d37cb17a0594e2f2    1.000    1.000 1.000/12     1.000/12      0.000
+results     sha256 4a85b5cefee91527684e04105ef5bdd681085ceb1a6b56e7d48952c1755907fe
+# exit=0 finished 2026-12-12T04:53:15Z

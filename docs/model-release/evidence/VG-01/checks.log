@@ -1,0 +1,109 @@
+# VG-01 local checks, phase working tree on c5246305
+# started 2026-12-12T04:56:26Z
+$ uv run ruff check .
+All checks passed!
+# exit=0
+$ uv run ruff format --check .
+261 files already formatted
+# exit=0
+$ uv run mypy backend scripts
+Success: no issues found in 124 source files
+# exit=0
+$ uv run pytest -m "not models and not camera" --cov=backend --cov-fail-under=85 -q -rs
+backend\hands\backend.py               32      8    75%
+backend\hands\motion.py                91      1    99%
+backend\main.py                       102     48    53%
+backend\objects\detector.py            89      3    97%
+backend\objects\lenses.py             104      5    95%
+backend\objects\region.py             119      4    97%
+backend\perception\framing.py         240      3    99%
+backend\perception\fusion.py          108      3    97%
+backend\perception\glances.py          58      2    97%
+backend\perception\perceptor.py       345     18    95%
+backend\pipeline\manager.py            93     12    87%
+backend\pipeline\recording.py         108      3    97%
+backend\pipeline\runner.py            219     14    94%
+backend\pipeline\worker.py             41      1    98%
+backend\retention.py                   96     57    41%
+backend\tracking\association.py        66      3    95%
+backend\tracking\people.py            401      4    99%
+backend\tracking\replay_inputs.py      97     59    39%
+backend\tracking\scoring.py           143      3    98%
+backend\workers\celery_app.py          77     45    42%
+-------------------------------------------------------
+TOTAL                                8037   1408    82%
+FAIL Required test coverage of 85% not reached. Total coverage: 82.48%
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_api\test_auth_users.py:18: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_auth_users.py:36: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_auth_users.py:53: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_auth_users.py:62: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_auth_users.py:80: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_auth_users.py:102: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_auth_users.py:117: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_auth_users.py:149: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_auth_users.py:193: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_config_analytics.py:10: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_config_analytics.py:59: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_config_analytics.py:107: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_feedback.py:28: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_feedback.py:90: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_people.py:75: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_people.py:193: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_people.py:232: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_people.py:271: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_sessions.py:34: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_sessions.py:99: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_sessions.py:134: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_sessions.py:163: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_sessions.py:200: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_sessions.py:220: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_sessions.py:233: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_sessions.py:260: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_sessions.py:282: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_uploads_ws.py:27: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_uploads_ws.py:58: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_uploads_ws.py:86: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [2] tests\test_api\test_uploads_ws.py:117: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_uploads_ws.py:134: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_uploads_ws.py:146: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_uploads_ws.py:190: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_uploads_ws.py:227: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_uploads_ws.py:241: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_webhooks_health.py:18: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_webhooks_health.py:62: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_webhooks_health.py:92: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_webhooks_health.py:127: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_webhooks_health.py:139: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_api\test_webhooks_health.py:156: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_db\test_retention.py:52: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_db\test_retention.py:75: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_db\test_retention.py:108: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_db\test_retention.py:133: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_db\test_retention.py:149: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_db\test_workers.py:68: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_db\test_workers.py:98: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+SKIPPED [1] tests\test_db\test_workers.py:124: Postgres not reachable on localhost:55432 (); run `docker compose up -d`
+356 passed, 51 skipped, 29 deselected, 1 warning in 47.60s
+# exit=1
+$ uv run pytest tests/test_model_release --cov=backend.model_release --cov-report=term
+
+Name                                Stmts   Miss  Cover
+-------------------------------------------------------
+backend\model_release\__init__.py       0      0   100%
+backend\model_release\arms.py          55      0   100%
+backend\model_release\baseline.py      43      0   100%
+backend\model_release\cohort.py       131      0   100%
+backend\model_release\metrics.py       37      0   100%
+backend\model_release\spec.py          48      0   100%
+-------------------------------------------------------
+TOTAL                                 314      0   100%
+25 passed in 2.85s
+# exit=0
+$ uv sync --group docs --inexact ; uv run mkdocs build --strict --site-dir <tmp>
+
+INFO    -  Cleaning site directory
+INFO    -  Building documentation to directory: <home>\AppData\Local\Temp\vg01-site
+INFO    -  Documentation built in 3.49 seconds
+# exit=0
+# finished 2026-12-12T04:58:07Z
