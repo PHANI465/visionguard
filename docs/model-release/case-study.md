@@ -133,7 +133,7 @@ The commands and outputs of the VG-06 run are in [evidence/VG-06/live-api.log](e
 
 ## Verification
 
-**Actions for VG-01 to VG-04.** The five local commits were published by one push. Actions runs on the pushed head, so only `90b7088` has runs; they cover its four ancestors.
+**Actions for VG-01 to VG-06.** Each push publishes several local commits. Actions runs on the pushed head only, so a head's run covers its unpublished ancestors.
 
 | Phase | Commit | Actions |
 |---|---|---|
@@ -142,10 +142,13 @@ The commands and outputs of the VG-06 run are in [evidence/VG-06/live-api.log](e
 | Linux digest fix | `95ee0ef` | same |
 | VG-03 staging, rollback | `fcbd835` | same |
 | VG-04 shadow, drill | `90b7088` | push run [48988176102](https://github.com/PHANI465/visionguard/actions/runs/48988176102), 2026-12-12 14:54Z: **success**. Backend: lint, types, 492 passed and 1 skipped with Postgres and Redis, coverage 96.99 %. Frontend, docs and Docker images also green; real-model job skipped on push. Nightly run [49008825987](https://github.com/PHANI465/visionguard/actions/runs/49008825987), 18:15Z: **success**, real-model job 3 passed, 25 skipped (sample clips are not in git) |
+| VG-05 reproduction, case study | `c403ae6` | no run of its own; covered by the run on `220f68f` |
+| Drill provenance fix | `b688245` | same |
+| VG-06 drill check, live API session | `220f68f` | push run [49069587662](https://github.com/PHANI465/visionguard/actions/runs/49069587662), 2026-12-13 05:02Z: **success**. Backend: lint, types, 493 passed and 1 skipped with Postgres and Redis, coverage 97.01 %. Frontend, docs and Docker images also green; real-model job skipped on push. The Vercel deployment of the demo for this commit also succeeded |
 
 **VG-05 reproduction** (2026-12-12, Windows laptop, fresh clone at `90b7088`): every step gave the expected exit code ([reproduction.log](evidence/VG-05/reproduction.log)). The one-command drill recovered twice ([drill.log](evidence/VG-05/drill.log)). The held-out pairs passed again ([heldout.log](evidence/VG-05/heldout.log)). A field-by-field reconciliation against the VG-01 to VG-04 evidence found 116 matches, 0 mismatches and 6 expected differences ([reconcile.log](evidence/VG-05/reconcile.log)): report hashes, which embed their creation time, and latency, which is re-measured. Release identities, policy, spec and cohort digests, gate decisions, quality values and all four held-out prediction hashes are identical to VG-02. Local checks on the final tree ([checks.log](evidence/VG-05/checks.log)): ruff, format, `mypy backend scripts`, CI's test command (493 passed, coverage 97.19 %), the model-release suite (109 passed) and `mkdocs build --strict`. Linux under WSL2 ([linux.log](evidence/VG-05/linux.log)): 109 passed, with the same fixture digests and exit codes as Windows. Both logs list the earlier failing passes and the test fixes. Details in [handoff/VG-05.md](handoff/VG-05.md). Condensed views: [VG-05-reproduction.png](evidence/VG-05/VG-05-reproduction.png) and [VG-05-verification.png](evidence/VG-05/VG-05-verification.png), both rendered from the logs rather than captured from a window.
 
-**VG-06** (2026-12-13, same laptop). VG-05 (`c403ae6`) was still unpublished when VG-06 started, so it has no Actions run yet; Claude's push was denied again. From the VG-05 clean clone checked out at the fix `b688245`: the drill recovered (62.3 s), its gate evidence records `b6882455…` without `+dirty`, and `git status` stayed empty ([drill.log](evidence/VG-06/drill.log)). One live API session with `RELEASE_STAGING_DIR` set completed and bound the active release under its API session id ([live-api.log](evidence/VG-06/live-api.log)). Local checks: ruff, format, `mypy backend scripts`, CI's test command (494 passed, coverage 97.18 %), the model-release suite (110 passed) and `mkdocs build --strict` ([checks.log](evidence/VG-06/checks.log)); Linux under WSL2: 110 passed, with the same fixture digests and exit codes as Windows ([linux.log](evidence/VG-06/linux.log)). Details in [handoff/VG-06.md](handoff/VG-06.md).
+**VG-06** (2026-12-13, same laptop). VG-05 (`c403ae6`) was still unpublished when VG-06 started; it was published together with VG-06 and verified by the run on `220f68f` (table above). From the VG-05 clean clone checked out at the fix `b688245`: the drill recovered (62.3 s), its gate evidence records `b6882455…` without `+dirty`, and `git status` stayed empty ([drill.log](evidence/VG-06/drill.log)). One live API session with `RELEASE_STAGING_DIR` set completed and bound the active release under its API session id ([live-api.log](evidence/VG-06/live-api.log)). Local checks: ruff, format, `mypy backend scripts`, CI's test command (494 passed, coverage 97.18 %), the model-release suite (110 passed) and `mkdocs build --strict` ([checks.log](evidence/VG-06/checks.log)); Linux under WSL2: 110 passed, with the same fixture digests and exit codes as Windows ([linux.log](evidence/VG-06/linux.log)). Details in [handoff/VG-06.md](handoff/VG-06.md).
 
 ## Limits
 
@@ -159,7 +162,7 @@ The commands and outputs of the VG-06 run are in [evidence/VG-06/live-api.log](e
 
 ## Who did what
 
-* **Owner:** chose the gesture path and direct publication to `main`, and authorized each phase. VG-01 to VG-04 reached `main` through the owner's push (Claude's push is denied on this machine). No owner re-run of these results has been recorded yet; rerunning the demo command above is the suggested check.
+* **Owner:** chose the gesture path and direct publication to `main`, and authorized each phase. VG-01 to VG-06 reached `main` through the owner's pushes (Claude's push is denied on this machine). No owner re-run of these results has been recorded yet; rerunning the demo command above is the suggested check.
 * **Agent (Claude, Claude Code):** design, code, tests, runs, evidence and docs for VG-01 to VG-06, and this write-up.
 
 Phase records: [handoff/](handoff/) (VG-01 to VG-06), [staging-and-rollback.md](staging-and-rollback.md), [shadow-monitoring.md](shadow-monitoring.md), [evaluation-and-gate.md](evaluation-and-gate.md), [baseline/README.md](baseline/README.md).

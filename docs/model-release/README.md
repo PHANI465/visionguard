@@ -4,7 +4,7 @@ Internal phase records for the server-side gesture model release and rollback pr
 
 | Read | For |
 |---|---|
-| [case-study.md](case-study.md) | **Start here.** VG-05: the whole workflow as a short walkthrough (staging shape, data, guardrail, failures that changed decisions, rollback boundary, a tradeoff), the fresh-clone reproduction and demo command, fixture vs measured results, Actions results for VG-01 to VG-04. VG-06 added the drill provenance fix and one live API session |
+| [case-study.md](case-study.md) | **Start here.** VG-05: the whole workflow as a short walkthrough (staging shape, data, guardrail, failures that changed decisions, rollback boundary, a tradeoff), the fresh-clone reproduction and demo command, fixture vs measured results, Actions results for VG-01 to VG-06. VG-06 added the drill provenance fix and one live API session |
 | [runtime-audit.md](runtime-audit.md) | Where a new session loads the gesture model today (lazily, on the first frame), its failure modes and the release boundary decision |
 | [eval-spec-v1.md](eval-spec-v1.md) | Frozen evaluation spec r1: label map, evidence modes, split rules, metrics, proposed gate policy, timing protocol |
 | [baseline/README.md](baseline/README.md) | Measured baseline: identities, held-out and fixture results, timing runs, reproduce commands |

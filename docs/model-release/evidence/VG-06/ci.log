@@ -24,3 +24,20 @@ $ gh run list --repo PHANI465/visionguard --limit 3
 The last verified state is VG-04 (90b7088: push run 48988176102 and nightly run 49008825987, both
 success; details in ../VG-05/ci.log). VG-05 c403ae6, the fix b688245 and the VG-06 documents are local
 commits awaiting the owner's push; one push publishes all three, and Actions then runs on the head.
+
+2026-12-13, after the owner's push
+$ git ls-remote origin refs/heads/main
+220f68f6edd3ab6633bec8de3e31582bc6b12587	refs/heads/main
+$ gh run view 49069587662 --repo PHANI465/visionguard
+run 49069587662  event push  head 220f68f6edd3ab6633bec8de3e31582bc6b12587  success  2026-12-13T05:02:14Z -> 2026-12-13T05:06:36Z
+  https://github.com/PHANI465/visionguard/actions/runs/49069587662
+  job  SUCCESS  Docker images
+  job  SUCCESS  Frontend (lint, types, tests, build)
+  job  SUCCESS  Backend (lint, types, tests)
+  job  SUCCESS  Docs site
+  job  SKIPPED  Real-model tests
+  Required test coverage of 85% reached. Total coverage: 97.01%
+  ==== 493 passed, 1 skipped, 29 deselected, 7 warnings in 115.87s (0:01:55) =====
+$ gh api repos/PHANI465/visionguard/commits/220f68f/status
+Vercel: success  Deployment has completed
+This run covers c403ae6 (VG-05), b688245 (the drill fix) and 220f68f (VG-06).
