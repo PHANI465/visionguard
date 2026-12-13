@@ -71,11 +71,17 @@ async function runUrl(url, label, before) {
   record(lhr, label);
 }
 
+// Replace a field's value: the public demo build pre-fills the sign-in form, and typing into it
+// would append to the demo credentials.
+async function fill(page, selector, value) {
+  await page.locator(selector).fill(value);
+}
+
 async function loginMonitor(page) {
   await page.goto(`${base}/login`, { waitUntil: "networkidle0" });
   await page.waitForSelector("#username");
-  await page.type("#username", user);
-  await page.type("#password", password);
+  await fill(page, "#username", user);
+  await fill(page, "#password", password);
   await page.click('button[type="submit"]');
   await page.waitForFunction(() => document.body.innerText.includes("Live Monitoring"), { timeout: 60_000 });
   await page.goto(`${base}/`, { waitUntil: "networkidle0" });
