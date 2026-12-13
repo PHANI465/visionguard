@@ -1,0 +1,115 @@
+{
+ "schema_id": "vg-drill-summary/1",
+ "evidence_label": "staging drill: fixture-backed releases, injected fault, real session path",
+ "incident": {
+  "start_utc": "2026-12-13T04:04:45Z",
+  "start_event": "candidate activation (the injected fault applies to it from then on)",
+  "end_utc": "2026-12-13T04:05:47Z",
+  "end_event": "post-rollback session verified healthy on the previous release",
+  "duration_s_monotonic": 62.3,
+  "note": "a scripted drill on one machine, including two full replay sessions; not an SLO"
+ },
+ "injected_vs_observed": {
+  "latency_ms": {
+   "injected": 25.0,
+   "observed_p95_delta_vs_previous": 25.8
+  },
+  "error_rate": {
+   "injected": 0.25,
+   "observed_active": 0.24727272727272728
+  }
+ },
+ "versions": {
+  "pre_activation_session": "gesture-fixture@baseline-1",
+  "incident_session": "gesture-fixture@candidate-pass-1",
+  "post_rollback_session": "gesture-fixture@baseline-1",
+  "post_rollback_observed": {
+   "class": "peace",
+   "confidence": 0.9523,
+   "gesture": "peace"
+  }
+ },
+ "health": {
+  "pre_activation_shadow": "healthy",
+  "incident": "alarm",
+  "post_rollback": "healthy"
+ },
+ "timeline": [
+  {
+   "utc": "2026-12-13T04:03:56Z",
+   "elapsed_s": 0.0,
+   "step": "setup: fixture releases, gate evidence, bootstrap the baseline"
+  },
+  {
+   "utc": "2026-12-13T04:03:57Z",
+   "elapsed_s": 0.3,
+   "step": "pre-activation shadow: the active baseline drives the session, the candidate is shadowed"
+  },
+  {
+   "utc": "2026-12-13T04:04:45Z",
+   "elapsed_s": 48.4,
+   "step": "activate the candidate (gate pass, expected generation 1): incident window opens"
+  },
+  {
+   "utc": "2026-12-13T04:04:45Z",
+   "elapsed_s": 48.5,
+   "step": "incident: a NEW staging session on the activated candidate, watched against the previous"
+  },
+  {
+   "utc": "2026-12-13T04:05:26Z",
+   "elapsed_s": 90.1,
+   "step": "operator decision"
+  },
+  {
+   "utc": "2026-12-13T04:05:26Z",
+   "elapsed_s": 90.1,
+   "step": "explicit rollback (expected generation 2), citing the signal"
+  },
+  {
+   "utc": "2026-12-13T04:05:26Z",
+   "elapsed_s": 90.1,
+   "step": "verification: a NEW staging session after rollback (the candidate still carries the fault)"
+  },
+  {
+   "utc": "2026-12-13T04:05:47Z",
+   "elapsed_s": 110.7,
+   "step": "drill end: recovered"
+  }
+ ],
+ "signal": {
+  "record_id": 1,
+  "created_utc": "2026-12-13T04:05:26Z",
+  "kind": "signal",
+  "status": "alarm",
+  "reasons": [
+   "active_error_rate",
+   "latency_p95"
+  ],
+  "alarm": {
+   "from_window": 0,
+   "to_window": 1,
+   "reasons": [
+    "active_error_rate",
+    "latency_p95"
+   ],
+   "raised_at_replay_s": 10.0
+  },
+  "subject": "active",
+  "active": "gesture-fixture@candidate-pass-1",
+  "generation": "2",
+  "shadow": "gesture-fixture@baseline-1",
+  "injected": true,
+  "report": "02-incident.json",
+  "report_sha256": "f01a9819d7d47518039027dcdf4e3defa4fd4dd7bc06d5dba980fa0203b70f51"
+ },
+ "decision": {
+  "record_id": 2,
+  "created_utc": "2026-12-13T04:05:26Z",
+  "kind": "decision",
+  "signal_id": 1,
+  "decision": "rollback",
+  "note": "active_error_rate, latency_p95 breached in 2+ consecutive windows after activating gesture-fixture@candidate-pass-1; runbook: roll back, then verify a new session",
+  "signal_report_sha256": "f01a9819d7d47518039027dcdf4e3defa4fd4dd7bc06d5dba980fa0203b70f51"
+ },
+ "recovered": true
+}

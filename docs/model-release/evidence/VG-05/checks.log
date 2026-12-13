@@ -429,13 +429,13 @@ E         + watch
 
 tests\test_model_release\test_shadow_staging.py:151: AssertionError
 ---------------------------- Captured stdout call -----------------------------
-2026-12-13T07:59:51Z.845871Z [info     ] gesture_release_bound          artifact_sha256=e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f generation=2 load_id=1 manifest_sha256=6908bfe1f3d75024203ff17d5a1578ed118110f430609ad490cd790c68f7bd35 namespace=fixture-staging ref=gesture-fixture@candidate-pass-1
-2026-12-13T07:59:51Z.848350Z [info     ] gesture_release_session        generation=2 load_id=1 ref=gesture-fixture@candidate-pass-1 session_id=781b985c-5d99-46c2-a2e3-8a8f933ba76e
-2026-12-13T07:59:51Z.870495Z [info     ] gesture_release_observed       class=four confidence=0.9148 generation=2 gesture=open_palm load_id=1 ref=gesture-fixture@candidate-pass-1
+2026-12-13T00:59:51.845871Z [info     ] gesture_release_bound          artifact_sha256=e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f generation=2 load_id=1 manifest_sha256=6908bfe1f3d75024203ff17d5a1578ed118110f430609ad490cd790c68f7bd35 namespace=fixture-staging ref=gesture-fixture@candidate-pass-1
+2026-12-13T00:59:51.848350Z [info     ] gesture_release_session        generation=2 load_id=1 ref=gesture-fixture@candidate-pass-1 session_id=781b985c-5d99-46c2-a2e3-8a8f933ba76e
+2026-12-13T00:59:51.870495Z [info     ] gesture_release_observed       class=four confidence=0.9148 generation=2 gesture=open_palm load_id=1 ref=gesture-fixture@candidate-pass-1
 [sanitized: 15 perception_branch_failed log lines (hands 15) and 15 traceback blocks with locals (backend.model_release.replay.InjectedFaultError x15) removed here]
-2026-12-13T07:59:52Z.249598Z [info     ] gesture_release_bound          artifact_sha256=e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f generation=2 load_id=2 manifest_sha256=6908bfe1f3d75024203ff17d5a1578ed118110f430609ad490cd790c68f7bd35 namespace=fixture-staging ref=gesture-fixture@candidate-pass-1
-2026-12-13T07:59:52Z.250599Z [info     ] gesture_release_session        generation=2 load_id=2 ref=gesture-fixture@candidate-pass-1 session_id=943a8096-7dab-4347-a731-3b265e0c4e7e
-2026-12-13T07:59:52Z.275729Z [info     ] gesture_release_observed       class=four confidence=0.9148 generation=2 gesture=open_palm load_id=2 ref=gesture-fixture@candidate-pass-1
+2026-12-13T00:59:52.249598Z [info     ] gesture_release_bound          artifact_sha256=e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f generation=2 load_id=2 manifest_sha256=6908bfe1f3d75024203ff17d5a1578ed118110f430609ad490cd790c68f7bd35 namespace=fixture-staging ref=gesture-fixture@candidate-pass-1
+2026-12-13T00:59:52.250599Z [info     ] gesture_release_session        generation=2 load_id=2 ref=gesture-fixture@candidate-pass-1 session_id=943a8096-7dab-4347-a731-3b265e0c4e7e
+2026-12-13T00:59:52.275729Z [info     ] gesture_release_observed       class=four confidence=0.9148 generation=2 gesture=open_palm load_id=2 ref=gesture-fixture@candidate-pass-1
 ============================== warnings summary ===============================
 .venv\Lib\site-packages\fastapi\testclient.py:1
   <repo>\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.

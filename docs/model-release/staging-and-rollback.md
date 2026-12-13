@@ -147,5 +147,5 @@ The same clip gives 0.9688 under the baseline and 0.9866 under the candidate (te
 ## Limits
 
 * Single host. SQLite on a local disk; no registry service, no cross-host locking.
-* `probe-session` binds the release and runs the full local pipeline in one process; the API path is covered by tests (`tests/test_api/test_release_staging.py`) and by the shared `PipelineManager.start` call, not by a live uvicorn run in this phase.
+* `probe-session` binds the release and runs the full local pipeline in one process; the API path is covered by tests (`tests/test_api/test_release_staging.py`) and by the shared `PipelineManager.start` call, not by a live uvicorn run in this phase. VG-06 later ran one live uvicorn session with `RELEASE_STAGING_DIR` set: `/readyz` reported the active release, and the session bound it and recorded its first prediction under the API's session id ([handoff/VG-06.md](handoff/VG-06.md)).
 * The staging drill activates the VG-02 **fixture models** (test-only, `fixture-staging`). They separate releases by confidence on the same hand (temperature 1.0 vs 0.8); they say nothing about gesture quality. A real `staging` activation needs a held-out pass, which VG-02 produced for the threshold candidates `gesture-mlp@p3-2026-12-06-t055`/`-t065`.

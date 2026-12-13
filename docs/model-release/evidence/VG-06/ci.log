@@ -1,0 +1,26 @@
+VG-06: GitHub state for the VG-05 precondition (queried with git ls-remote and gh).
+
+2026-12-13T03:59Z, start of VG-06
+$ git ls-remote origin refs/heads/main
+90b7088873121169f97520ef0150fa9e00af270d	refs/heads/main
+$ gh run list --repo PHANI465/visionguard --commit c403ae6
+0 runs
+Local main: c403ae6 (VG-05), one commit ahead of GitHub main. VG-05 is not published, so it has no
+Actions run. The owner asked Claude to push it; `git push origin main` was denied by the permission
+system. VG-06 continued locally on top of c403ae6, as the owner asked.
+
+2026-12-13T04:55:50Z, end of VG-06
+$ git ls-remote origin refs/heads/main
+90b7088873121169f97520ef0150fa9e00af270d	refs/heads/main
+$ gh run list --repo PHANI465/visionguard --commit c403ae6baca73b0df73823bce385d754c430a6f7
+0 runs
+$ gh run list --repo PHANI465/visionguard --commit b6882455b6d292fd0793d02cc5c4591a3469b072
+0 runs
+$ gh run list --repo PHANI465/visionguard --limit 3
+49008825987  schedule  90b7088  success  2026-12-12T18:15:50Z
+48988176102  push      90b7088  success  2026-12-12T14:54:39Z
+48859990696  schedule  c524630  success  2026-12-11T19:36:31Z
+
+The last verified state is VG-04 (90b7088: push run 48988176102 and nightly run 49008825987, both
+success; details in ../VG-05/ci.log). VG-05 c403ae6, the fix b688245 and the VG-06 documents are local
+commits awaiting the owner's push; one push publishes all three, and Actions then runs on the head.

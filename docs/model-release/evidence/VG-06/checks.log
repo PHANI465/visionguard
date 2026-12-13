@@ -1,0 +1,215 @@
+VG-06 local checks. Windows 11, Python 3.11.14, uv 0.9.26 (ee4f00362 2026-01-15).
+Postgres 16 (localhost:55432) and Redis 7 (localhost:6379) from docker compose, as CI's service containers.
+Tree: b688245 fix(model-release): drill ignores its staging directory before writing; tracked changes: 0 (the VG-06 documents are committed after these checks; no test or check reads docs/model-release).
+BLAS/OpenMP pools capped at 4 threads; temporary files on E: (pytest --basetemp).
+
+### 2026-12-13T04:26:55Z  lint
+$ uv run ruff check .
+All checks passed!
+[exit 0]
+
+### 2026-12-13T04:26:58Z  format
+$ uv run ruff format --check .
+291 files already formatted
+[exit 0]
+
+### 2026-12-13T04:26:58Z  types (CI scope: backend and scripts)
+$ uv run mypy backend scripts
+Success: no issues found in 134 source files
+[exit 0]
+
+### 2026-12-13T04:27:05Z  tests (CI command)
+$ uv run pytest -m not models and not camera --basetemp=<work>/tmp/pt/ci --cov=backend --cov-report=term:skip-covered --cov-fail-under=85
+============================= test session starts =============================
+platform win32 -- Python 3.11.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: <repo>
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.16.0, platformdirs-4.14.9, asyncio-1.5.0, cov-7.1.0, timeout-2.4.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+timeout: 120.0s
+timeout method: thread
+timeout func_only: False
+collected 523 items / 29 deselected / 494 selected
+
+tests\test_activity\test_classifiers.py ................................ [  6%]
+..                                                                       [  6%]
+tests\test_activity\test_collection.py ...                               [  7%]
+tests\test_activity\test_smoothing.py ....                               [  8%]
+tests\test_anomaly\test_detection.py ................................... [ 15%]
+............                                                             [ 17%]
+tests\test_api\test_auth_users.py ..........                             [ 19%]
+tests\test_api\test_config_analytics.py ...                              [ 20%]
+tests\test_api\test_feedback.py ..                                       [ 20%]
+tests\test_api\test_people.py ....                                       [ 21%]
+tests\test_api\test_release_staging.py ..                                [ 22%]
+tests\test_api\test_sessions.py .........                                [ 23%]
+tests\test_api\test_uploads_ws.py ..........                             [ 25%]
+tests\test_api\test_webhooks_health.py ......                            [ 27%]
+tests\test_audio\test_monitor.py ........                                [ 28%]
+tests\test_audio\test_sources.py ........                                [ 30%]
+tests\test_capture\test_sources.py ........                              [ 31%]
+tests\test_core\test_contracts.py ........                               [ 33%]
+tests\test_db\test_retention.py ......                                   [ 34%]
+tests\test_db\test_workers.py ....                                       [ 35%]
+tests\test_events\test_events.py ...........                             [ 37%]
+tests\test_gaze\test_estimator.py ....                                   [ 38%]
+tests\test_hands\test_gestures.py ..............                         [ 41%]
+tests\test_hands\test_learned.py ......                                  [ 42%]
+tests\test_hands\test_motion.py .........                                [ 44%]
+tests\test_hands\test_signals.py ...........                             [ 46%]
+tests\test_model_release\test_cli.py .......                             [ 48%]
+tests\test_model_release\test_gate.py .................                  [ 51%]
+tests\test_model_release\test_release_cli.py .....                       [ 52%]
+tests\test_model_release\test_scoring.py ..........                      [ 54%]
+tests\test_model_release\test_shadow.py ..................               [ 58%]
+tests\test_model_release\test_shadow_cli.py .....                        [ 59%]
+tests\test_model_release\test_shadow_staging.py .....                    [ 60%]
+tests\test_model_release\test_spec_and_cohort.py ........                [ 61%]
+tests\test_model_release\test_staging_cli.py ....                        [ 62%]
+tests\test_model_release\test_staging_runtime.py ......                  [ 63%]
+tests\test_model_release\test_staging_state.py ...............           [ 67%]
+tests\test_model_release\test_store.py ..........                        [ 69%]
+tests\test_objects\test_detector.py .......                              [ 70%]
+tests\test_objects\test_region.py ....                                   [ 71%]
+tests\test_perception\test_framing.py ...................                [ 75%]
+tests\test_perception\test_fusion.py .........                           [ 76%]
+tests\test_perception\test_glances.py ...                                [ 77%]
+tests\test_perception\test_perceptor.py .......                          [ 78%]
+tests\test_perception\test_standing.py ...                               [ 79%]
+tests\test_pipeline\test_export_recording.py ..                          [ 79%]
+tests\test_pipeline\test_recording.py .....                              [ 80%]
+tests\test_pipeline\test_sessions.py ..............                      [ 83%]
+tests\test_pose\test_features.py ...                                     [ 84%]
+tests\test_scripts\test_evaluate_tracking.py ....                        [ 85%]
+tests\test_scripts\test_finetune_detector.py ........................... [ 90%]
+......                                                                   [ 91%]
+tests\test_scripts\test_prepare_detector_data.py ..............          [ 94%]
+tests\test_tracking\test_appearance.py ..                                [ 95%]
+tests\test_tracking\test_people.py ...............                       [ 98%]
+tests\test_tracking\test_phone.py .......                                [ 99%]
+tests\test_tracking\test_replay_inputs.py ..                             [100%]
+
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  <repo>\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+tests/test_api/test_auth_users.py::test_first_user_becomes_admin_then_registration_closes
+tests/test_api/test_auth_users.py::test_first_user_becomes_admin_then_registration_closes
+tests/test_db/test_retention.py::test_the_dry_run_reports_exactly_what_the_purge_deletes
+tests/test_db/test_retention.py::test_the_dry_run_reports_exactly_what_the_purge_deletes
+  <repo>\.venv\Lib\site-packages\alembic\config.py:604: DeprecationWarning: No path_separator found in configuration; falling back to legacy splitting on spaces, commas, and colons for prepend_sys_path.  Consider adding path_separator=os to Alembic config.
+    util.warn_deprecated(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=============================== tests coverage ================================
+______________ coverage: platform win32, python 3.11.14-final-0 _______________
+
+Name                                Stmts   Miss  Cover
+-------------------------------------------------------
+backend\activity\clips.py              55      4    93%
+backend\activity\heuristic.py         116      2    98%
+backend\activity\model.py              46      3    93%
+backend\activity\recordings.py         87      4    95%
+backend\anomaly\baseline.py            62      1    98%
+backend\anomaly\profiles.py            10      1    90%
+backend\anomaly\rules.py               54      2    96%
+backend\anomaly\scorer.py              60      1    98%
+backend\api\deps.py                    90      3    97%
+backend\api\routers\analytics.py       77      2    97%
+backend\api\routers\auth.py            82      1    99%
+backend\api\routers\events.py          51      6    88%
+backend\api\routers\health.py          47      4    91%
+backend\api\routers\sessions.py       277     22    92%
+backend\api\routers\uploads.py        110      2    98%
+backend\api\routers\ws.py             142      8    94%
+backend\api\schemas.py                360      3    99%
+backend\api\security.py                45      4    91%
+backend\api\services.py                35      1    97%
+backend\audio\analyzer.py              57     21    63%
+backend\audio\monitor.py               95      1    99%
+backend\capture\sources.py            267     12    96%
+backend\core\rules.py                  73      1    99%
+backend\db\queries.py                 193      4    98%
+backend\events\snapshots.py            43      1    98%
+backend\events\subscribers.py         120      9    92%
+backend\events\webhooks.py            137      3    98%
+backend\gaze\estimator.py             128      1    99%
+backend\main.py                       102      8    92%
+backend\model_release\gate.py         119      2    98%
+backend\model_release\shadow.py       386      1    99%
+backend\model_release\state.py        235      2    99%
+backend\model_release\store.py        153      2    99%
+backend\objects\detector.py            89      3    97%
+backend\objects\lenses.py             104      5    95%
+backend\objects\region.py             119      4    97%
+backend\perception\framing.py         240      3    99%
+backend\perception\fusion.py          108      3    97%
+backend\perception\glances.py          58      2    97%
+backend\perception\perceptor.py       345     18    95%
+backend\pipeline\manager.py            97      2    98%
+backend\pipeline\recording.py         108      3    97%
+backend\pipeline\runner.py            219     14    94%
+backend\pipeline\worker.py             41      1    98%
+backend\retention.py                   96      2    98%
+backend\tracking\association.py        66      3    95%
+backend\tracking\people.py            401      4    99%
+backend\tracking\replay_inputs.py      97     59    39%
+backend\tracking\scoring.py           143      3    98%
+-------------------------------------------------------
+TOTAL                                9624    271    97%
+
+66 files skipped due to complete coverage.
+Required test coverage of 85% reached. Total coverage: 97.18%
+========= 494 passed, 29 deselected, 5 warnings in 305.71s (0:05:05) ==========
+[exit 0]
+
+### 2026-12-13T04:33:14Z  model-release suite
+$ uv run pytest tests/test_model_release -q --basetemp=<work>/tmp/pt/mr --cov=backend/model_release --cov-report=term
+........................................................................ [ 65%]
+......................................                                   [100%]
+=============================== tests coverage ================================
+______________ coverage: platform win32, python 3.11.14-final-0 _______________
+
+Name                                      Stmts   Miss  Cover
+-------------------------------------------------------------
+backend\model_release\__init__.py             0      0   100%
+backend\model_release\arms.py                63      0   100%
+backend\model_release\baseline.py            43      0   100%
+backend\model_release\cohort.py             131      0   100%
+backend\model_release\evaluate.py            48      0   100%
+backend\model_release\fixture_models.py      50      0   100%
+backend\model_release\gate.py               119      2    98%
+backend\model_release\metrics.py             37      0   100%
+backend\model_release\replay.py             219      0   100%
+backend\model_release\runtime.py             80      0   100%
+backend\model_release\schemas.py            115      0   100%
+backend\model_release\shadow.py             386      1    99%
+backend\model_release\spec.py                48      0   100%
+backend\model_release\staging.py            146      0   100%
+backend\model_release\state.py              235      2    99%
+backend\model_release\store.py              153      2    99%
+-------------------------------------------------------------
+TOTAL                                      1873      7    99%
+110 passed in 162.15s (0:02:42)
+[exit 0]
+
+### 2026-12-13T04:36:16Z  docs (strict)
+$ uv run --group docs mkdocs build --strict
+
+ │  Material for MkDocs reaches end of life on May 5, 2027.
+ │  Critical fixes and security updates continue until that date.
+ │
+ │  Zensical is its maintained successor, built by the same team.
+ │  Try it alongside MkDocs with your existing mkdocs.yml:
+ │  https://zensical.org/docs/compatibility/mkdocs/migration/
+
+  To disable this warning, set NO_MKDOCS_2_WARNING=1.
+
+INFO    -  Cleaning site directory
+INFO    -  Building documentation to directory: <repo>\site
+INFO    -  Documentation built in 5.24 seconds
+[exit 0]
+
+end 2026-12-13T04:36:30Z

@@ -1,0 +1,42 @@
+INFO:     Started server process [55660]
+INFO:     Waiting for application startup.
+2026-12-13T04:24:33.960269Z [info     ] visionguard_started            env=dev recovered_sessions=0
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8011 (Press CTRL+C to quit)
+INFO:     127.0.0.1:55909 - "GET /healthz HTTP/1.1" 200 OK
+2026-12-13T04:24:34.892198Z [info     ] retention_purge                cutoff=2026-11-13T04:24:33.961261+00:00 sessions=0 uploads=0
+INFO:     127.0.0.1:55922 - "GET /readyz HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "POST /api/v1/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "POST /api/v1/uploads HTTP/1.1" 201 Created
+2026-12-13T04:24:49.296839Z [info     ] gesture_release_bound          artifact_sha256=e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f generation=2 load_id=1 manifest_sha256=6908bfe1f3d75024203ff17d5a1578ed118110f430609ad490cd790c68f7bd35 namespace=fixture-staging ref=gesture-fixture@candidate-pass-1
+2026-12-13T04:24:49.300003Z [info     ] gesture_release_session        generation=2 load_id=1 ref=gesture-fixture@candidate-pass-1 session_id=91e00bfb-cdf5-4588-a4d0-f9e074f6760f
+2026-12-13T04:24:49.319090Z [info     ] session_started                session_id=91e00bfb-cdf5-4588-a4d0-f9e074f6760f source=file user=admin
+INFO:     127.0.0.1:55922 - "POST /api/v1/sessions HTTP/1.1" 201 Created
+2026-12-13T04:24:50.130195Z [info     ] gesture_release_observed       class=peace confidence=0.9768 generation=2 gesture=peace load_id=1 ref=gesture-fixture@candidate-pass-1
+Loading <clone>\models\yolov8s_480_int8_openvino_model for OpenVINO inference...
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+Using OpenVINO LATENCY mode for batch=1 inference on (CPU)...
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+2026-12-13T04:25:34.709856Z [info     ] session_finished               session_id=91e00bfb-cdf5-4588-a4d0-f9e074f6760f status=completed
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /api/v1/sessions/91e00bfb-cdf5-4588-a4d0-f9e074f6760f/report HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55922 - "GET /readyz HTTP/1.1" 200 OK

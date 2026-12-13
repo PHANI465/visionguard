@@ -1,0 +1,135 @@
+VG-06 first live attempt (kept for the record): the API server never finished startup.
+Docker Desktop's VM had stopped, so localhost:55432 and :6379 accepted TCP (the port proxy) but
+Postgres and Redis never answered; asyncpg timed out in the SSL handshake. Docker Desktop was
+relaunched, `docker compose up -d` brought both back, and the second attempt (live-api.log) ran.
+
+=== runner output ===
+VG-06 live API session on a fixture-staging environment
+commit b6882455b6d292fd0793d02cc5c4591a3469b072 fix(model-release): drill ignores its staging directory before writing
+git status --porcelain: 0 lines
+clip sha256 092f267c8cc75da46fe63adba18ee69f3dc99fe72202d7b2e3d5b66983c31955
+server: uvicorn backend.main:app on 127.0.0.1:8011, RELEASE_STAGING_DIR=data/staging/vg06-live, no .env (defaults:
+        Postgres localhost:55432 and Redis localhost:6379 from docker compose), threads 4
+
+### 2026-12-13T04:07:30Z  register the fixture releases in a new staging store
+$ .venv/Scripts/python.exe scripts/model_release.py fixture-models --store data/staging/vg06-live/releases
+registered gesture-fixture@baseline-1           artifact 8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090  manifest 968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7
+registered gesture-fixture@candidate-pass-1     artifact e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f  manifest 6908bfe1f3d75024203ff17d5a1578ed118110f430609ad490cd790c68f7bd35
+registered gesture-fixture@candidate-degraded-1 artifact 7323bd9356b9094f2490543b35b0982c47f125daab180a50bbe65bc7da354bad  manifest 79ce57446cd04114dbfe5b9e02c9265b158cfa4f43a4c295b532f6df421b3c5f
+[exit 0]
+
+### 2026-12-13T04:07:31Z  bootstrap the baseline (writes the directory's .gitignore)
+$ .venv/Scripts/python.exe scripts/model_release.py bootstrap --state-dir data/staging/vg06-live --namespace fixture-staging --release gesture-fixture@baseline-1 --operation-id vg06-boot
+applied     bootstrap
+event       #1 bootstrap  generation 0 -> 1  operation vg06-boot  2026-12-13T04:07:33.088Z
+            (empty) -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+bootstrap   explicitly selected baseline, no gate evidence
+next        sessions already running keep the release they loaded;
+            start a NEW session, then check its observed version with `status`
+[exit 0]
+
+### 2026-12-13T04:07:33Z  score the passing candidate
+$ .venv/Scripts/python.exe scripts/model_release.py evaluate --mode fixture --store data/staging/vg06-live/releases --baseline gesture-fixture@baseline-1 --candidate gesture-fixture@candidate-pass-1 --out data/staging/vg06-live/evidence/pass.json
+baseline    gesture-fixture@baseline-1           acc 1.000 macroF1 1.000 critP 1.000/12 critR 1.000/12 failed 0
+candidate   gesture-fixture@candidate-pass-1     acc 1.000 macroF1 1.000 critP 1.000/12 critR 1.000/12 failed 0
+decision    PASS  (authorizes fixture-staging)
+baseline    gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+candidate   gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+mode        fixture  cohort c7cf885030710726  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  pass         macro_f1             drop +0.0000 vs limit 0.01
+  pass         critical_precision   drop +0.0000 vs limit 0.01
+  pass         critical_recall      drop +0.0000 vs limit 0.02
+  not_gated    latency_p95          not measured
+report      sha256 7b3e414da755d644df59ef43416af34233cb161cc11a8a2cadb0c35b30e0f9e1
+[exit 0]
+
+### 2026-12-13T04:07:34Z  activate it (expected generation 1)
+$ .venv/Scripts/python.exe scripts/model_release.py activate --state-dir data/staging/vg06-live --namespace fixture-staging --release gesture-fixture@candidate-pass-1 --evidence data/staging/vg06-live/evidence/pass.json --expected-generation 1 --operation-id vg06-act
+applied     activate
+event       #2 activate  generation 1 -> 2  operation vg06-act  2026-12-13T04:07:36.104Z
+            gesture-fixture@baseline-1 -> gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+evidence    pass (fixture), authorizes fixture-staging  report 7b3e414da755d644  policy 34b778454efaf0db  file 38901700afa066c4
+next        sessions already running keep the release they loaded;
+            start a NEW session, then check its observed version with `status`
+[exit 0]
+
+### 2026-12-13T04:07:36Z  status before the session
+$ .venv/Scripts/python.exe scripts/model_release.py status --state-dir data/staging/vg06-live
+namespace   fixture-staging  (vg-staging-state/1)
+generation  2
+active      gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+previous    gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+last event  #2 activate  generation 1 -> 2  operation vg06-act  2026-12-13T04:07:36.104Z
+            gesture-fixture@baseline-1 -> gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+evidence    pass (fixture), authorizes fixture-staging  report 7b3e414da755d644  policy 34b778454efaf0db  file 38901700afa066c4
+history     2 applied, 0 refused
+sessions    0 loads (selected = active above; observed = what a session ran)
+[exit 0]
+
+### 2026-12-13T04:07:37Z  start the API server
+$ RELEASE_STAGING_DIR=data/staging/vg06-live python -m uvicorn backend.main:app --port 8011
+
+### 2026-12-13T04:12:24Z  one session through the API: login, upload the clip, POST /sessions, wait for the end
+$ .venv/Scripts/python.exe <work>/tools/live_client.py http://127.0.0.1:8011 data/sample_videos/vg04-replay.mp4 <work>/raw/session_id.txt
+[sanitized: 0 perception_branch_failed log lines () and 1 traceback blocks with locals (httpcore.ConnectError x1) removed here]
+The above exception was the direct cause of the following exception:
+
+[sanitized: 0 perception_branch_failed log lines () and 1 traceback blocks with locals (httpx.ConnectError x1) removed here]
+[exit 1]
+
+### 2026-12-13T04:12:28Z  stop the API server
+stopped
+
+### 2026-12-13T04:12:28Z  status after the session
+$ .venv/Scripts/python.exe scripts/model_release.py status --state-dir data/staging/vg06-live
+namespace   fixture-staging  (vg-staging-state/1)
+generation  2
+active      gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+previous    gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+last event  #2 activate  generation 1 -> 2  operation vg06-act  2026-12-13T04:07:36.104Z
+            gesture-fixture@baseline-1 -> gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+evidence    pass (fixture), authorizes fixture-staging  report 7b3e414da755d644  policy 34b778454efaf0db  file 38901700afa066c4
+history     2 applied, 0 refused
+sessions    0 loads (selected = active above; observed = what a session ran)
+[exit 0]
+
+API session id
+staging load for it       None
+
+server log: release lines
+ERROR:    Traceback (most recent call last):
+ERROR:    Application startup failed. Exiting.
+
+git status --porcelain after: 0 lines
+
+end 2026-12-13T04:12:30Z
+
+=== server log ===
+INFO:     Started server process [37420]
+INFO:     Waiting for application startup.
+ERROR:    Traceback (most recent call last):
+  File "<clone>\.venv\Lib\site-packages\asyncpg\connection.py", line 2498, in connect
+    return await connect_utils._connect(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<clone>\.venv\Lib\site-packages\asyncpg\connect_utils.py", line 1278, in _connect
+    conn = await _connect_addr(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "<clone>\.venv\Lib\site-packages\asyncpg\connect_utils.py", line 1092, in _connect_addr
+    return await __connect_addr(params, True, *args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<clone>\.venv\Lib\site-packages\asyncpg\connect_utils.py", line 1162, in __connect_addr
+    tr, pr = await connector
+             ^^^^^^^^^^^^^^^
+  File "<clone>\.venv\Lib\site-packages\asyncpg\connect_utils.py", line 1004, in _create_ssl_connection
+    do_ssl_upgrade = await pr.on_data
+                     ^^^^^^^^^^^^^^^^
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+[sanitized: 0 perception_branch_failed log lines () and 1 traceback blocks with locals (TimeoutError x1) removed here]
+ERROR:    Application startup failed. Exiting.
