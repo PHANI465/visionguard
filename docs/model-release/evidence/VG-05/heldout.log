@@ -1,0 +1,89 @@
+VG-05 held-out re-run. Evidence mode: HELD-OUT (measured): real HaGRIDv2 test-subject landmarks, paired gesture-only
+inference, interleaved latency in one process. Code: the fresh clone at 90b7088 (clean tree). Inputs: the local, git-ignored
+release store and landmark cache VG-02 used, read only (<repo> = the owner's working tree; nothing in it was changed).
+Licence: HaGRIDv2 annotations CC BY-SA 4.0. No landmarks, case ids or subject ids are printed. Times are UTC.
+
+VG-05 held-out re-run (measured): fresh-clone code, local inputs
+commit 90b7088873121169f97520ef0150fa9e00af270d  (git status --porcelain lines: 0)
+threads OPENBLAS=4 OMP=4 MKL=4
+cache   landmarks.npz sha256 c6a1162d22b06aed23380f794337908f890fbedbcc7f7b39c7fadc67d02b91b1
+manifest gesture-mlp@p3-2026-12-06 file sha256 464eda877e8dcd324a09c76dffaeca8cbce7ece1303c07591bbd61edeca1f869
+manifest gesture-mlp@p3-2026-12-06-t055 file sha256 d45b22ffa3beefd8bd4824b9afbfc5f16c85ef809382604b417a3d813063895b
+manifest gesture-mlp@p3-2026-12-06-t065 file sha256 51973906be99daa8f55a20555d38ebb1bdfcbc7b30d0e9afc9bfc00ca97f80d3
+artifact 5903c8530f535532178ca01bf84186e4bb2a7bfe0c8c1bdc86a6d27c4612655a.npz file sha256 5903c8530f535532178ca01bf84186e4bb2a7bfe0c8c1bdc86a6d27c4612655a
+
+### 2026-12-12T23:21:07Z  held-out pair: p3-2026-12-06 -> p3-2026-12-06-t055
+$ uv run python scripts/model_release.py evaluate --mode heldout --store <repo>/models/releases --cache <repo>/data/training/hagrid/landmarks.npz --baseline gesture-mlp@p3-2026-12-06 --candidate gesture-mlp@p3-2026-12-06-t055 --timing --out <work>/heldout/heldout-t055.json
+baseline    gesture-mlp@p3-2026-12-06            acc 0.990 macroF1 0.983 critP 0.995/4717 critR 0.968/4845 failed 0
+candidate   gesture-mlp@p3-2026-12-06-t055       acc 0.990 macroF1 0.983 critP 0.992/4732 critR 0.969/4845 failed 0
+decision    PASS  (authorizes staging)
+baseline    gesture-mlp@p3-2026-12-06  manifest 7af928550e903398
+candidate   gesture-mlp@p3-2026-12-06-t055  manifest 37dc07cd85bc7220
+mode        heldout  cohort 273f098c79d38f0c  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  pass         macro_f1             drop -0.0000 vs limit 0.01
+  pass         critical_precision   drop +0.0023 vs limit 0.01
+  pass         critical_recall      drop -0.0008 vs limit 0.02
+  pass         latency_p95          p95 ratio 0.997 vs limit 1.1
+report      sha256 f79122587d20d3887b9f2ed09c6e2b32c8a4eb18646cab71269191b803621ffe
+[exit 0]
+
+### 2026-12-12T23:21:24Z  recompute the stored decision
+$ uv run python scripts/model_release.py gate --result <work>/heldout/heldout-t055.json
+decision    PASS  (authorizes staging)
+baseline    gesture-mlp@p3-2026-12-06  manifest 7af928550e903398
+candidate   gesture-mlp@p3-2026-12-06-t055  manifest 37dc07cd85bc7220
+mode        heldout  cohort 273f098c79d38f0c  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  pass         macro_f1             drop -0.0000 vs limit 0.01
+  pass         critical_precision   drop +0.0023 vs limit 0.01
+  pass         critical_recall      drop -0.0008 vs limit 0.02
+  pass         latency_p95          p95 ratio 0.997 vs limit 1.1
+report      sha256 f79122587d20d3887b9f2ed09c6e2b32c8a4eb18646cab71269191b803621ffe
+reconstructed decision matches the stored decision
+[exit 0]
+
+### 2026-12-12T23:21:25Z  held-out pair: p3-2026-12-06 -> p3-2026-12-06-t065
+$ uv run python scripts/model_release.py evaluate --mode heldout --store <repo>/models/releases --cache <repo>/data/training/hagrid/landmarks.npz --baseline gesture-mlp@p3-2026-12-06 --candidate gesture-mlp@p3-2026-12-06-t065 --timing --out <work>/heldout/heldout-t065.json
+baseline    gesture-mlp@p3-2026-12-06            acc 0.990 macroF1 0.983 critP 0.995/4717 critR 0.968/4845 failed 0
+candidate   gesture-mlp@p3-2026-12-06-t065       acc 0.990 macroF1 0.983 critP 0.996/4699 critR 0.966/4845 failed 0
+decision    PASS  (authorizes staging)
+baseline    gesture-mlp@p3-2026-12-06  manifest 7af928550e903398
+candidate   gesture-mlp@p3-2026-12-06-t065  manifest 80c5568f1bf701ad
+mode        heldout  cohort 273f098c79d38f0c  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  pass         macro_f1             drop +0.0005 vs limit 0.01
+  pass         critical_precision   drop -0.0008 vs limit 0.01
+  pass         critical_recall      drop +0.0029 vs limit 0.02
+  pass         latency_p95          p95 ratio 1.005 vs limit 1.1
+report      sha256 2492b5dc2116f26b41c8527cacd60d66293012c5399ae109d992edf0d2e7ff95
+[exit 0]
+
+### 2026-12-12T23:21:40Z  recompute the stored decision
+$ uv run python scripts/model_release.py gate --result <work>/heldout/heldout-t065.json
+decision    PASS  (authorizes staging)
+baseline    gesture-mlp@p3-2026-12-06  manifest 7af928550e903398
+candidate   gesture-mlp@p3-2026-12-06-t065  manifest 80c5568f1bf701ad
+mode        heldout  cohort 273f098c79d38f0c  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  pass         macro_f1             drop +0.0005 vs limit 0.01
+  pass         critical_precision   drop -0.0008 vs limit 0.01
+  pass         critical_recall      drop +0.0029 vs limit 0.02
+  pass         latency_p95          p95 ratio 1.005 vs limit 1.1
+report      sha256 2492b5dc2116f26b41c8527cacd60d66293012c5399ae109d992edf0d2e7ff95
+reconstructed decision matches the stored decision
+[exit 0]
+
+end 2026-12-12T23:21:42Z

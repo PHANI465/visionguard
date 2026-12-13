@@ -1,0 +1,328 @@
+VG-05 fresh-checkout reproduction of the fixture-backed release path (Windows).
+Evidence mode: staging drill, fixture-backed releases (test-only, namespace fixture-staging), real server session path
+(PipelineManager.start, default perceptor factory) with the real native MediaPipe and YOLO models. Not a quality result.
+Clone: `git clone https://github.com/PHANI465/visionguard.git` at 90b7088 (VG-04), then `uv sync --extra ml --group dev`
+(offline from the local uv cache). Native weights: the files `scripts/download_models.py` produces, copied from the local
+models/ folder (hand_landmarker.task sha256 fbc2a300...cde1, as in VG-01). Trained artifacts (hand_gestures.npz, the GRU)
+were NOT copied: the staging path loads the fixture releases from its own store.
+Probe images: MediaPipe test assets victory.jpg and pointing_up.jpg (Apache-2.0, a hand on a plain wall, no face, not
+committed), downloaded from storage.googleapis.com/mediapipe-assets and checked against the VG-04 hashes.
+Memory: this laptop had about 1.5 GB of commit headroom (page file on a full system drive), so BLAS/OpenMP pools were capped
+at 4 threads (OpenBLAS commits ~450 MB of per-thread buffers at 16). Reports record this under environment.thread_env.
+Each probe-session and shadow-replay below is its own process.
+<clone> = the fresh clone. Times are UTC (structlog lines converted from the host clock).
+Native-library chatter (absl W0000 lines, TFLite delegate notices) is filtered out.
+
+VG-05 reproduction from a fresh clone of the default branch
+commit 90b7088873121169f97520ef0150fa9e00af270d feat(model-release): VG-04 shadow replay, health report and incident drill
+tree   0 tracked files modified
+python 3.11.14 Windows-10 | uv 0.9.26 | numpy 1.26.4 mediapipe 0.10.21 openvino 2025.3.0-19807-44526285f24-releases/2025/3
+images victory.jpg 84cb8853e3df614e0cb5c93a25e3e2f38ea5e4f92fd428ee7d867ed3479d5764  pointing_up.jpg ecf8ca2611d08fa25948a4fc10710af9120e88243a54da6356bacea17ff3e36e (in data/sample_videos/, git-ignored)
+untracked/modified (git status --porcelain): 0
+threads OPENBLAS=4 OMP=4 MKL=4
+native hand_landmarker.task fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1
+
+### 2026-12-12T23:14:03Z  replay clip (make-clip, images kept in the git-ignored data/sample_videos/)
+$ uv run python scripts/model_release.py make-clip --segment data/sample_videos/victory.jpg:20 --segment blank:5 --segment data/sample_videos/pointing_up.jpg:20 --segment data/sample_videos/victory.jpg:15 --out data/sample_videos/vg04-replay.mp4
+image       victory.jpg  sha256 84cb8853e3df614e0cb5c93a25e3e2f38ea5e4f92fd428ee7d867ed3479d5764
+image       pointing_up.jpg  sha256 ecf8ca2611d08fa25948a4fc10710af9120e88243a54da6356bacea17ff3e36e
+clip        300 frames 342x362 at 5 fps (victory.jpg 20s, blank 5s, pointing_up.jpg 20s, victory.jpg 15s)
+            sha256 092f267c8cc75da46fe63adba18ee69f3dc99fe72202d7b2e3d5b66983c31955
+[exit 0]
+clip sha256 092f267c8cc75da46fe63adba18ee69f3dc99fe72202d7b2e3d5b66983c31955
+
+### 2026-12-12T23:14:05Z  load the baseline and both candidates into a new staging store
+$ uv run python scripts/model_release.py fixture-models --store data/staging/vg05-repro/releases
+registered gesture-fixture@baseline-1           artifact 8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090  manifest 968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7
+registered gesture-fixture@candidate-pass-1     artifact e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f  manifest 6908bfe1f3d75024203ff17d5a1578ed118110f430609ad490cd790c68f7bd35
+registered gesture-fixture@candidate-degraded-1 artifact 7323bd9356b9094f2490543b35b0982c47f125daab180a50bbe65bc7da354bad  manifest 79ce57446cd04114dbfe5b9e02c9265b158cfa4f43a4c295b532f6df421b3c5f
+[exit 0]
+
+### 2026-12-12T23:14:06Z  bootstrap the baseline as the active release
+$ uv run python scripts/model_release.py bootstrap --state-dir data/staging/vg05-repro --namespace fixture-staging --release gesture-fixture@baseline-1 --operation-id vg05-boot
+applied     bootstrap
+event       #1 bootstrap  generation 0 -> 1  operation vg05-boot  2026-12-12T23:14:07.268Z
+            (empty) -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+bootstrap   explicitly selected baseline, no gate evidence
+next        sessions already running keep the release they loaded;
+            start a NEW session, then check its observed version with `status`
+[exit 0]
+
+### 2026-12-12T23:14:07Z  score the good candidate (paired, fixture cohort)
+$ uv run python scripts/model_release.py evaluate --mode fixture --store data/staging/vg05-repro/releases --baseline gesture-fixture@baseline-1 --candidate gesture-fixture@candidate-pass-1 --out data/staging/vg05-repro/evidence/pass.json
+baseline    gesture-fixture@baseline-1           acc 1.000 macroF1 1.000 critP 1.000/12 critR 1.000/12 failed 0
+candidate   gesture-fixture@candidate-pass-1     acc 1.000 macroF1 1.000 critP 1.000/12 critR 1.000/12 failed 0
+decision    PASS  (authorizes fixture-staging)
+baseline    gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+candidate   gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+mode        fixture  cohort c7cf885030710726  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  pass         macro_f1             drop +0.0000 vs limit 0.01
+  pass         critical_precision   drop +0.0000 vs limit 0.01
+  pass         critical_recall      drop +0.0000 vs limit 0.02
+  not_gated    latency_p95          not measured
+report      sha256 188ef23ae8c3df4aa1511278814a289d34d83e098d09721a9e03fa644777d07f
+[exit 0]
+
+### 2026-12-12T23:14:08Z  score the bad candidate (paired, fixture cohort)
+$ uv run python scripts/model_release.py evaluate --mode fixture --store data/staging/vg05-repro/releases --baseline gesture-fixture@baseline-1 --candidate gesture-fixture@candidate-degraded-1 --out data/staging/vg05-repro/evidence/degraded.json
+baseline    gesture-fixture@baseline-1           acc 1.000 macroF1 1.000 critP 1.000/12 critR 1.000/12 failed 0
+candidate   gesture-fixture@candidate-degraded-1 acc 0.800 macroF1 0.750 critP 0.000/12 critR 0.000/12 failed 0
+decision    FAIL
+baseline    gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+candidate   gesture-fixture@candidate-degraded-1  manifest 79ce57446cd04114
+mode        fixture  cohort c7cf885030710726  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  fail         macro_f1             drop +0.2500 vs limit 0.01
+  fail         critical_precision   drop +1.0000 vs limit 0.01
+  fail         critical_recall      drop +1.0000 vs limit 0.02
+  not_gated    latency_p95          not measured
+report      sha256 bca07e4826725e735c7ef19c5f30659131123690af9cf5fda7a8617f1cc9158b
+[exit 2]
+
+### 2026-12-12T23:14:09Z  recompute the good decision from its report
+$ uv run python scripts/model_release.py gate --result data/staging/vg05-repro/evidence/pass.json
+decision    PASS  (authorizes fixture-staging)
+baseline    gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+candidate   gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+mode        fixture  cohort c7cf885030710726  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  pass         macro_f1             drop +0.0000 vs limit 0.01
+  pass         critical_precision   drop +0.0000 vs limit 0.01
+  pass         critical_recall      drop +0.0000 vs limit 0.02
+  not_gated    latency_p95          not measured
+report      sha256 188ef23ae8c3df4aa1511278814a289d34d83e098d09721a9e03fa644777d07f
+reconstructed decision matches the stored decision
+[exit 0]
+
+### 2026-12-12T23:14:10Z  recompute the bad decision from its report
+$ uv run python scripts/model_release.py gate --result data/staging/vg05-repro/evidence/degraded.json
+decision    FAIL
+baseline    gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+candidate   gesture-fixture@candidate-degraded-1  manifest 79ce57446cd04114
+mode        fixture  cohort c7cf885030710726  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  fail         macro_f1             drop +0.2500 vs limit 0.01
+  fail         critical_precision   drop +1.0000 vs limit 0.01
+  fail         critical_recall      drop +1.0000 vs limit 0.02
+  not_gated    latency_p95          not measured
+report      sha256 bca07e4826725e735c7ef19c5f30659131123690af9cf5fda7a8617f1cc9158b
+reconstructed decision matches the stored decision
+[exit 2]
+
+### 2026-12-12T23:14:12Z  status before any promotion
+$ uv run python scripts/model_release.py status --state-dir data/staging/vg05-repro
+namespace   fixture-staging  (vg-staging-state/1)
+generation  1
+active      gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+previous    -  manifest -
+last event  #1 bootstrap  generation 0 -> 1  operation vg05-boot  2026-12-12T23:14:07.268Z
+            (empty) -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+bootstrap   explicitly selected baseline, no gate evidence
+history     1 applied, 0 refused
+sessions    0 loads (selected = active above; observed = what a session ran)
+[exit 0]
+
+### 2026-12-12T23:14:13Z  try to activate the bad candidate with its failing evidence
+$ uv run python scripts/model_release.py activate --state-dir data/staging/vg05-repro --namespace fixture-staging --release gesture-fixture@candidate-degraded-1 --evidence data/staging/vg05-repro/evidence/degraded.json --expected-generation 1 --operation-id vg05-act-degraded
+refused     gate decision is fail (macro_f1, critical_precision, critical_recall)
+unchanged   generation 1, active gesture-fixture@baseline-1
+[exit 4]
+
+### 2026-12-12T23:14:14Z  activate the allowed candidate
+$ uv run python scripts/model_release.py activate --state-dir data/staging/vg05-repro --namespace fixture-staging --release gesture-fixture@candidate-pass-1 --evidence data/staging/vg05-repro/evidence/pass.json --expected-generation 1 --operation-id vg05-act-pass
+applied     activate
+event       #2 activate  generation 1 -> 2  operation vg05-act-pass  2026-12-12T23:14:15.055Z
+            gesture-fixture@baseline-1 -> gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+evidence    pass (fixture), authorizes fixture-staging  report 188ef23ae8c3df4a  policy 34b778454efaf0db  file 5ee2b93188970f7c
+next        sessions already running keep the release they loaded;
+            start a NEW session, then check its observed version with `status`
+[exit 0]
+
+### 2026-12-12T23:14:15Z  start a new staging session after activation
+$ uv run python scripts/model_release.py probe-session --state-dir data/staging/vg05-repro --video data/sample_videos/vg04-replay.mp4
+2026-12-12T23:14:22Z [info     ] gesture_release_bound          artifact_sha256=e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f generation=2 load_id=1 manifest_sha256=6908bfe1f3d75024203ff17d5a1578ed118110f430609ad490cd790c68f7bd35 namespace=fixture-staging ref=gesture-fixture@candidate-pass-1
+2026-12-12T23:14:22Z [info     ] gesture_release_session        generation=2 load_id=1 ref=gesture-fixture@candidate-pass-1 session_id=584c7713-ac6f-4150-8abb-a39e815a379a
+2026-12-12T23:14:22Z [info     ] gesture_release_observed       class=peace confidence=0.9768 generation=2 gesture=peace load_id=1 ref=gesture-fixture@candidate-pass-1
+Loading <clone>\models\yolov8s_480_int8_openvino_model for OpenVINO inference...
+Using OpenVINO LATENCY mode for batch=1 inference on (CPU)...
+session     584c7713-ac6f-4150-8abb-a39e815a379a  frames 300  error -
+bound       gesture-fixture@candidate-pass-1  generation 2  manifest 6908bfe1f3d75024
+artifact    e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f
+  load #1  session 584c7713  gen 2  gesture-fixture@candidate-pass-1  loaded  observed peace 0.9768 (peace)
+[exit 0]
+
+### 2026-12-12T23:14:46Z  shadow drill: a new session on the active candidate with an injected fault, watched against the previous release
+$ uv run python scripts/model_release.py shadow-replay --source video --video data/sample_videos/vg04-replay.mp4 --state-dir data/staging/vg05-repro --against-previous --inject gesture-fixture@candidate-pass-1:latency_ms=25,error_every=4 --name vg05-incident
+2026-12-12T23:14:54Z [info     ] gesture_release_bound          artifact_sha256=e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f generation=2 load_id=2 manifest_sha256=6908bfe1f3d75024203ff17d5a1578ed118110f430609ad490cd790c68f7bd35 namespace=fixture-staging ref=gesture-fixture@candidate-pass-1
+2026-12-12T23:14:54Z [info     ] gesture_release_session        generation=2 load_id=2 ref=gesture-fixture@candidate-pass-1 session_id=c6e47d64-5b8c-4a4a-aa3a-f97322c96c76
+2026-12-12T23:14:55Z [info     ] gesture_release_observed       class=peace confidence=0.9768 generation=2 gesture=peace load_id=2 ref=gesture-fixture@candidate-pass-1
+Loading <clone>\models\yolov8s_480_int8_openvino_model for OpenVINO inference...
+Using OpenVINO LATENCY mode for batch=1 inference on (CPU)...
+[sanitized: 68 perception_branch_failed log lines (hands 68) and 68 traceback blocks with locals (InjectedFaultError x68) removed here]
+--- shadow on
+session     c6e47d64-5b8c-4a4a-aa3a-f97322c96c76  frames 300  error -
+load #2  session c6e47d64  gen 2  gesture-fixture@candidate-pass-1  loaded  observed peace 0.9768 (peace)
+product     events: activity 60, anomaly 1, overlay 300, person 5, session 2
+            overlay gestures: peace 132, point 75; alerts: 1 (absent); hands branch failures 68
+            product stream sha256 0ed5a4d60e9aa2b97f41e978cc89dc739224f1ed2a4b3042fc167f45aea5c5d7
+            detector geometry sha256 7d15a2a86c1081e316211b9ab8ad2780150d412cab2d9026f8a96db8d9f83bb7 (not compared)
+--- report
+replay      staging, video sha256 092f267c8cc75da4, 300 frames, profile exam_strict; evidence: staging drill (fixture-staging)
+active      gesture-fixture@candidate-pass-1  artifact e3192dc373fabf69
+shadow      gesture-fixture@baseline-1  artifact 8db8e21bc0f3b467
+subject     active (the release under watch)  policy vg-gesture-shadow-monitor r1 2a8c1624fd23c055
+INJECTED    gesture-fixture@candidate-pass-1: +25.0 ms per call, every 4th call fails (expected error rate 25.0%)
+samples     275 attempted, 207 valid pairs, 59.8 s of replay time
+active      errors 68/275 (24.7%) [InjectedFaultErrorx68]  abstained 0/207 (0.0%)  p50 26.2ms p95 26.9ms (n=275)  mix peace:132 point:75
+shadow      errors 0/275 (0.0%)  abstained 0/275 (0.0%)  p50 903us p95 1267us (n=275)  mix peace:175 point:100
+pairs       207 valid, missing: active_failed 68; disagreement 0/207 (0.0%)
+latency     shadow - active, paired: p50 -25.6ms p95 -25.2ms; p95 ratio shadow/active 0.047
+quality     not reported: unlabeled replay: no quality is reported
+slices      not reported: the replay carries no slice metadata
+windows     5.0 s of replay time each; a check counts with >= 20 samples (0 older windows evicted)
+  w00    0.0-   5.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.7ms p95S  1265us  breach active_error_rate,latency_p95
+  w01    5.0-  10.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.9ms p95S  1154us  breach active_error_rate,latency_p95
+  w02   10.0-  15.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.9ms p95S  1566us  breach active_error_rate,latency_p95
+  w03   15.0-  20.0s n  25 pairs  18 dis   0.0% errA  28.0% errS   0.0% p95A  26.8ms p95S  1264us  breach active_error_rate,latency_p95
+  w04   20.0-  25.0s n   0 pairs   0 dis    n/a errA    n/a errS    n/a p95A     n/a p95S     n/a  insufficient_support
+  w05   25.0-  30.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.8ms p95S  1184us  breach active_error_rate,latency_p95
+  w06   30.0-  35.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.8ms p95S  1338us  breach active_error_rate,latency_p95
+  w07   35.0-  40.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.8ms p95S  1189us  breach active_error_rate,latency_p95
+  w08   40.0-  45.0s n  25 pairs  18 dis   0.0% errA  28.0% errS   0.0% p95A  27.0ms p95S  1424us  breach active_error_rate,latency_p95
+  w09   45.0-  50.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.8ms p95S  1242us  breach active_error_rate,latency_p95
+  w10   50.0-  55.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.9ms p95S  1158us  breach active_error_rate,latency_p95
+  w11   55.0-  60.0s n  25 pairs  19 dis   0.0% errA  24.0% errS   0.0% p95A  26.7ms p95S  1179us  breach active_error_rate,latency_p95
+check       active_error_rate    breach               value 0.2473 limit 0.02 n=275
+check       disagreement         ok                   value 0.0 limit 0.1 n=207
+check       abstention_increase  ok                   value 0.0 limit 0.05 n=207
+check       latency_p95          breach               value 21.2197 limit 1.5 n=275  subject/reference p95; also needs > 5.0 ms above (delta 25.62 ms)
+HEALTH      ALARM  (active_error_rate; latency_p95)  windows w00-w01, raised at 10.0 s replay time
+saved       monitoring/reports/vg05-incident.json  sha256 c30e1aeacb64e555d6a52f50e71c58f901842eb721b1f4ae1e9d1186d637877d
+SIGNAL      signal   #1 2026-12-12T23:15:34Z  alarm (active_error_rate, latency_p95)  active gesture-fixture@candidate-pass-1 gen 2  report c30e1aeacb64e555  [injected fault]
+next        decide: ack --signal N --decision rollback|keep|investigate; a rollback cites it
+[exit 6]
+
+### 2026-12-12T23:15:35Z  status after the alarm
+$ uv run python scripts/model_release.py status --state-dir data/staging/vg05-repro
+namespace   fixture-staging  (vg-staging-state/1)
+generation  2
+active      gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+previous    gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+last event  #2 activate  generation 1 -> 2  operation vg05-act-pass  2026-12-12T23:14:15.055Z
+            gesture-fixture@baseline-1 -> gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+evidence    pass (fixture), authorizes fixture-staging  report 188ef23ae8c3df4a  policy 34b778454efaf0db  file 5ee2b93188970f7c
+history     2 applied, 1 refused
+            last refusal #1 activate gesture-fixture@candidate-degraded-1: gate decision is fail (macro_f1, critical_precision, critical_recall)
+sessions    2 loads (selected = active above; observed = what a session ran)
+  load #1  session 584c7713  gen 2  gesture-fixture@candidate-pass-1  loaded  observed peace 0.9768 (peace)
+  load #2  session c6e47d64  gen 2  gesture-fixture@candidate-pass-1  loaded  observed peace 0.9768 (peace)
+monitoring  1 operator signals, 0 decisions
+  signal   #1 2026-12-12T23:15:34Z  alarm (active_error_rate, latency_p95)  active gesture-fixture@candidate-pass-1 gen 2  report c30e1aeacb64e555  [injected fault]
+[exit 0]
+
+### 2026-12-12T23:15:36Z  operator decision for the signal
+$ uv run python scripts/model_release.py ack --state-dir data/staging/vg05-repro --signal 1 --decision rollback --note active_error_rate and latency_p95 alarmed after activating candidate-pass-1
+recorded    decision #2 2026-12-12T23:15:37Z  rollback for signal #1: active_error_rate and latency_p95 alarmed after activating candidate-pass-1
+next        rollback --state-dir ... --expected-generation N --operation-id ID --signal 1
+[exit 0]
+
+### 2026-12-12T23:15:37Z  roll back, citing the signal
+$ uv run python scripts/model_release.py rollback --state-dir data/staging/vg05-repro --namespace fixture-staging --expected-generation 2 --operation-id vg05-rollback --signal 1
+applied     rollback
+event       #3 rollback  generation 2 -> 3  operation vg05-rollback  2026-12-12T23:15:38.877Z
+            gesture-fixture@candidate-pass-1 -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+rolled back gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+answers     operator signal #1 (active_error_rate, latency_p95)  report c30e1aeacb64e555
+next        sessions already running keep the release they loaded;
+            start a NEW session, then check its observed version with `status`
+[exit 0]
+
+### 2026-12-12T23:15:38Z  start a fresh staging session after rollback
+$ uv run python scripts/model_release.py probe-session --state-dir data/staging/vg05-repro --video data/sample_videos/vg04-replay.mp4
+2026-12-12T23:15:45Z [info     ] gesture_release_bound          artifact_sha256=8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090 generation=3 load_id=3 manifest_sha256=968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7 namespace=fixture-staging ref=gesture-fixture@baseline-1
+2026-12-12T23:15:45Z [info     ] gesture_release_session        generation=3 load_id=3 ref=gesture-fixture@baseline-1 session_id=8dfcf01b-121b-4dc1-83f6-5063d3f3acff
+2026-12-12T23:15:46Z [info     ] gesture_release_observed       class=peace confidence=0.9523 generation=3 gesture=peace load_id=3 ref=gesture-fixture@baseline-1
+Loading <clone>\models\yolov8s_480_int8_openvino_model for OpenVINO inference...
+Using OpenVINO LATENCY mode for batch=1 inference on (CPU)...
+session     8dfcf01b-121b-4dc1-83f6-5063d3f3acff  frames 300  error -
+bound       gesture-fixture@baseline-1  generation 3  manifest 968c3edd8ee96566
+artifact    8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090
+  load #3  session 8dfcf01b  gen 3  gesture-fixture@baseline-1  loaded  observed peace 0.9523 (peace)
+[exit 0]
+
+### 2026-12-12T23:16:09Z  status after rollback
+$ uv run python scripts/model_release.py status --state-dir data/staging/vg05-repro
+namespace   fixture-staging  (vg-staging-state/1)
+generation  3
+active      gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+previous    -  manifest -
+last event  #3 rollback  generation 2 -> 3  operation vg05-rollback  2026-12-12T23:15:38.877Z
+            gesture-fixture@candidate-pass-1 -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+rolled back gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+answers     operator signal #1 (active_error_rate, latency_p95)  report c30e1aeacb64e555
+history     3 applied, 1 refused
+            last refusal #1 activate gesture-fixture@candidate-degraded-1: gate decision is fail (macro_f1, critical_precision, critical_recall)
+sessions    3 loads (selected = active above; observed = what a session ran)
+  load #1  session 584c7713  gen 2  gesture-fixture@candidate-pass-1  loaded  observed peace 0.9768 (peace)
+  load #2  session c6e47d64  gen 2  gesture-fixture@candidate-pass-1  loaded  observed peace 0.9768 (peace)
+  load #3  session 8dfcf01b  gen 3  gesture-fixture@baseline-1  loaded  observed peace 0.9523 (peace)
+monitoring  1 operator signals, 1 decisions
+  signal   #1 2026-12-12T23:15:34Z  alarm (active_error_rate, latency_p95)  active gesture-fixture@candidate-pass-1 gen 2  report c30e1aeacb64e555  [injected fault]
+  decision #2 2026-12-12T23:15:37Z  rollback for signal #1: active_error_rate and latency_p95 alarmed after activating candidate-pass-1
+[exit 0]
+
+
+### 2026-12-12T23:20:26Z  product check: one more fresh session after rollback, in its own process (no shadow)
+$ uv run python scripts/model_release.py shadow-replay --source video --video data/sample_videos/vg04-replay.mp4 --state-dir data/staging/vg05-repro --name vg05-post-rollback
+2026-12-12T23:20:35Z [info     ] gesture_release_bound          artifact_sha256=8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090 generation=3 load_id=4 manifest_sha256=968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7 namespace=fixture-staging ref=gesture-fixture@baseline-1
+2026-12-12T23:20:35Z [info     ] gesture_release_session        generation=3 load_id=4 ref=gesture-fixture@baseline-1 session_id=0c8c1ad9-37b9-468a-bd22-3382f6a605ba
+2026-12-12T23:20:35Z [info     ] gesture_release_observed       class=peace confidence=0.9523 generation=3 gesture=peace load_id=4 ref=gesture-fixture@baseline-1
+Loading <clone>\models\yolov8s_480_int8_openvino_model for OpenVINO inference...
+Using OpenVINO LATENCY mode for batch=1 inference on (CPU)...
+--- session (no shadow release)
+session     0c8c1ad9-37b9-468a-bd22-3382f6a605ba  frames 300  error -
+load #4  session 0c8c1ad9  gen 3  gesture-fixture@baseline-1  loaded  observed peace 0.9523 (peace)
+product     events: activity 60, anomaly 1, overlay 300, person 5, session 2
+            overlay gestures: peace 175, point 100; alerts: 1 (absent); hands branch failures 0
+            product stream sha256 f026849612c0bc90799d171e725bc437940f078c021d51fd824522d72172bd76
+            detector geometry sha256 b82945c5fccdd2bc612290c23f5c9b21be8c9acb3966cbbd9dffcf680238f879 (not compared)
+--- report
+replay      staging, video sha256 092f267c8cc75da4, 300 frames, profile exam_strict; evidence: staging drill (fixture-staging)
+active      gesture-fixture@baseline-1  artifact 8db8e21bc0f3b467
+shadow      -
+subject     active (the release under watch)  policy vg-gesture-shadow-monitor r1 2a8c1624fd23c055
+samples     275 attempted, 275 attempted active predictions, 59.8 s of replay time
+active      errors 0/275 (0.0%)  abstained 0/275 (0.0%)  p50 817us p95 1518us (n=275)  mix peace:175 point:100
+quality     not reported: unlabeled replay: no quality is reported
+slices      not reported: the replay carries no slice metadata
+windows     5.0 s of replay time each; a check counts with >= 20 samples (0 older windows evicted)
+  w00    0.0-   5.0s n  25 errA   0.0% p95A  1379us  ok
+  w01    5.0-  10.0s n  25 errA   0.0% p95A  1406us  ok
+  w02   10.0-  15.0s n  25 errA   0.0% p95A  1430us  ok
+  w03   15.0-  20.0s n  25 errA   0.0% p95A  1549us  ok
+  w04   20.0-  25.0s n   0 errA    n/a p95A     n/a  insufficient_support
+  w05   25.0-  30.0s n  25 errA   0.0% p95A  1412us  ok
+  w06   30.0-  35.0s n  25 errA   0.0% p95A  1631us  ok
+  w07   35.0-  40.0s n  25 errA   0.0% p95A  1322us  ok
+  w08   40.0-  45.0s n  25 errA   0.0% p95A  1374us  ok
+  w09   45.0-  50.0s n  25 errA   0.0% p95A  1501us  ok
+  w10   50.0-  55.0s n  25 errA   0.0% p95A  1322us  ok
+  w11   55.0-  60.0s n  25 errA   0.0% p95A  1652us  ok
+check       active_error_rate    ok                   value 0.0 limit 0.02 n=275
+check       latency_p95          n/a                  value None limit 1.5 n=275  no reference release to compare with
+HEALTH      HEALTHY
+saved       monitoring/reports/vg05-post-rollback.json  sha256 57861047fc97c63a8439f9edcdb6ffcf3317e88bc3b2c3a0850834a2db3aeb60
+[exit 0]

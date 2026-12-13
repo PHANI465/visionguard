@@ -86,6 +86,9 @@ def test_num_marks_undefined_metrics() -> None:
 
 def test_environment_records_threads_and_blas(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OMP_NUM_THREADS", "2")
+    # Hermetic: a developer shell may set these (VG-05 capped them to fit a small memory budget).
+    monkeypatch.delenv("OPENBLAS_NUM_THREADS", raising=False)
+    monkeypatch.delenv("MKL_NUM_THREADS", raising=False)
     env = model_release.environment()
     assert env["thread_env"] == {
         "OMP_NUM_THREADS": "2",

@@ -1,0 +1,150 @@
+VG-05 Linux run (WSL2, Ubuntu 24.04, kernel 5.15). Times UTC. <clone> = a fresh `git clone` of GitHub main (90b7088) made in
+RAM (tmpfs), with the three VG-05 test files copied in from the working tree; <linux-venv> = the existing Linux virtualenv
+(a `uv sync` of the unchanged uv.lock), used read only. Nothing in the repository's code differs from 90b7088.
+
+Two runs (every failure is listed):
+* 2026-12-13T01:11Z, before the timing fix (only the hermetic test_cli.py change applied): model-release suite 2 failed,
+  107 passed. Failures, the same two the loaded Windows pass hit:
+    test_shadow_cli.py::test_the_drill_detects_rolls_back_and_verifies     assert 2.9 >= 3.0  (observed p95 delta, 3 ms injected)
+    test_shadow_staging.py::test_an_injected_fault_after_activation_alarms_against_the_previous_release
+                                                                           'watch' != 'healthy' (no fault injected)
+  Cause: the tests' own monitor policy (1 s windows, at least 3 samples, p95 floor 1.5x AND +2 ms) breaches on one slow call.
+  The full output of that run is not kept here; the fix and its reasoning are in checks.log and the case study's limits.
+* 2026-12-13T01:25Z, final tree (full output below): model-release suite 109 passed, package coverage 99%. The fixture control
+  path gives the pinned artifact and manifest digests, PASS (exit 0) for the good candidate, FAIL (exit 2) for the bad one, a
+  refused activation (exit 4), activation and rollback (exit 0), and a history of 3 applied, 1 refused, as on Windows.
+
+VG-05 Linux run (WSL2). Times UTC.
+kernel 5.15.167.4-microsoft-standard-WSL2 | Ubuntu 24.04.3 LTS
+memory 2975 MB total, 1712 MB available
+clone  90b7088873121169f97520ef0150fa9e00af270d feat(model-release): VG-04 shadow replay, health report and incident drill
+VG-05 change applied:  M tests/test_model_release/test_cli.py  M tests/test_model_release/test_shadow_cli.py  M tests/test_model_release/test_shadow_staging.py
+python 3.11.14 Linux-5.15.167.4-microsoft-standard-WSL2-x86_64-with-glibc2.39 numpy 1.26.4 | backend from <clone>/backend/__init__.py
+env    the existing Linux venv (uv sync of the unchanged uv.lock), used read-only; BLAS/OpenMP threads 4
+
+### 2026-12-13T01:25:46Z  model-release suite
+$ <linux-venv>/bin/python -m pytest tests/test_model_release -q -p no:cacheprovider --basetemp=<tmp>/pt --cov=backend/model_release --cov-report=term
+........................................................................ [ 66%]
+.....................................                                    [100%]
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.11.14-final-0 _______________
+
+Name                                      Stmts   Miss  Cover
+-------------------------------------------------------------
+backend/model_release/__init__.py             0      0   100%
+backend/model_release/arms.py                63      0   100%
+backend/model_release/baseline.py            43      0   100%
+backend/model_release/cohort.py             131      0   100%
+backend/model_release/evaluate.py            48      0   100%
+backend/model_release/fixture_models.py      50      0   100%
+backend/model_release/gate.py               119      2    98%
+backend/model_release/metrics.py             37      0   100%
+backend/model_release/replay.py             219      0   100%
+backend/model_release/runtime.py             80      0   100%
+backend/model_release/schemas.py            115      0   100%
+backend/model_release/shadow.py             386      1    99%
+backend/model_release/spec.py                48      0   100%
+backend/model_release/staging.py            146      0   100%
+backend/model_release/state.py              233      2    99%
+backend/model_release/store.py              153      2    99%
+-------------------------------------------------------------
+TOTAL                                      1871      7    99%
+109 passed in 51.85s
+[exit 0]
+
+### 2026-12-13T01:26:42Z  fixture releases on Linux (pinned digests)
+$ <linux-venv>/bin/python scripts/model_release.py fixture-models --store <tmp>/stage/releases
+registered gesture-fixture@baseline-1           artifact 8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090  manifest 968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7
+registered gesture-fixture@candidate-pass-1     artifact e3192dc373fabf69cf309ab23b6c057a74986d04317d27fb9a48f06d0db5e48f  manifest 6908bfe1f3d75024203ff17d5a1578ed118110f430609ad490cd790c68f7bd35
+registered gesture-fixture@candidate-degraded-1 artifact 7323bd9356b9094f2490543b35b0982c47f125daab180a50bbe65bc7da354bad  manifest 79ce57446cd04114dbfe5b9e02c9265b158cfa4f43a4c295b532f6df421b3c5f
+[exit 0]
+
+### 2026-12-13T01:26:43Z  bootstrap
+$ <linux-venv>/bin/python scripts/model_release.py bootstrap --state-dir <tmp>/stage --namespace fixture-staging --release gesture-fixture@baseline-1 --operation-id linux-boot
+applied     bootstrap
+event       #1 bootstrap  generation 0 -> 1  operation linux-boot  2026-12-13T01:26:43.408Z
+            (empty) -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+bootstrap   explicitly selected baseline, no gate evidence
+next        sessions already running keep the release they loaded;
+            start a NEW session, then check its observed version with `status`
+[exit 0]
+
+### 2026-12-13T01:26:43Z  score the good candidate
+$ <linux-venv>/bin/python scripts/model_release.py evaluate --mode fixture --store <tmp>/stage/releases --baseline gesture-fixture@baseline-1 --candidate gesture-fixture@candidate-pass-1 --out <tmp>/stage/evidence/pass.json
+baseline    gesture-fixture@baseline-1           acc 1.000 macroF1 1.000 critP 1.000/12 critR 1.000/12 failed 0
+candidate   gesture-fixture@candidate-pass-1     acc 1.000 macroF1 1.000 critP 1.000/12 critR 1.000/12 failed 0
+decision    PASS  (authorizes fixture-staging)
+baseline    gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+candidate   gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+mode        fixture  cohort c7cf885030710726  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  pass         macro_f1             drop +0.0000 vs limit 0.01
+  pass         critical_precision   drop +0.0000 vs limit 0.01
+  pass         critical_recall      drop +0.0000 vs limit 0.02
+  not_gated    latency_p95          not measured
+report      sha256 b585e9fceec92ae73eb7ee1960cc33658555d9c9a834455cc2cc2f42291cad67
+[exit 0]
+
+### 2026-12-13T01:26:43Z  score the bad candidate
+$ <linux-venv>/bin/python scripts/model_release.py evaluate --mode fixture --store <tmp>/stage/releases --baseline gesture-fixture@baseline-1 --candidate gesture-fixture@candidate-degraded-1 --out <tmp>/stage/evidence/degraded.json
+baseline    gesture-fixture@baseline-1           acc 1.000 macroF1 1.000 critP 1.000/12 critR 1.000/12 failed 0
+candidate   gesture-fixture@candidate-degraded-1 acc 0.800 macroF1 0.750 critP 0.000/12 critR 0.000/12 failed 0
+decision    FAIL
+baseline    gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+candidate   gesture-fixture@candidate-degraded-1  manifest 79ce57446cd04114
+mode        fixture  cohort c7cf885030710726  policy 34b778454efaf0db
+  pass         identity             all identities bind
+  pass         finite_metrics       required metrics finite
+  pass         failed_cases         every case scored by both arms
+  pass         cohort_support       support meets the policy
+  fail         macro_f1             drop +0.2500 vs limit 0.01
+  fail         critical_precision   drop +1.0000 vs limit 0.01
+  fail         critical_recall      drop +1.0000 vs limit 0.02
+  not_gated    latency_p95          not measured
+report      sha256 a2dd955eb056fc9a2c0a1547af0533662018bbe3a3013471fe166aed625f7bd4
+[exit 2]
+
+### 2026-12-13T01:26:44Z  activate the bad candidate
+$ <linux-venv>/bin/python scripts/model_release.py activate --state-dir <tmp>/stage --namespace fixture-staging --release gesture-fixture@candidate-degraded-1 --evidence <tmp>/stage/evidence/degraded.json --expected-generation 1 --operation-id linux-act-bad
+refused     gate decision is fail (macro_f1, critical_precision, critical_recall)
+unchanged   generation 1, active gesture-fixture@baseline-1
+[exit 4]
+
+### 2026-12-13T01:26:44Z  activate the good candidate
+$ <linux-venv>/bin/python scripts/model_release.py activate --state-dir <tmp>/stage --namespace fixture-staging --release gesture-fixture@candidate-pass-1 --evidence <tmp>/stage/evidence/pass.json --expected-generation 1 --operation-id linux-act-good
+applied     activate
+event       #2 activate  generation 1 -> 2  operation linux-act-good  2026-12-13T01:26:45.280Z
+            gesture-fixture@baseline-1 -> gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+evidence    pass (fixture), authorizes fixture-staging  report b585e9fceec92ae7  policy 34b778454efaf0db  file 8ffb62aa5d02f588
+next        sessions already running keep the release they loaded;
+            start a NEW session, then check its observed version with `status`
+[exit 0]
+
+### 2026-12-13T01:26:45Z  roll back
+$ <linux-venv>/bin/python scripts/model_release.py rollback --state-dir <tmp>/stage --namespace fixture-staging --expected-generation 2 --operation-id linux-rb
+applied     rollback
+event       #3 rollback  generation 2 -> 3  operation linux-rb  2026-12-13T01:26:45.712Z
+            gesture-fixture@candidate-pass-1 -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+rolled back gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+next        sessions already running keep the release they loaded;
+            start a NEW session, then check its observed version with `status`
+[exit 0]
+
+### 2026-12-13T01:26:45Z  status
+$ <linux-venv>/bin/python scripts/model_release.py status --state-dir <tmp>/stage
+namespace   fixture-staging  (vg-staging-state/1)
+generation  3
+active      gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+previous    -  manifest -
+last event  #3 rollback  generation 2 -> 3  operation linux-rb  2026-12-13T01:26:45.712Z
+            gesture-fixture@candidate-pass-1 -> gesture-fixture@baseline-1  manifest 968c3edd8ee96566
+rolled back gesture-fixture@candidate-pass-1  manifest 6908bfe1f3d75024
+history     3 applied, 1 refused
+            last refusal #1 activate gesture-fixture@candidate-degraded-1: gate decision is fail (macro_f1, critical_precision, critical_recall)
+sessions    0 loads (selected = active above; observed = what a session ran)
+[exit 0]
+
+end 2026-12-13T01:26:46Z

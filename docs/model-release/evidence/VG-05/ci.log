@@ -1,0 +1,35 @@
+VG-05: GitHub Actions results for the VG-01..VG-04 publication (queried 2026-12-12T23:29:24Z with gh).
+origin/main = 90b7088 (fetched; it contains 7549b48, ac97946, 95ee0ef, fcbd835). The five commits were published by one push, so
+only the pushed head has runs; `gh run list --commit <sha>` returns no run for the four ancestors.
+
+$ gh run list --repo PHANI465/visionguard --commit 7549b48de81b24daf34acd4b8d2d8a47a744b753
+0 runs
+$ gh run list --repo PHANI465/visionguard --commit ac97946b668dc85e8cd680ab3af7295a26b8f582
+0 runs
+$ gh run list --repo PHANI465/visionguard --commit 95ee0efa52ba3b0c58dbca03dfa93e4210323631
+0 runs
+$ gh run list --repo PHANI465/visionguard --commit fcbd835b96a87a3dd6a8f5b982703e2e0426ddb5
+0 runs
+
+$ gh run list --repo PHANI465/visionguard --commit 90b7088873121169f97520ef0150fa9e00af270d
+run 48988176102  event push  head 90b7088873121169f97520ef0150fa9e00af270d  success  2026-12-12T14:54:39Z -> 2026-12-12T14:57:31Z
+  https://github.com/PHANI465/visionguard/actions/runs/48988176102
+  job  SUCCESS  Docker images
+  job  SUCCESS  Backend (lint, types, tests)
+  job  SUCCESS  Docs site
+  job  SUCCESS  Frontend (lint, types, tests, build)
+  job  SKIPPED  Real-model tests
+run 49008825987  event schedule  head 90b7088873121169f97520ef0150fa9e00af270d  success  2026-12-12T18:15:50Z -> 2026-12-12T18:16:43Z
+  https://github.com/PHANI465/visionguard/actions/runs/49008825987
+  job  SUCCESS  Real-model tests
+  job  SKIPPED  Docker images
+  job  SKIPPED  Frontend (lint, types, tests, build)
+  job  SKIPPED  Docs site
+  job  SKIPPED  Backend (lint, types, tests)
+
+Test summaries from the run logs:
+  run 48988176102  Required test coverage of 85% reached. Total coverage: 96.99%
+  run 48988176102  ===== 492 passed, 1 skipped, 29 deselected, 7 warnings in 98.73s (0:01:38) =====
+  run 49008825987  ========== 3 passed, 25 skipped, 494 deselected, 3 warnings in 17.48s ==========
+  run 49008825987  skips: tests/clips.py "<clip>.mp4 is not in git" for absent, book, focused, idle, look_away, phone,
+                   second_person and talking (25 tests); the job does not exercise backend/model_release.

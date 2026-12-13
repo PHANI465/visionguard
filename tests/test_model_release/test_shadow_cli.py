@@ -23,7 +23,7 @@ from tests.test_model_release.staging_helpers import (
     make_staging,
     write_video,
 )
-from tests.test_model_release.test_shadow_staging import small_policy
+from tests.test_model_release.test_shadow_staging import TEST_LATENCY_FLOOR_MS, small_policy
 
 PEACE = FIXTURE.case_ids.index("fx1-peace-right-r+0-4x3")
 
@@ -163,7 +163,7 @@ def test_the_drill_detects_rolls_back_and_verifies(
     policy = str(tmp_path / "monitor_test.json")
     argv = [
         "drill", "--state-dir", str(s), "--video", video, "--monitor-policy", policy,
-        "--latency-ms", "3", "--error-every", "2",
+        "--latency-ms", str(2 * TEST_LATENCY_FLOOR_MS), "--error-every", "2",
     ]  # fmt: skip
     code, out = run(capsys, *argv)
     assert code == 0, out
@@ -182,7 +182,9 @@ def test_the_drill_detects_rolls_back_and_verifies(
     }
     assert summary["injected_vs_observed"]["error_rate"] == {"injected": 0.5, "observed_active": 0.5}
     observed = summary["injected_vs_observed"]["latency_ms"]["observed_p95_delta_vs_previous"]
-    assert observed >= 3.0
+    # Clears the alarm floor even when noise inflates the previous release's p95; requiring the
+    # full injected value made the test fail on a loaded machine (2.9 ms observed for 3 injected).
+    assert observed >= TEST_LATENCY_FLOOR_MS
     assert summary["incident"]["duration_s_monotonic"] >= 0
 
     code, out = run(capsys, "status", "--state-dir", str(s))

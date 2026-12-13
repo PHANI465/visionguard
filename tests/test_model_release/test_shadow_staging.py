@@ -43,6 +43,11 @@ SPEC = load_spec()
 POLICY_FILE = Path(shadow_module.__file__).parent / "policies" / "monitor_v1.json"
 PEACE = FIXTURE.case_ids.index("fx1-peace-right-r+0-4x3")
 EXAM = load_builtin_profiles(Settings().rules_dir)["exam_strict"]  # has the rude_gesture rule
+# The test policy's latency floor. Test windows hold only a few samples, so a window's p95 is
+# close to its slowest call, and one stalled call on a loaded machine adds several ms: with a
+# 2 ms floor, VG-05 saw healthy replays read watch or alarm with no fault injected. Tests that
+# inject latency inject twice this. The pinned monitor_v1 policy (5 ms, 20 samples) is unchanged.
+TEST_LATENCY_FLOOR_MS = 20.0
 
 
 @pytest.fixture
@@ -59,7 +64,7 @@ def small_policy(tmp_path: Path) -> MonitorPolicy:
         "min_total_samples": 6,
         "alarm_after_windows": 2,
     }
-    raw["checks"]["latency_p95_delta_min_ms"] = 2.0
+    raw["checks"]["latency_p95_delta_min_ms"] = TEST_LATENCY_FLOOR_MS
     path = tmp_path / "monitor_test.json"
     path.write_text(json.dumps(raw), encoding="utf-8")
     return load_monitor_policy(path)

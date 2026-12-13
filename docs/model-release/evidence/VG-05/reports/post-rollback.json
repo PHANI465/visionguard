@@ -1,0 +1,316 @@
+{
+ "schema_id": "vg-shadow-report/1",
+ "created_utc": "2026-12-12T23:20:59Z",
+ "mode": "staging",
+ "evidence_label": "staging drill (fixture-staging)",
+ "replay": {
+  "kind": "video",
+  "video_sha256": "092f267c8cc75da46fe63adba18ee69f3dc99fe72202d7b2e3d5b66983c31955",
+  "target_fps": 5.0,
+  "frames": 300,
+  "labeled": false,
+  "profile": "exam_strict"
+ },
+ "clocks": {
+  "windows": "replay frame time (seconds from the first prediction)",
+  "latency": "monotonic perf_counter_ns per predict call, reported in microseconds",
+  "created_utc": "UTC wall clock, operator records only"
+ },
+ "policy": {
+  "policy_id": "vg-gesture-shadow-monitor",
+  "revision": 1,
+  "digest": "2a8c1624fd23c055ff64dc60ba9efabc22ce1483eefe6ce4416e83992fcc4a46",
+  "thresholds": {
+   "window_s": 5.0,
+   "min_window_samples": 20,
+   "min_total_samples": 60,
+   "alarm_after_windows": 2,
+   "max_error_rate": 0.02,
+   "max_disagreement": 0.1,
+   "max_abstention_increase": 0.05,
+   "latency_p95_ratio_max": 1.5,
+   "latency_p95_delta_min_ms": 5.0,
+   "min_slice_support": 20
+  }
+ },
+ "active": {
+  "ref": "gesture-fixture@baseline-1",
+  "manifest_sha256": "968c3edd8ee96566f4710f1c5d55ce96f015f5d6d1ced5c127e35c6c8182f9e7",
+  "artifact_sha256": "8db8e21bc0f3b4673adc7e6b1dade731f42513aa5369feb7dbd618e320c9d090",
+  "generation": "3",
+  "load_id": "4"
+ },
+ "shadow": null,
+ "injected": null,
+ "subject": "active",
+ "totals": {
+  "attempted": 275,
+  "samples": 275,
+  "sample_definition": "attempted active predictions",
+  "replay_span_s": 59.8,
+  "active": {
+   "attempted": 275,
+   "errors": 0,
+   "error_rate": 0.0,
+   "error_kinds": {},
+   "predictions": 275,
+   "abstained": 0,
+   "abstention_rate": 0.0,
+   "fallback": 0,
+   "output_mix": {
+    "peace": {
+     "count": 175,
+     "share": 0.6363636363636364
+    },
+    "point": {
+     "count": 100,
+     "share": 0.36363636363636365
+    }
+   },
+   "latency": {
+    "p50_us": 816.6,
+    "p95_us": 1518.0,
+    "samples": 275,
+    "retained": 275
+   }
+  }
+ },
+ "checks": [
+  {
+   "check": "active_error_rate",
+   "status": "ok",
+   "value": 0.0,
+   "limit": 0.02,
+   "denominator": 275
+  },
+  {
+   "check": "latency_p95",
+   "status": "n/a",
+   "value": null,
+   "limit": 1.5,
+   "denominator": 275,
+   "detail": "no reference release to compare with"
+  }
+ ],
+ "windows": [
+  {
+   "window": 0,
+   "start_s": 0.0,
+   "end_s": 5.0,
+   "attempted": 25,
+   "valid_pairs": null,
+   "disagreement": null,
+   "active_error_rate": 0.0,
+   "shadow_error_rate": null,
+   "active_p95_us": 1378.6,
+   "shadow_p95_us": null,
+   "status": "ok",
+   "breaches": []
+  },
+  {
+   "window": 1,
+   "start_s": 5.0,
+   "end_s": 10.0,
+   "attempted": 25,
+   "valid_pairs": null,
+   "disagreement": null,
+   "active_error_rate": 0.0,
+   "shadow_error_rate": null,
+   "active_p95_us": 1405.9,
+   "shadow_p95_us": null,
+   "status": "ok",
+   "breaches": []
+  },
+  {
+   "window": 2,
+   "start_s": 10.0,
+   "end_s": 15.0,
+   "attempted": 25,
+   "valid_pairs": null,
+   "disagreement": null,
+   "active_error_rate": 0.0,
+   "shadow_error_rate": null,
+   "active_p95_us": 1430.1,
+   "shadow_p95_us": null,
+   "status": "ok",
+   "breaches": []
+  },
+  {
+   "window": 3,
+   "start_s": 15.0,
+   "end_s": 20.0,
+   "attempted": 25,
+   "valid_pairs": null,
+   "disagreement": null,
+   "active_error_rate": 0.0,
+   "shadow_error_rate": null,
+   "active_p95_us": 1548.6,
+   "shadow_p95_us": null,
+   "status": "ok",
+   "breaches": []
+  },
+  {
+   "window": 4,
+   "start_s": 20.0,
+   "end_s": 25.0,
+   "attempted": 0,
+   "valid_pairs": null,
+   "disagreement": null,
+   "active_error_rate": null,
+   "shadow_error_rate": null,
+   "active_p95_us": null,
+   "shadow_p95_us": null,
+   "status": "insufficient_support",
+   "breaches": []
+  },
+  {
+   "window": 5,
+   "start_s": 25.0,
+   "end_s": 30.0,
+   "attempted": 25,
+   "valid_pairs": null,
+   "disagreement": null,
+   "active_error_rate": 0.0,
+   "shadow_error_rate": null,
+   "active_p95_us": 1412.5,
+   "shadow_p95_us": null,
+   "status": "ok",
+   "breaches": []
+  },
+  {
+   "window": 6,
+   "start_s": 30.0,
+   "end_s": 35.0,
+   "attempted": 25,
+   "valid_pairs": null,
+   "disagreement": null,
+   "active_error_rate": 0.0,
+   "shadow_error_rate": null,
+   "active_p95_us": 1631.2,
+   "shadow_p95_us": null,
+   "status": "ok",
+   "breaches": []
+  },
+  {
+   "window": 7,
+   "start_s": 35.0,
+   "end_s": 40.0,
+   "attempted": 25,
+   "valid_pairs": null,
+   "disagreement": null,
+   "active_error_rate": 0.0,
+   "shadow_error_rate": null,
+   "active_p95_us": 1321.6,
+   "shadow_p95_us": null,
+   "status": "ok",
+   "breaches": []
+  },
+  {
+   "window": 8,
+   "start_s": 40.0,
+   "end_s": 45.0,
+   "attempted": 25,
+   "valid_pairs": null,
+   "disagreement": null,
+   "active_error_rate": 0.0,
+   "shadow_error_rate": null,
+   "active_p95_us": 1374.4,
+   "shadow_p95_us": null,
+   "status": "ok",
+   "breaches": []
+  },
+  {
+   "window": 9,
+   "start_s": 45.0,
+   "end_s": 50.0,
+   "attempted": 25,
+   "valid_pairs": null,
+   "disagreement": null,
+   "active_error_rate": 0.0,
+   "shadow_error_rate": null,
+   "active_p95_us": 1500.7,
+   "shadow_p95_us": null,
+   "status": "ok",
+   "breaches": []
+  },
+  {
+   "window": 10,
+   "start_s": 50.0,
+   "end_s": 55.0,
+   "attempted": 25,
+   "valid_pairs": null,
+   "disagreement": null,
+   "active_error_rate": 0.0,
+   "shadow_error_rate": null,
+   "active_p95_us": 1322.4,
+   "shadow_p95_us": null,
+   "status": "ok",
+   "breaches": []
+  },
+  {
+   "window": 11,
+   "start_s": 55.0,
+   "end_s": 60.0,
+   "attempted": 25,
+   "valid_pairs": null,
+   "disagreement": null,
+   "active_error_rate": 0.0,
+   "shadow_error_rate": null,
+   "active_p95_us": 1651.7,
+   "shadow_p95_us": null,
+   "status": "ok",
+   "breaches": []
+  }
+ ],
+ "windows_evicted": 0,
+ "quality": {
+  "reported": false,
+  "reason": "unlabeled replay: no quality is reported"
+ },
+ "slices": {
+  "reported": false,
+  "reason": "the replay carries no slice metadata"
+ },
+ "health": {
+  "status": "healthy",
+  "reasons": [],
+  "alarm": null,
+  "support": {
+   "samples": 275,
+   "min_total_samples": 60,
+   "supported_windows": 11,
+   "breached_windows": 0,
+   "alarm_after_windows": 2
+  }
+ },
+ "tap_failures": 0,
+ "session": {
+  "frames": 300,
+  "error": null,
+  "hands_branch_failures": 0,
+  "product": {
+   "events": {
+    "activity": 60,
+    "anomaly": 1,
+    "overlay": 300,
+    "person": 5,
+    "session": 2
+   },
+   "overlay_gestures": {
+    "peace": 175,
+    "point": 100
+   },
+   "anomalies": [
+    {
+     "frame_number": 146,
+     "flags": [
+      "absent"
+     ],
+     "level": "low"
+    }
+   ],
+   "digest": "f026849612c0bc90799d171e725bc437940f078c021d51fd824522d72172bd76",
+   "detector_geometry_digest": "b82945c5fccdd2bc612290c23f5c9b21be8c9acb3966cbbd9dffcf680238f879"
+  }
+ }
+}

@@ -1,0 +1,142 @@
+VG-05 reconciliation: VG-05 outputs vs the committed VG-01..VG-04 evidence, field by field.
+Produced by a reconciliation script (kept outside the repository) reading: the VG-02 evaluation files committed under
+docs/model-release/evaluations/VG-02/, the fresh clone's gate evidence and staging state (SQLite, read only), the drill
+summary, and the held-out re-run outputs. MATCH = equal; DIFFERS = expected to differ (reason given); MISMATCH = a problem.
+The drill lines refer to the second drill run in drill.log (its --fresh run replaced the first one's directory).
+
+status    what                                           VG-01..VG-04 evidence          VG-05
+--- fixture pairs: VG-02 committed files vs the fresh clone's evidence
+MATCH     fixture pass decision.decision                 pass                           pass
+MATCH     fixture pass decision.reasons                  []                             []
+MATCH     fixture pass decision.mode                     fixture                        fixture
+MATCH     fixture pass decision.authorizes               fixture-staging                fixture-staging
+MATCH     fixture pass decision.policy_sha256            34b778454efaf0db8f98087a5bbb21 34b778454efaf0db8f98087a5bbb21
+MATCH     fixture pass decision.spec_digest              e237a6dffb5d17f226fc5be1a6cbed e237a6dffb5d17f226fc5be1a6cbed
+MATCH     fixture pass decision.cohort_digest            c7cf885030710726e67cab657af791 c7cf885030710726e67cab657af791
+MATCH     fixture pass decision.baseline_ref             gesture-fixture@baseline-1     gesture-fixture@baseline-1
+MATCH     fixture pass decision.baseline_manifest_sha256 968c3edd8ee96566f4710f1c5d55ce 968c3edd8ee96566f4710f1c5d55ce
+MATCH     fixture pass decision.candidate_ref            gesture-fixture@candidate-pass gesture-fixture@candidate-pass
+MATCH     fixture pass decision.candidate_manifest_sha256 6908bfe1f3d75024203ff17d5a1578 6908bfe1f3d75024203ff17d5a1578
+MATCH     fixture pass check identity (status, values)   ('pass', {})                   ('pass', {})
+MATCH     fixture pass check finite_metrics (status, values) ('pass', {})                   ('pass', {})
+MATCH     fixture pass check failed_cases (status, values) ('pass', {'baseline': 0, 'cand ('pass', {'baseline': 0, 'cand
+MATCH     fixture pass check cohort_support (status, values) ('pass', {'min_true_per_label' ('pass', {'min_true_per_label'
+MATCH     fixture pass check macro_f1 (status, values)   ('pass', {'baseline': 1.0, 'ca ('pass', {'baseline': 1.0, 'ca
+MATCH     fixture pass check critical_precision (status, values) ('pass', {'baseline': 1.0, 'ca ('pass', {'baseline': 1.0, 'ca
+MATCH     fixture pass check critical_recall (status, values) ('pass', {'baseline': 1.0, 'ca ('pass', {'baseline': 1.0, 'ca
+MATCH     fixture pass baseline predictions_sha256       626db339bd725208ef65dd660c9723 626db339bd725208ef65dd660c9723
+MATCH     fixture pass baseline scored identity          {'kind': 'learned', 'artifact_ {'kind': 'learned', 'artifact_
+MATCH     fixture pass candidate predictions_sha256      626db339bd725208ef65dd660c9723 626db339bd725208ef65dd660c9723
+MATCH     fixture pass candidate scored identity         {'kind': 'learned', 'artifact_ {'kind': 'learned', 'artifact_
+MATCH     fixture pass latency_p95 status                not_gated                      not_gated
+DIFFERS   fixture pass report_sha256                     4a4b9b5c7607da4b               188ef23ae8c3df4a                (reports carry their creation time)
+MATCH     fixture pass cohort (id, cases)                ('gesture-fixture-v1', 120)    ('gesture-fixture-v1', 120)
+          fixture pass origin_commit now: 90b7088873121169f97520ef0150fa9e00af270d
+MATCH     fixture degraded decision.decision             fail                           fail
+MATCH     fixture degraded decision.reasons              ['macro_f1', 'critical_precisi ['macro_f1', 'critical_precisi
+MATCH     fixture degraded decision.mode                 fixture                        fixture
+MATCH     fixture degraded decision.authorizes           None                           None
+MATCH     fixture degraded decision.policy_sha256        34b778454efaf0db8f98087a5bbb21 34b778454efaf0db8f98087a5bbb21
+MATCH     fixture degraded decision.spec_digest          e237a6dffb5d17f226fc5be1a6cbed e237a6dffb5d17f226fc5be1a6cbed
+MATCH     fixture degraded decision.cohort_digest        c7cf885030710726e67cab657af791 c7cf885030710726e67cab657af791
+MATCH     fixture degraded decision.baseline_ref         gesture-fixture@baseline-1     gesture-fixture@baseline-1
+MATCH     fixture degraded decision.baseline_manifest_sha256 968c3edd8ee96566f4710f1c5d55ce 968c3edd8ee96566f4710f1c5d55ce
+MATCH     fixture degraded decision.candidate_ref        gesture-fixture@candidate-degr gesture-fixture@candidate-degr
+MATCH     fixture degraded decision.candidate_manifest_sha256 79ce57446cd04114dbfe5b9e02c926 79ce57446cd04114dbfe5b9e02c926
+MATCH     fixture degraded check identity (status, values) ('pass', {})                   ('pass', {})
+MATCH     fixture degraded check finite_metrics (status, values) ('pass', {})                   ('pass', {})
+MATCH     fixture degraded check failed_cases (status, values) ('pass', {'baseline': 0, 'cand ('pass', {'baseline': 0, 'cand
+MATCH     fixture degraded check cohort_support (status, values) ('pass', {'min_true_per_label' ('pass', {'min_true_per_label'
+MATCH     fixture degraded check macro_f1 (status, values) ('fail', {'baseline': 1.0, 'ca ('fail', {'baseline': 1.0, 'ca
+MATCH     fixture degraded check critical_precision (status, values) ('fail', {'baseline': 1.0, 'ca ('fail', {'baseline': 1.0, 'ca
+MATCH     fixture degraded check critical_recall (status, values) ('fail', {'baseline': 1.0, 'ca ('fail', {'baseline': 1.0, 'ca
+MATCH     fixture degraded baseline predictions_sha256   626db339bd725208ef65dd660c9723 626db339bd725208ef65dd660c9723
+MATCH     fixture degraded baseline scored identity      {'kind': 'learned', 'artifact_ {'kind': 'learned', 'artifact_
+MATCH     fixture degraded candidate predictions_sha256  cb920b9145b29d6339d1e17118445f cb920b9145b29d6339d1e17118445f
+MATCH     fixture degraded candidate scored identity     {'kind': 'learned', 'artifact_ {'kind': 'learned', 'artifact_
+MATCH     fixture degraded latency_p95 status            not_gated                      not_gated
+DIFFERS   fixture degraded report_sha256                 bcfb420280a5cee8               bca07e4826725e73                (reports carry their creation time)
+MATCH     fixture degraded cohort (id, cases)            ('gesture-fixture-v1', 120)    ('gesture-fixture-v1', 120)
+          fixture degraded origin_commit now: 90b7088873121169f97520ef0150fa9e00af270d
+--- fixture release identities (VG-02 handoff, pinned in test_fixture_models_have_pinned_identities)
+MATCH     gesture-fixture@baseline-1 artifact sha256     8db8e21bc0f3b4673adc7e6b1dade7 8db8e21bc0f3b4673adc7e6b1dade7
+MATCH     gesture-fixture@candidate-pass-1 artifact sha256 e3192dc373fabf69cf309ab23b6c05 e3192dc373fabf69cf309ab23b6c05
+MATCH     gesture-fixture@candidate-degraded-1 artifact sha256 7323bd9356b9094f2490543b35b098 7323bd9356b9094f2490543b35b098
+MATCH     event #1 bootstrap to manifest                 968c3edd8ee96566f4710f1c5d55ce 968c3edd8ee96566f4710f1c5d55ce
+MATCH     event #2 activate from manifest                968c3edd8ee96566f4710f1c5d55ce 968c3edd8ee96566f4710f1c5d55ce
+MATCH     event #2 activate to manifest                  6908bfe1f3d75024203ff17d5a1578 6908bfe1f3d75024203ff17d5a1578
+MATCH     event #3 rollback from manifest                6908bfe1f3d75024203ff17d5a1578 6908bfe1f3d75024203ff17d5a1578
+MATCH     event #3 rollback to manifest                  968c3edd8ee96566f4710f1c5d55ce 968c3edd8ee96566f4710f1c5d55ce
+--- staging path in the fresh clone (VG-03 drill semantics)
+MATCH     applied transitions                            ['bootstrap', 'activate', 'rol ['bootstrap', 'activate', 'rol
+MATCH     generations                                    [(0, 1), (1, 2), (2, 3)]       [(0, 1), (1, 2), (2, 3)]
+MATCH     refused: the bad candidate                     ['gesture-fixture@candidate-de ['gesture-fixture@candidate-de
+MATCH     loads: probe, incident, probe, product check   ['gesture-fixture@candidate-pa ['gesture-fixture@candidate-pa
+MATCH     loaded artifact = pinned artifact              ['e3192dc373fabf69cf309ab23b6c ['e3192dc373fabf69cf309ab23b6c
+MATCH     final pointer (active, previous, generation)   ('gesture-fixture@baseline-1', ('gesture-fixture@baseline-1',
+MATCH     rollback cites signal #1                       1                              1
+          first observed prediction per release: candidate-pass-1 peace 0.9768; baseline-1 peace 0.9523
+--- one-command drill vs VG-04 (shadow-monitoring.md results)
+MATCH     drill versions                                 ['gesture-fixture@baseline-1', ['gesture-fixture@baseline-1',
+MATCH     drill recovered                                True                           True
+          drill health: {"pre_activation_shadow": "healthy", "incident": "alarm", "post_rollback": "healthy"}
+MATCH     drill observed active error rate (4 dp)        0.2473 (VG-04)                 0.2473                          (injected 0.25)
+MATCH     drill observed p95 delta ms                    25.46 (VG-04)                  25.46                           (injected 25 ms; a timing, so equality is not expected in general)
+MATCH     post-rollback observed (class)                 peace                          peace
+MATCH     post-rollback observed confidence              0.9523                         0.9523
+MATCH     pre-activation product stream sha256           f026849612c0bc90 (VG-04)       f026849612c0bc90
+--- held-out pairs (measured): VG-02 committed files vs the VG-05 re-run
+MATCH     held-out t055 decision.decision                pass                           pass
+MATCH     held-out t055 decision.reasons                 []                             []
+MATCH     held-out t055 decision.mode                    heldout                        heldout
+MATCH     held-out t055 decision.authorizes              staging                        staging
+MATCH     held-out t055 decision.policy_sha256           34b778454efaf0db8f98087a5bbb21 34b778454efaf0db8f98087a5bbb21
+MATCH     held-out t055 decision.spec_digest             e237a6dffb5d17f226fc5be1a6cbed e237a6dffb5d17f226fc5be1a6cbed
+MATCH     held-out t055 decision.cohort_digest           273f098c79d38f0c6f659debb81103 273f098c79d38f0c6f659debb81103
+MATCH     held-out t055 decision.baseline_ref            gesture-mlp@p3-2026-12-06      gesture-mlp@p3-2026-12-06
+MATCH     held-out t055 decision.baseline_manifest_sha256 7af928550e9033988bd9a878cce505 7af928550e9033988bd9a878cce505
+MATCH     held-out t055 decision.candidate_ref           gesture-mlp@p3-2026-12-06-t055 gesture-mlp@p3-2026-12-06-t055
+MATCH     held-out t055 decision.candidate_manifest_sha256 37dc07cd85bc72205406860730e61c 37dc07cd85bc72205406860730e61c
+MATCH     held-out t055 check identity (status, values)  ('pass', {})                   ('pass', {})
+MATCH     held-out t055 check finite_metrics (status, values) ('pass', {})                   ('pass', {})
+MATCH     held-out t055 check failed_cases (status, values) ('pass', {'baseline': 0, 'cand ('pass', {'baseline': 0, 'cand
+MATCH     held-out t055 check cohort_support (status, values) ('pass', {'min_true_per_label' ('pass', {'min_true_per_label'
+MATCH     held-out t055 check macro_f1 (status, values)  ('pass', {'baseline': 0.983268 ('pass', {'baseline': 0.983268
+MATCH     held-out t055 check critical_precision (status, values) ('pass', {'baseline': 0.994700 ('pass', {'baseline': 0.994700
+MATCH     held-out t055 check critical_recall (status, values) ('pass', {'baseline': 0.968421 ('pass', {'baseline': 0.968421
+MATCH     held-out t055 baseline predictions_sha256      a71b48d3558be9c0775850df1134fc a71b48d3558be9c0775850df1134fc
+MATCH     held-out t055 baseline scored identity         {'kind': 'learned', 'artifact_ {'kind': 'learned', 'artifact_
+MATCH     held-out t055 candidate predictions_sha256     9f1e9772744a377683a3dacb3461c7 9f1e9772744a377683a3dacb3461c7
+MATCH     held-out t055 candidate scored identity        {'kind': 'learned', 'artifact_ {'kind': 'learned', 'artifact_
+DIFFERS   held-out t055 latency_p95 ratio (status)       1.012 (pass)                   0.997 (pass)                    (timing is re-measured each run; the gate needs <= 1.10)
+DIFFERS   held-out t055 report_sha256                    12e3b887cc1b75a7               f79122587d20d388                (reports carry their creation time)
+MATCH     held-out t055 cohort (id, cases)               ('hagrid2-test-v1', 233291)    ('hagrid2-test-v1', 233291)
+          held-out t055 origin_commit now: 90b7088873121169f97520ef0150fa9e00af270d
+MATCH     held-out t065 decision.decision                pass                           pass
+MATCH     held-out t065 decision.reasons                 []                             []
+MATCH     held-out t065 decision.mode                    heldout                        heldout
+MATCH     held-out t065 decision.authorizes              staging                        staging
+MATCH     held-out t065 decision.policy_sha256           34b778454efaf0db8f98087a5bbb21 34b778454efaf0db8f98087a5bbb21
+MATCH     held-out t065 decision.spec_digest             e237a6dffb5d17f226fc5be1a6cbed e237a6dffb5d17f226fc5be1a6cbed
+MATCH     held-out t065 decision.cohort_digest           273f098c79d38f0c6f659debb81103 273f098c79d38f0c6f659debb81103
+MATCH     held-out t065 decision.baseline_ref            gesture-mlp@p3-2026-12-06      gesture-mlp@p3-2026-12-06
+MATCH     held-out t065 decision.baseline_manifest_sha256 7af928550e9033988bd9a878cce505 7af928550e9033988bd9a878cce505
+MATCH     held-out t065 decision.candidate_ref           gesture-mlp@p3-2026-12-06-t065 gesture-mlp@p3-2026-12-06-t065
+MATCH     held-out t065 decision.candidate_manifest_sha256 80c5568f1bf701ad2d1eea9d293270 80c5568f1bf701ad2d1eea9d293270
+MATCH     held-out t065 check identity (status, values)  ('pass', {})                   ('pass', {})
+MATCH     held-out t065 check finite_metrics (status, values) ('pass', {})                   ('pass', {})
+MATCH     held-out t065 check failed_cases (status, values) ('pass', {'baseline': 0, 'cand ('pass', {'baseline': 0, 'cand
+MATCH     held-out t065 check cohort_support (status, values) ('pass', {'min_true_per_label' ('pass', {'min_true_per_label'
+MATCH     held-out t065 check macro_f1 (status, values)  ('pass', {'baseline': 0.983268 ('pass', {'baseline': 0.983268
+MATCH     held-out t065 check critical_precision (status, values) ('pass', {'baseline': 0.994700 ('pass', {'baseline': 0.994700
+MATCH     held-out t065 check critical_recall (status, values) ('pass', {'baseline': 0.968421 ('pass', {'baseline': 0.968421
+MATCH     held-out t065 baseline predictions_sha256      a71b48d3558be9c0775850df1134fc a71b48d3558be9c0775850df1134fc
+MATCH     held-out t065 baseline scored identity         {'kind': 'learned', 'artifact_ {'kind': 'learned', 'artifact_
+MATCH     held-out t065 candidate predictions_sha256     15fcd8411e13b6ce5f8135931aef91 15fcd8411e13b6ce5f8135931aef91
+MATCH     held-out t065 candidate scored identity        {'kind': 'learned', 'artifact_ {'kind': 'learned', 'artifact_
+DIFFERS   held-out t065 latency_p95 ratio (status)       0.994 (pass)                   1.005 (pass)                    (timing is re-measured each run; the gate needs <= 1.10)
+DIFFERS   held-out t065 report_sha256                    e80b58744aff749a               2492b5dc2116f26b                (reports carry their creation time)
+MATCH     held-out t065 cohort (id, cases)               ('hagrid2-test-v1', 233291)    ('hagrid2-test-v1', 233291)
+          held-out t065 origin_commit now: 90b7088873121169f97520ef0150fa9e00af270d
+
+no mismatches
