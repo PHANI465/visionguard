@@ -259,6 +259,18 @@ def _load(row: sqlite3.Row) -> Load:
     )
 
 
+def ignore_in_git(directory: Path) -> None:
+    """Create a staging directory that ignores itself in git ("*" matches this file too).
+
+    Call it before the first write into the directory: git sees an untracked file the moment it
+    exists, and anything that records ``git status`` (gate evidence, reports) would say +dirty.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    ignore = directory / ".gitignore"
+    if not ignore.exists():
+        ignore.write_bytes(b"*\n")
+
+
 class ReleaseState:
     def __init__(self, directory: Path) -> None:
         self.directory = directory
@@ -275,10 +287,7 @@ class ReleaseState:
         state = cls(directory)
         if state.path.exists():
             raise StateError(f"{directory.name} already holds a staging state")
-        directory.mkdir(parents=True, exist_ok=True)
-        ignore = directory / ".gitignore"
-        if not ignore.exists():
-            ignore.write_bytes(b"*\n")
+        ignore_in_git(directory)
         with state._connection() as con:  # one transaction: no half-created state on a crash
             con.execute("BEGIN IMMEDIATE")
             for statement in _SCHEMA:

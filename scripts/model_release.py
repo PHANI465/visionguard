@@ -106,6 +106,7 @@ from backend.model_release.state import (
     ReleaseNotReadyError,
     ReleaseState,
     StateError,
+    ignore_in_git,
 )
 from backend.model_release.store import ArtifactError, ReleaseStore, register_artifact
 
@@ -1062,6 +1063,7 @@ class Drill:
 
     def setup(self) -> Path:
         self.mark("setup: fixture releases, gate evidence, bootstrap the baseline")
+        ignore_in_git(self.dir)  # before the first file, so the gate evidence names a clean commit
         store = ReleaseStore(self.dir / "releases")
         install_fixture_models(store, self.spec, self.dir / "work")
         report = evaluate_pair(

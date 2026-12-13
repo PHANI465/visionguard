@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import argparse
 import json
+import subprocess
 from pathlib import Path
 
 import cv2
@@ -204,6 +206,38 @@ def test_the_drill_detects_rolls_back_and_verifies(
     assert code == model_release.EXIT_REFUSED
     assert "no state.sqlite3" in out
     assert (other / "keep.txt").is_file()
+
+
+def test_the_drill_evidence_names_a_clean_commit_in_a_clean_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """VG-05: in a fresh clone the drill's own gate evidence said ``<sha>+dirty``, because the
+    drill wrote its releases before its staging directory ignored itself in git."""
+    empty = tmp_path / "gitconfig"
+    empty.write_bytes(b"")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))  # hermetic: no user hooks, signing, identity
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    git = ["git", "-C", str(checkout), "-c", "user.name=vg", "-c", "user.email=vg@example.invalid"]
+    (checkout / "README.md").write_bytes(b"clean checkout\n")
+    for step in (["init", "-q"], ["add", "README.md"], ["commit", "-q", "-m", "init"]):
+        subprocess.run([*git, *step], check=True, capture_output=True)
+    head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True)
+    monkeypatch.setattr(model_release, "ROOT_DIR", checkout)  # git_commit() runs git here
+    assert model_release.git_commit() == head.stdout.strip()
+
+    args = argparse.Namespace(
+        state_dir=checkout / "data" / "staging" / "drill",
+        monitor_policy=None,
+        profile="exam_strict",
+        latency_ms=25.0,
+        error_every=4,
+    )
+    evidence = model_release.Drill(args).setup()  # releases, gate evidence, bootstrap
+    report = json.loads(evidence.read_text(encoding="utf-8"))["report"]
+    assert report["origin_commit"] == head.stdout.strip()
+    assert model_release.git_commit() == head.stdout.strip()  # the drill directory stays out of git
 
 
 def test_make_clip_builds_a_deterministic_replay_clip(
