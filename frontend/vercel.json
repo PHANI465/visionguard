@@ -6,7 +6,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/:page(try|login|monitor|analytics|settings|sessions)",
+      "source": "/:page(try|release|login|monitor|analytics|settings|sessions)",
       "destination": "/index.html"
     },
     {

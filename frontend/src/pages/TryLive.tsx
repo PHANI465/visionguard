@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Armchair, Camera, CameraOff, Ear, Github, Hand, ShieldCheck, Smartphone, Users } from "lucide-react";
-import { FrameCorners, TrackedFigure, Wordmark } from "../components/Viewfinder";
+import { PublicHeader } from "../components/PublicHeader";
+import { FrameCorners, TrackedFigure } from "../components/Viewfinder";
 import { REPO_URL } from "../demo/mode";
 import { POSE_THRESHOLDS } from "../demo/poseFeatures";
 import { summarize, SummarySmoother, type FrameSummary } from "../demo/summary";
@@ -216,19 +217,7 @@ export default function TryLive() {
 
   return (
     <div className="min-h-screen">
-      <header className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-4 sm:px-6">
-        <Link to="/try" aria-label="VisionGuard home">
-          <Wordmark />
-        </Link>
-        <nav aria-label="Demo" className="ml-auto flex flex-wrap items-center gap-1 text-sm font-medium">
-          <Link to="/login" className="rounded-md px-3 py-2 hover:bg-white dark:hover:bg-slate-900">
-            Dashboard<span className="hidden sm:inline"> demo</span>
-          </Link>
-          <a href={REPO_URL} className="inline-flex items-center gap-1.5 rounded-md px-3 py-2 hover:bg-white dark:hover:bg-slate-900" target="_blank" rel="noreferrer">
-            <Github size={16} aria-hidden="true" /> Source
-          </a>
-        </nav>
-      </header>
+      <PublicHeader />
 
       <main id="main" className="mx-auto max-w-7xl px-4 pb-16 sm:px-6">
         <section className="grid gap-6 pt-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-8 lg:pt-8">
@@ -415,6 +404,7 @@ export default function TryLive() {
             </div>
             <div className="flex flex-wrap gap-2 sm:col-span-2">
               <Link to="/login" className="btn">Open the dashboard demo</Link>
+              <Link to="/release" className="btn-secondary">How a model update ships</Link>
               <a href={REPO_URL} className="btn-secondary" target="_blank" rel="noreferrer">
                 <Github size={16} aria-hidden="true" /> Read the source
               </a>

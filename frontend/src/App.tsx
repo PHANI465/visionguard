@@ -16,6 +16,7 @@ const SessionDetail = lazy(() => import("./pages/SessionDetail"));
 const Analytics = lazy(() => import("./pages/Analytics"));
 const Settings = lazy(() => import("./pages/Settings"));
 const TryLive = lazy(() => import("./pages/TryLive"));
+const Release = lazy(() => import("./pages/Release"));
 
 function DemoBanner() {
   return (
@@ -119,6 +120,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Suspense fallback={<Loading />}><Login /></Suspense>} />
       <Route path="/try" element={<Suspense fallback={<Loading />}><TryLive /></Suspense>} />
+      <Route path="/release" element={<Suspense fallback={<Loading />}><Release /></Suspense>} />
       {isDemoMode() && <Route path="/" element={<Navigate to="/try" replace />} />}
       <Route
         path="/*"
