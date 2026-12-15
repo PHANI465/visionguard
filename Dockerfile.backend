@@ -42,10 +42,12 @@ RUN SITE=/opt/venv/lib/python3.11/site-packages \
 
 FROM python:3.11-slim-bookworm AS runtime
 
-# libgl1 + libglib2.0-0: OpenCV and MediaPipe. libgomp1: OpenMP runtime used by
-# onnxruntime and OpenVINO. tini: reap the Celery/uvicorn child processes.
+# libgl1 + libglib2.0-0: OpenCV and MediaPipe. libegl1 + libgles2: MediaPipe's
+# libmediapipe.so links libEGL.so.1 and libGLESv2.so.2 even when it runs on CPU.
+# libgomp1: OpenMP runtime used by onnxruntime and OpenVINO. tini: reap the
+# Celery/uvicorn child processes.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libgomp1 tini \
+ && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libegl1 libgles2 libgomp1 tini \
  && rm -rf /var/lib/apt/lists/*
 
 ENV PATH=/opt/venv/bin:$PATH \
