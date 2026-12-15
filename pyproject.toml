@@ -31,7 +31,7 @@ dependencies = [
 [project.optional-dependencies]
 # Perception + learned models (streams A/B). Stream A finalizes exact pins.
 ml = [
-  "mediapipe==0.10.21",
+  "mediapipe==0.10.35",
   "ultralytics==8.3.217",
   "openvino==2025.3.0",
   "nncf==2.19.0",
