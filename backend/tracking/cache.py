@@ -1,13 +1,35 @@
-"""Identify the perception implementation, settings and model files behind cached data."""
+"""Identify the perception implementation, settings, libraries and model files behind cached data."""
 
 import functools
 import hashlib
 import json
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from backend.config import Settings
 
 _CHUNK_BYTES = 1 << 20
+# Inference libraries whose upgrade can change perception output while no repo file changes
+# (torch, torchvision and openvino run under ultralytics: NMS and the OpenVINO detector).
+_LIBRARIES = (
+    "mediapipe",
+    "onnxruntime",
+    "opencv-contrib-python",
+    "openvino",
+    "torch",
+    "torchvision",
+    "ultralytics",
+)
+
+
+def _library_versions() -> dict[str, str]:
+    versions = {}
+    for name in _LIBRARIES:
+        try:
+            versions[name] = version(name)
+        except PackageNotFoundError:
+            versions[name] = "absent"
+    return versions
 
 
 @functools.cache
@@ -43,6 +65,7 @@ _PACKAGES = ("capture", "core", "gaze", "objects", "perception", "pose", "tracki
 
 def perception_fingerprint(settings: Settings) -> str:
     digest = hashlib.sha256(json.dumps(settings.model_dump(include=_SETTINGS), sort_keys=True).encode())
+    digest.update(json.dumps(_library_versions(), sort_keys=True).encode())
     backend = Path(__file__).resolve().parents[1]
     for package in _PACKAGES:
         for file in sorted((backend / package).glob("*")):

@@ -31,37 +31,38 @@ class Recording:
 
 
 def recordings(directory: Path, *, expected_fingerprint: str | None = None) -> list[Recording]:
-    result = []
-    for path in sorted(directory.glob("*.npz")):
-        with np.load(path, allow_pickle=False) as data:
-            if int(data["schema_version"]) != FEATURE_SCHEMA_VERSION:
-                raise ValueError(f"{path}: incompatible schema_version")
-            if expected_fingerprint is not None and (
-                "perception_fingerprint" not in data
-                or str(data["perception_fingerprint"]) != expected_fingerprint
-            ):
-                raise ValueError(
-                    f"{path}: stale perception cache; rebuild with scripts/collect_training_data.py"
-                )
-            vectors = data["vectors"].astype(np.float32)
-            timestamps = data["timestamps"].astype(np.float64)
-            labels = np.array(
-                [LABELS.index(ActivityLabel(s)) if s else -1 for s in data["labels"]], dtype=np.int64
-            )
-            events = data["event_labels"].astype(np.int64) if "event_labels" in data else None
-            if (
-                vectors.shape != (len(labels), FEATURE_DIM)
-                or timestamps.shape != labels.shape
-                or not np.isfinite(vectors).all()
-                or not np.isfinite(timestamps).all()
-                or np.any(np.diff(timestamps) <= 0)
-                or (
-                    events is not None and (events.shape != labels.shape or not np.isin(events, (0, 1)).all())
-                )
-            ):
-                raise ValueError(f"{path}: invalid recording arrays")
-            result.append(Recording(path, vectors, labels, timestamps, events))
-    return result
+    return [
+        load_recording(path, expected_fingerprint=expected_fingerprint)
+        for path in sorted(directory.glob("*.npz"))
+    ]
+
+
+def load_recording(path: Path, *, expected_fingerprint: str | None = None) -> Recording:
+    """Load and validate one recording; refuse it if its perception fingerprint is stale."""
+    with np.load(path, allow_pickle=False) as data:
+        if int(data["schema_version"]) != FEATURE_SCHEMA_VERSION:
+            raise ValueError(f"{path}: incompatible schema_version")
+        if expected_fingerprint is not None and (
+            "perception_fingerprint" not in data
+            or str(data["perception_fingerprint"]) != expected_fingerprint
+        ):
+            raise ValueError(f"{path}: stale perception cache; rebuild with scripts/collect_training_data.py")
+        vectors = data["vectors"].astype(np.float32)
+        timestamps = data["timestamps"].astype(np.float64)
+        labels = np.array(
+            [LABELS.index(ActivityLabel(s)) if s else -1 for s in data["labels"]], dtype=np.int64
+        )
+        events = data["event_labels"].astype(np.int64) if "event_labels" in data else None
+        if (
+            vectors.shape != (len(labels), FEATURE_DIM)
+            or timestamps.shape != labels.shape
+            or not np.isfinite(vectors).all()
+            or not np.isfinite(timestamps).all()
+            or np.any(np.diff(timestamps) <= 0)
+            or (events is not None and (events.shape != labels.shape or not np.isin(events, (0, 1)).all()))
+        ):
+            raise ValueError(f"{path}: invalid recording arrays")
+        return Recording(path, vectors, labels, timestamps, events)
 
 
 def grouped_split(

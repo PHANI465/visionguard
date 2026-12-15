@@ -9,7 +9,7 @@ import pytest
 
 from backend.activity.clips import ClipScore, clip_labels, replay
 from backend.activity.heuristic import HeuristicActivityClassifier
-from backend.activity.recordings import Recording, recordings
+from backend.activity.recordings import Recording, load_recording
 from backend.anomaly.profiles import load_builtin_profiles
 from backend.anomaly.scorer import HybridAnomalyScorer
 from backend.config import get_settings
@@ -25,19 +25,31 @@ CACHE = get_settings().data_dir / "training" / "clips"
 LABELS = clip_labels(VIDEOS / "labels.csv")
 
 
+def cache_file(clip: str) -> Path:
+    return CACHE / Path(clip).with_suffix(".npz").name
+
+
+def fresh(path: Path, fingerprint: str) -> bool:
+    """The clip's cached perception exists and came from this code, these settings and libraries."""
+    if not path.is_file() or not path.with_suffix(".jsonl").is_file():
+        return False
+    with np.load(path, allow_pickle=False) as data:
+        return "perception_fingerprint" in data and str(data["perception_fingerprint"]) == fingerprint
+
+
 @lru_cache
 def cached(clip: str) -> Recording:
-    path = CACHE / Path(clip).with_suffix(".npz").name
-    if not path.is_file() or not path.with_suffix(".jsonl").is_file():
+    path = cache_file(clip)
+    fingerprint = perception_fingerprint(get_settings())
+    # Missing, or made by older code, models or libraries: rebuild this clip only, so each test's
+    # share of a full rebuild stays inside the per-test timeout.
+    if not fresh(path, fingerprint):
         collect(
             argparse.Namespace(
                 from_video=require_clip(clip), labels=VIDEOS / "labels.csv", out=CACHE, subject=None
             )
         )
-    fingerprint = perception_fingerprint(get_settings())
-    return next(
-        record for record in recordings(CACHE, expected_fingerprint=fingerprint) if record.path == path
-    )
+    return load_recording(path, expected_fingerprint=fingerprint)
 
 
 @lru_cache
