@@ -40,8 +40,9 @@ memory and thrown away.
 
 **Understanding**
 - Ten activity labels, once a second: focused work, reading, writing, talking, phone use,
-  looking away, reaching, idle, absent and multiple people. Accuracy is 90.6 % on the
-  labelled clips.
+  looking away, reaching, idle, absent and multiple people. The classifier is 90.8 % accurate
+  on the labelled clips, and the dashboard confirms each change for about 3 seconds before
+  showing it, so labels don't flicker.
 - Multi-person tracking with a session-scoped ID per person (no face recognition). It
   follows who sits in which seat, who leaves, and each phone episode: calling, texting or
   browsing.
@@ -61,6 +62,10 @@ memory and thrown away.
 - Optional session recording with a review screen. Every alert can be marked right or
   wrong, and labelled clips can be exported for evaluation and retraining.
 - Analytics, printable session reports, CSV export and HMAC-signed webhooks.
+- Controlled releases for the gesture model (staging only, off by default). A candidate goes
+  live only if it passes a fixed quality gate against the current release, a shadow run can
+  watch it, and a rollback takes one command. [Overview](https://visionguard-five-xi.vercel.app/release)
+  and [case study](docs/model-release/case-study.md).
 - Retention: old sessions, recordings and uploads are purged daily, with a dry-run preview.
 
 ## How it works
@@ -106,12 +111,18 @@ flowchart LR
 
 | Measure | Value |
 |---|---|
-| Activity accuracy, leave-one-clip-out on the labelled clips | **90.6 %** (395/436 predictions) |
-| Latency per frame, p95, GPU-less laptop | **128 ms** (budget 150 ms) |
+| Activity accuracy, 8 labelled clips, one prediction a second | **90.8 %** (396/436) from the classifier; 83.7 % (365/436) as shown, after smoothing |
+| Label switches on those clips, before and after smoothing | 52 → 21 |
+| Latency per frame, p95, GPU-less laptop | **128 ms** (budget 150 ms); 124 and 131 ms in two later runs with hand tracking added |
 | Gesture model, held-out HaGRIDv2 subjects (233k hands) | **94.4 %** across 31 classes, **99.0 %** on the 8 used |
 | Rude-gesture precision / recall | 0.995 / 0.968 |
 | Sound classification | about 5 ms per second of audio |
-| Automated tests | 410 backend (unit, integration, real-model), 185 frontend unit, Playwright end-to-end |
+| Automated tests | 525 backend (unit, integration, real-model), 219 frontend unit, Playwright end-to-end |
+
+The activity classifier is a set of rules, and its thresholds were developed on these same 8
+clips, so 90.8 % describes these clips rather than new rooms and people. Smoothing costs accuracy
+because a change is shown late: 42 of the 45 predictions it turns wrong fall within 6 seconds of
+one. Details: [Measured accuracy](docs/pipeline/activity.md#measured-accuracy).
 
 Where a learned model did not beat the simple baseline, it was not shipped. The GRU
 activity classifier reached 59 % against the heuristic's 91 % on leave-one-clip-out
@@ -149,6 +160,8 @@ evaluation, so a gate keeps it out until retraining on more data makes it win.
   pause.
 - Sound monitoring: speech, whispering, ringing, background noise and a second voice.
 - Daily retention purge with dry run, and a clean-up panel for admins.
+- Release workflow for the gesture model: quality gate, staging activation, shadow
+  monitoring and rollback, rehearsed with an injected fault.
 - Public demo site on Vercel: the dashboard on sample data, and an in-browser page that runs
   pose tracking and the trained gesture model on the visitor's camera.
 

@@ -191,3 +191,21 @@ never true there, because the wrists are clamped to the frame edge. Six more are
 sitting still in front of the screen, which looks exactly like working. The rest
 are label transitions and four frames where perception had no phone evidence at
 all. Thresholds were not tuned further to fit one improvised clip.
+
+### With label smoothing
+
+The table above scores the rules alone. The deployed classifier wraps them in
+`DwellSmoother` (`backend/activity/smoothing.py`), which shows a new label only after
+2.5 s of agreement. Measured on 2026-12-15 with the current rules and libraries:
+
+| | Accuracy | Label switches |
+|---|---:|---:|
+| Rules alone | 90.8 % (396/436) | 52 |
+| Deployed, with smoothing | 83.7 % (365/436) | 21 |
+
+Smoothing turns 45 predictions wrong and 14 right. Of the 45, 42 fall within 6 seconds
+of a labelled change, which is the delay it adds on purpose. The rest are on `idle.mp4`.
+`scripts/evaluate_pipeline.py` reports the deployed figure.
+
+The rules' thresholds were developed on these same eight clips, so neither number
+predicts accuracy for a new room, camera or person.

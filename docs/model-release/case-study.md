@@ -14,8 +14,8 @@ Keep these apart: one describes the application, the other the release workflow.
 |---|---|---|
 | Gesture model, HaGRIDv2 held-out subjects | 94.4 % over 31 classes, 99.0 % on the 8 used | the 8-label figure re-measured as 0.990 on 233,291 hands in VG-01, VG-02 and VG-05 (VG-05's predictions identical to VG-02's); the 31-class figure was not re-measured |
 | Rude-gesture precision / recall | 0.995 / 0.968 | re-measured, same (VG-01, VG-02, VG-05) |
-| Latency per frame, p95 (full pipeline) | 128 ms, budget 150 ms | **not** re-measured; a different boundary from the gesture-only timings below |
-| Activity accuracy (leave-one-clip-out) | 90.6 % | out of scope |
+| Latency per frame, p95 (full pipeline) | 128 ms, budget 150 ms | not re-measured during VG-01 to VG-06; 124 and 131 ms in two runs on 2026-12-15. A different boundary from the gesture-only timings below |
+| Activity accuracy, 8 labelled clips | 90.8 % before smoothing, 83.7 % as shown (2026-12-15) | out of scope |
 
 **Release metrics** (this project). Each number carries its evidence mode: **fixture** (authored data, proves control flow, never quality), **measured** (real held-out landmarks, paired inference) or **staging drill** (real session path, fixture releases, sometimes an injected fault).
 

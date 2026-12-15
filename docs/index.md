@@ -48,9 +48,9 @@ the evidence is in the stream reports under `docs/plan/reports/`.
 
 | | Result |
 |---|---|
-| Latency per frame, p95 | 128 ms (budget: 150 ms) |
+| Latency per frame, p95 | 128 ms (budget: 150 ms); 124 and 131 ms in two later runs with hand tracking added |
 | Throughput headroom at 5 FPS | ~10.5 FPS of capacity |
-| Activity accuracy, 8 labelled clips | 90.6 % (395/436 predictions) |
+| Activity accuracy, 8 labelled clips | 90.8 % (396/436) from the classifier; 83.7 % (365/436) as shown, after [smoothing](pipeline/activity.md#measured-accuracy) |
 | Phone visible, recall during phone use | 79 % overall; 90 % on the clip with a clearly held phone |
 | Gaze off-screen, recall while looking away | 92 % |
 | Second person, recall | 98 % |

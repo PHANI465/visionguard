@@ -118,11 +118,11 @@ const TRY_THESE = [
 ] as const;
 
 const RESULTS = [
-  ["Activity accuracy", "90.6 %", "10 labels, leave-one-clip-out"],
+  ["Activity accuracy", "90.8 %", "10 labels, 8 test clips, before smoothing"],
   ["Latency per frame (p95)", "128 ms", "laptop CPU, no GPU"],
   ["Gesture accuracy", "99.0 %", "the 8 gestures in use, unseen people"],
   ["Training hands", "1.37 M", "HaGRIDv2 landmarks"],
-  ["Automated tests", "595", "backend, frontend and end-to-end"],
+  ["Automated tests", "740+", "backend and frontend, plus end-to-end"],
 ] as const;
 
 export default function TryLive() {
