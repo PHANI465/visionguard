@@ -205,7 +205,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       # Built one at a time (the backend image carries the whole ml extra) and
       # never pushed: this job only proves the Dockerfiles still build.
